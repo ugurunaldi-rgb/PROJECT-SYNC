@@ -44,11 +44,7 @@ func New(cc *container.Client, prefix string) *Store {
 // identity, az login) against endpoint or https://$AZURE_STORAGE_ACCOUNT.blob.core.windows.net.
 func Open(containerName, prefix, endpoint string) (*Store, error) {
 	if cs := os.Getenv("AZURE_STORAGE_CONNECTION_STRING"); cs != "" {
-		cc, err := container.NewClientFromConnectionString(cs, containerName, nil)
-		if err != nil {
-			return nil, err
-		}
-		return New(cc, prefix), nil
+		return OpenConnString(cs, containerName, prefix)
 	}
 	if endpoint == "" {
 		acct := os.Getenv("AZURE_STORAGE_ACCOUNT")
@@ -64,6 +60,15 @@ func Open(containerName, prefix, endpoint string) (*Store, error) {
 	cc, err := container.NewClient(strings.TrimRight(endpoint, "/")+"/"+containerName, cred, nil)
 	if err != nil {
 		return nil, err
+	}
+	return New(cc, prefix), nil
+}
+
+// OpenConnString connects with a connection string (account key or SAS).
+func OpenConnString(connString, containerName, prefix string) (*Store, error) {
+	cc, err := container.NewClientFromConnectionString(connString, containerName, nil)
+	if err != nil {
+		return nil, errors.New("azure: invalid connection string") // never echo it: it holds the key
 	}
 	return New(cc, prefix), nil
 }

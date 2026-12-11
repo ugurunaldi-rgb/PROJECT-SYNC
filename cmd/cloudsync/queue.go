@@ -13,6 +13,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/api"
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -225,7 +226,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			return 1
 		}
 		panel := web.Panel()
-		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure}
+		conns, err := connManager(db)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns}
 		note := ""
 		if panel == nil {
 			note = " (panel not built: run npm run build in web/)"
@@ -240,7 +246,18 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintln(stderr, "error: queue schema:", err)
 			return 1
 		}
-		client, err := jobs.NewClient(db, jobs.Opener(openFn), jobs.Config{Workers: *workers, Transfers: *transfers})
+		conns, err := connManager(db)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		jc := jobs.Config{Workers: *workers, Transfers: *transfers}
+		if conns != nil {
+			jc.OpenConn = conns.Open
+		} else {
+			fmt.Fprintln(stderr, "note: CLOUDSYNC_SECRET_KEY not set; pairs with stored connections will fail")
+		}
+		client, err := jobs.NewClient(db, jobs.Opener(openFn), jc)
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
@@ -259,4 +276,26 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 	}
 	return 0
+}
+
+// connManager builds the stored-connection manager from the environment, or
+// nil when CLOUDSYNC_SECRET_KEY is unset. Delegated Microsoft sign-in needs
+// CLOUDSYNC_MS_CLIENT_ID, CLOUDSYNC_MS_CLIENT_SECRET and CLOUDSYNC_PUBLIC_URL
+// (CLOUDSYNC_MS_AUTHORITY for national clouds, e.g. https://login.microsoftonline.us).
+func connManager(db *pgstate.DB) (*connections.Manager, error) {
+	key := os.Getenv("CLOUDSYNC_SECRET_KEY")
+	if key == "" {
+		return nil, nil
+	}
+	box, err := auth.NewBoxFor(key, "connections")
+	if err != nil {
+		return nil, err
+	}
+	m := &connections.Manager{DB: db, Box: box, MS: connections.MicrosoftApp{
+		ClientID: os.Getenv("CLOUDSYNC_MS_CLIENT_ID"), ClientSecret: os.Getenv("CLOUDSYNC_MS_CLIENT_SECRET"),
+		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY")}
+	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
+		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
+	}
+	return m, nil
 }

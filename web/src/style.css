@@ -47,3 +47,4 @@ tfoot th { color: #1f2328; border-top: 2px solid #d0d7de; }
 .stats div { flex: 1 1 160px; border: 1px solid #eaeef2; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .stats strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .stats span { color: #57606a; font-size: 13px; }
+.small { font-size: 12px; }

@@ -1,0 +1,164 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, can, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
+
+export const kindLabel: Record<ConnKind, string> = {
+  onedrive_app: "OneDrive / SharePoint (uygulama izni)",
+  onedrive_oauth: "OneDrive (Microsoft oturumu)",
+  s3_keys: "Amazon S3 (erişim anahtarı)",
+  azblob_connstr: "Azure Blob (bağlantı dizesi)",
+};
+
+type FormKind = Exclude<ConnKind, "onedrive_oauth"> | "microsoft_sign_in";
+
+function details(c: Connection) {
+  const m = c.meta;
+  const parts = [m.account, m.tenant_id && `kiracı ${m.tenant_id}`, m.client_id && `uygulama ${m.client_id}`, m.region];
+  return parts.filter(Boolean).join(" · ") || "—";
+}
+
+function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: string) => void }) {
+  const [kind, setKind] = useState<FormKind>(signIn ? "microsoft_sign_in" : "onedrive_app");
+  const [name, setName] = useState("");
+  const [f, setF] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const field = (k: string, label: string, secret = false, placeholder = "") => (
+    <label key={k}>
+      {label}
+      <input type={secret ? "password" : "text"} autoComplete="off" value={f[k] ?? ""} placeholder={placeholder}
+        onChange={(e) => setF({ ...f, [k]: e.target.value })} required={k !== "region"} />
+    </label>
+  );
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const n = name.trim();
+      if (kind === "microsoft_sign_in") {
+        const { url } = await api.startMicrosoftSignIn(n);
+        window.location.assign(url); // back to ?tab=connections after sign-in
+        return;
+      }
+      const meta: Record<string, string> = {};
+      const secret: ConnSecret = {};
+      if (kind === "onedrive_app") {
+        meta.tenant_id = f.tenant_id?.trim() ?? "";
+        meta.client_id = f.client_id?.trim() ?? "";
+        secret.client_secret = f.client_secret;
+      } else if (kind === "s3_keys") {
+        if (f.region?.trim()) meta.region = f.region.trim();
+        secret.access_key_id = f.access_key_id?.trim();
+        secret.secret_access_key = f.secret_access_key;
+      } else {
+        secret.connection_string = f.connection_string;
+      }
+      await api.createConnection(n, kind, meta, secret);
+      setName("");
+      setF({}); // secrets leave the page as soon as they are saved
+      onAdded(n);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="card add" onSubmit={submit}>
+      <h2>Yeni bağlantı</h2>
+      <div className="grid">
+        <label>
+          Tür
+          <select value={kind} onChange={(e) => { setKind(e.target.value as FormKind); setF({}); }}>
+            {signIn && <option value="microsoft_sign_in">{kindLabel.onedrive_oauth}</option>}
+            <option value="onedrive_app">{kindLabel.onedrive_app}</option>
+            <option value="s3_keys">{kindLabel.s3_keys}</option>
+            <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
+          </select>
+        </label>
+        <label>
+          Ad
+          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="musteri-m365" />
+        </label>
+        {kind === "onedrive_app" && [
+          field("tenant_id", "Kiracı (tenant) ID", false, "00000000-0000-…"),
+          field("client_id", "Uygulama (client) ID", false, "00000000-0000-…"),
+          field("client_secret", "İstemci gizli anahtarı", true),
+        ]}
+        {kind === "s3_keys" && [
+          field("access_key_id", "Erişim anahtarı ID", false, "AKIA…"),
+          field("secret_access_key", "Gizli erişim anahtarı", true),
+          field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
+        ]}
+        {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
+      </div>
+      <p className="hint">
+        {kind === "microsoft_sign_in"
+          ? "Microsoft oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez."
+          : "Gizli bilgiler sunucuda şifrelenerek saklanır, bir daha gösterilmez ve kayıtlara yazılmaz."}
+      </p>
+      {error && <p className="error">{error}</p>}
+      <button type="submit" disabled={busy}>{kind === "microsoft_sign_in" ? "Microsoft ile oturum aç" : "Kaydet"}</button>
+    </form>
+  );
+}
+
+export default function Connections({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
+  const [list, setList] = useState<Connection[] | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const [notice, setNotice] = useState("");
+  const load = useCallback(() => {
+    api.connections().then((r) => { setList(r.connections); setSignIn(r.microsoft_sign_in); }, onError);
+  }, [onError]);
+  useEffect(() => {
+    load();
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı`);
+    if (q.get("conn_error")) onError(new Error(`Microsoft oturumu başarısız: ${q.get("conn_error")}`));
+    if (q.has("tab")) window.history.replaceState(null, "", "/");
+  }, [load, onError]);
+  const remove = async (c: Connection) => {
+    if (!window.confirm(`"${c.name}" bağlantısı silinsin mi?`)) return;
+    try {
+      await api.deleteConnection(c.name);
+      setNotice(`"${c.name}" silindi`);
+      load();
+    } catch (err) {
+      onError(err);
+    }
+  };
+  const manage = can.manage(role);
+  return (
+    <>
+      {manage && <AddConnection signIn={signIn} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
+      <section className="card">
+        <h2>Bağlantılar</h2>
+        {notice && <p className="notice">{notice}</p>}
+        {!list ? <p className="muted">Yükleniyor…</p> : list.length === 0 ? (
+          <p className="muted">Henüz bağlantı yok. Bağlantısı seçilmeyen çiftler worker ortamındaki kimlik bilgilerini kullanır.</p>
+        ) : (
+          <table>
+            <thead><tr><th>Ad</th><th>Tür</th><th>Ayrıntı</th><th>Kullanan çiftler</th><th>Ekleyen</th>{manage && <th />}</tr></thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.name}>
+                  <td>{c.name}</td>
+                  <td>{kindLabel[c.kind] ?? c.kind}</td>
+                  <td className="uri">{details(c)}</td>
+                  <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">—</span>}</td>
+                  <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString("tr-TR")}</div></td>
+                  {manage && (
+                    <td className="actions">
+                      <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Önce çiftleri değiştirin" : ""}
+                        onClick={() => remove(c)}>Sil</button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}

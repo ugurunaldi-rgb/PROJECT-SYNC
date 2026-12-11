@@ -16,6 +16,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/api"
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -40,7 +41,10 @@ func setup(t *testing.T) *httptest.Server {
 	}
 	box, _ := auth.NewBox(strings.Repeat("k", 32))
 	testDB = db
-	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true,
+	cbox, _ := auth.NewBoxFor(strings.Repeat("k", 32), "connections")
+	conns := &connections.Manager{DB: db, Box: cbox, Authority: "http://127.0.0.1:1",
+		MS: connections.MicrosoftApp{ClientID: "ms-app", ClientSecret: "ms-secret", RedirectURL: "https://panel.example/api/v1/connections/oauth/callback"}}
+	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true, Conns: conns,
 		Validate: func(u string) error {
 			if strings.HasPrefix(u, "bad://") {
 				return errors.New("unsupported scheme")

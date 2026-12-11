@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, can, type Pair, type Role, type Run } from "./api";
+import { api, can, connScheme, type Connection, type Pair, type Role, type Run } from "./api";
 
 const fmtTime = (s?: string) => (s ? new Date(s).toLocaleString("tr-TR") : "—");
 
@@ -10,13 +10,35 @@ function fmtEvery(sec: number) {
   return `${sec} sn`;
 }
 
-const EMPTY = { name: "", source: "", destination: "", every_minutes: 0, delete_missing: false, max_delete: -1 };
+const EMPTY = { name: "", source: "", destination: "", every_minutes: 0, delete_missing: false, max_delete: -1,
+  source_connection: "", destination_connection: "" };
+
+// ConnSelect offers the stored connections that can serve uri.
+function ConnSelect({ label, uri, conns, value, onChange }: {
+  label: string; uri: string; conns: Connection[]; value: string; onChange: (v: string) => void;
+}) {
+  const fit = conns.filter((c) => uri.startsWith(connScheme[c.kind]));
+  useEffect(() => { if (value && !fit.some((c) => c.name === value)) onChange(""); }, [value, fit, onChange]);
+  return (
+    <label>
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={fit.length === 0}>
+        <option value="">Worker ortamı</option>
+        {fit.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+      </select>
+    </label>
+  );
+}
 
 function AddPair({ onAdded }: { onAdded: () => void }) {
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => setForm({ ...form, [k]: v });
+  const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const [conns, setConns] = useState<Connection[]>([]);
+  useEffect(() => { api.connections().then((r) => setConns(r.connections), () => setConns([])); }, []);
+  const setSrcConn = useCallback((v: string) => set("source_connection", v), []);
+  const setDstConn = useCallback((v: string) => set("destination_connection", v), []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -29,6 +51,8 @@ function AddPair({ onAdded }: { onAdded: () => void }) {
         every_seconds: form.every_minutes * 60,
         delete_missing: form.delete_missing,
         max_delete: form.max_delete,
+        source_connection: form.source_connection || undefined,
+        destination_connection: form.destination_connection || undefined,
         enabled: true,
       });
       setForm(EMPTY);
@@ -55,6 +79,8 @@ function AddPair({ onAdded }: { onAdded: () => void }) {
           Hedef
           <input value={form.destination} onChange={(e) => set("destination", e.target.value)} required placeholder="s3://yedek/belgeler" />
         </label>
+        <ConnSelect label="Kaynak bağlantısı" uri={form.source.trim()} conns={conns} value={form.source_connection} onChange={setSrcConn} />
+        <ConnSelect label="Hedef bağlantısı" uri={form.destination.trim()} conns={conns} value={form.destination_connection} onChange={setDstConn} />
         <label>
           Sıklık (dk, 0 = elle)
           <input type="number" min={0} value={form.every_minutes} onChange={(e) => set("every_minutes", Number(e.target.value))} />
@@ -68,7 +94,7 @@ function AddPair({ onAdded }: { onAdded: () => void }) {
           <input type="number" min={-1} value={form.max_delete} onChange={(e) => set("max_delete", Number(e.target.value))} />
         </label>
       </div>
-      <p className="hint">Desteklenen adresler: s3://, gs://, az://, onedrive://, gdrive://, yerel yol. Kimlik bilgileri burada değil, worker ortamında tutulur.</p>
+      <p className="hint">Desteklenen adresler: s3://, gs://, az://, onedrive://, gdrive://, yerel yol. Bağlantı seçilmezse worker ortamındaki kimlik bilgileri kullanılır; bağlantılar "Bağlantılar" sekmesinden eklenir.</p>
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>Ekle</button>
     </form>
@@ -150,7 +176,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                 <Fragment key={p.name}>
                   <tr className={p.enabled ? "" : "paused"}>
                     <td><button className="link" onClick={() => setOpen(open === p.name ? null : p.name)}>{p.name}</button></td>
-                    <td className="uri">{p.source} → {p.destination}{p.delete_missing && <span className="tag">silme açık</span>}</td>
+                    <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} → {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}</td>
                     <td>{fmtEvery(p.every_seconds)}</td>
                     <td>{fmtTime(p.last_synced_at)}</td>
                     <td>

@@ -65,7 +65,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
   cloudsync pair add NAME SRC DST [flags]        store a pair in the state DB (--every 15m to schedule)
   cloudsync pair list                            show pairs and their last result
   cloudsync enqueue NAME [--full]                queue a run of a stored pair
-  cloudsync worker [--workers N]                 work the queue (run several for scale-out)
+  cloudsync worker [--workers N]                 work the queue (run several; CLOUDSYNC_SECRET_KEY opens stored connections)
   cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_SECRET_KEY)
   cloudsync user add EMAIL --role admin          panel users (also: user list, user reset-mfa EMAIL)
   cloudsync usage [--month 2026-12]              transferred volume per pair for a month (billing)

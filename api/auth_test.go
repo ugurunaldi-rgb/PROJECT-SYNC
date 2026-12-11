@@ -100,6 +100,12 @@ func TestLoginMFAAndRoles(t *testing.T) {
 	if code, _ := viewer.do("GET", "/api/v1/users", nil); code != 403 {
 		t.Fatalf("viewer users: %d", code)
 	}
+	if code, _ := viewer.do("GET", "/api/v1/connections", nil); code != 200 {
+		t.Fatalf("viewer list connections: %d", code)
+	}
+	if code, _ := viewer.do("POST", "/api/v1/connections", map[string]any{"name": "x", "kind": "s3_keys"}); code != 403 {
+		t.Fatalf("viewer create connection: %d", code)
+	}
 
 	// second login of an enrolled user: replaying the same code fails
 	again := newBrowser(t, srv)

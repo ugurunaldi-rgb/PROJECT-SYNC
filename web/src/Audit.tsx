@@ -7,6 +7,8 @@ const labels: Record<string, string> = {
   "pair.update": "Çift güncellendi", "pair.delete": "Çift silindi", "pair.run": "Çalıştırma kuyruğa alındı",
   "user.create": "Kullanıcı eklendi", "user.update": "Kullanıcı güncellendi", "user.delete": "Kullanıcı silindi",
   "user.reset_mfa": "MFA sıfırlandı", "user.password": "Parola değişti",
+  "connection.create": "Bağlantı eklendi", "connection.delete": "Bağlantı silindi",
+  "connection.oauth_start": "Microsoft oturumu başlatıldı", "connection.oauth_fail": "Microsoft oturumu başarısız",
 };
 
 export default function Audit({ onError }: { onError: (e: unknown) => void }) {

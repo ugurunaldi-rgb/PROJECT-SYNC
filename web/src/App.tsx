@@ -5,8 +5,9 @@ import Pairs from "./Pairs";
 import Users, { roleLabel } from "./Users";
 import Audit from "./Audit";
 import UsageView from "./Usage";
+import Connections from "./Connections";
 
-type Tab = "pairs" | "usage" | "users" | "audit" | "account";
+type Tab = "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
 function Account({ onError }: { onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -38,7 +39,9 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
 
 export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
-  const [tab, setTab] = useState<Tab>("pairs");
+  // Microsoft sign-in returns to /?tab=connections.
+  const [tab, setTab] = useState<Tab>(() =>
+    new URLSearchParams(window.location.search).get("tab") === "connections" ? "connections" : "pairs");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -60,7 +63,7 @@ export default function App() {
   if (me === null) return <Login onDone={setMe} />;
   if (!me.mfa_ok) return <MFA me={me} onDone={setMe} onCancel={logout} />;
 
-  const tabs: [Tab, string][] = [["pairs", "Senkron çiftleri"], ["usage", "Kullanım"]];
+  const tabs: [Tab, string][] = [["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]];
   if (can.manage(me.role)) tabs.push(["users", "Kullanıcılar"], ["audit", "Denetim kaydı"]);
   tabs.push(["account", "Hesabım"]);
 
@@ -80,6 +83,7 @@ export default function App() {
       </nav>
       {error && <p className="error" onClick={() => setError("")}>{error}</p>}
       {tab === "pairs" && <Pairs role={me.role} onError={handle} />}
+      {tab === "connections" && <Connections role={me.role} onError={handle} />}
       {tab === "usage" && <UsageView onError={handle} />}
       {tab === "users" && <Users myEmail={me.email} onError={handle} />}
       {tab === "audit" && <Audit onError={handle} />}

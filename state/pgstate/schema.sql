@@ -84,3 +84,30 @@ CREATE TABLE IF NOT EXISTS usage (
     mode            text NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS usage_run_at ON usage(run_at);
+
+-- v6: cloud connections managed from the panel. Secrets are sealed (AES-GCM,
+-- CLOUDSYNC_SECRET_KEY) before they reach the database; meta holds only
+-- non-secret details (tenant id, client id, account, region).
+CREATE TABLE IF NOT EXISTS connections (
+    id         bigserial PRIMARY KEY,
+    name       text NOT NULL UNIQUE,
+    kind       text NOT NULL,
+    meta       jsonb NOT NULL DEFAULT '{}',
+    sealed     text NOT NULL,
+    created_by text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS src_conn_id bigint REFERENCES connections(id) ON DELETE RESTRICT;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS dst_conn_id bigint REFERENCES connections(id) ON DELETE RESTRICT;
+
+-- Pending OAuth sign-ins: single use, short lived; the PKCE verifier is sealed.
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state_hash text PRIMARY KEY,
+    conn_name  text NOT NULL,
+    kind       text NOT NULL,
+    meta       jsonb NOT NULL DEFAULT '{}',
+    verifier   text NOT NULL,
+    actor      text NOT NULL DEFAULT '',
+    expires_at timestamptz NOT NULL
+);

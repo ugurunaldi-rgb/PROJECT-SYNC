@@ -139,12 +139,16 @@ func VerifyTOTP(secret, code string, now time.Time, lastStep int64) (int64, bool
 // Box encrypts small secrets (TOTP keys) with AES-256-GCM.
 type Box struct{ aead cipher.AEAD }
 
-// NewBox derives the key from a server secret of at least 32 characters.
-func NewBox(serverSecret string) (*Box, error) {
+// NewBox derives the TOTP key from a server secret of at least 32 characters.
+func NewBox(serverSecret string) (*Box, error) { return NewBoxFor(serverSecret, "totp") }
+
+// NewBoxFor derives a separate key per purpose ("totp", "connections"), so a
+// value sealed for one purpose cannot be opened as another.
+func NewBoxFor(serverSecret, purpose string) (*Box, error) {
 	if len(serverSecret) < 32 {
 		return nil, errors.New("CLOUDSYNC_SECRET_KEY must be at least 32 characters")
 	}
-	key := sha256.Sum256([]byte("cloudsync-totp:" + serverSecret))
+	key := sha256.Sum256([]byte("cloudsync-" + purpose + ":" + serverSecret))
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
@@ -156,20 +160,36 @@ func NewBox(serverSecret string) (*Box, error) {
 	return &Box{aead: aead}, nil
 }
 
-func (b *Box) Seal(plain string) string {
+func (b *Box) Seal(plain string) string { return b.SealAD(plain, "") }
+
+func (b *Box) Open(sealed string) (string, error) { return b.OpenAD(sealed, "") }
+
+// SealAD seals plain bound to ad: OpenAD succeeds only with the same ad (e.g. the
+// owning record's name), so ciphertext moved to another record does not open.
+func (b *Box) SealAD(plain, ad string) string {
 	nonce := make([]byte, b.aead.NonceSize())
 	_, _ = rand.Read(nonce)
-	return base64.RawStdEncoding.EncodeToString(b.aead.Seal(nonce, nonce, []byte(plain), nil))
+	return base64.RawStdEncoding.EncodeToString(b.aead.Seal(nonce, nonce, []byte(plain), adBytes(ad)))
 }
 
-func (b *Box) Open(sealed string) (string, error) {
+func (b *Box) OpenAD(sealed, ad string) (string, error) {
 	raw, err := base64.RawStdEncoding.DecodeString(sealed)
 	if err != nil || len(raw) < b.aead.NonceSize() {
 		return "", errors.New("bad sealed value")
 	}
 	n := b.aead.NonceSize()
-	plain, err := b.aead.Open(nil, raw[:n], raw[n:], nil)
-	return string(plain), err
+	plain, err := b.aead.Open(nil, raw[:n], raw[n:], adBytes(ad))
+	if err != nil {
+		return "", errors.New("sealed value does not open (wrong CLOUDSYNC_SECRET_KEY or record)")
+	}
+	return string(plain), nil
+}
+
+func adBytes(ad string) []byte {
+	if ad == "" {
+		return nil
+	}
+	return []byte(ad)
 }
 
 // ---- sessions ----
