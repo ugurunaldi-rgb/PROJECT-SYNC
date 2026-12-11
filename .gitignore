@@ -1,0 +1,4 @@
+/cloudsync
+/dist/
+*.test
+coverage.out
