@@ -1,0 +1,105 @@
+package onedrive_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
+	"github.com/ugurunaldi-rgb/project-sync/provider/providertest"
+)
+
+func tok(context.Context) (string, error) { return graphfake.Token, nil }
+
+func newStore(t *testing.T, prefix string) (*onedrive.Store, *graphfake.Server) {
+	srv := graphfake.New(t)
+	return onedrive.New(nil, srv.URL, prefix, tok), srv
+}
+
+func TestConformance(t *testing.T) {
+	providertest.Run(t, func(t *testing.T) provider.Provider {
+		s, _ := newStore(t, "some/prefix")
+		return s
+	})
+}
+
+func TestUploadSession(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t, "")
+	s.SimpleUploadLimit, s.ChunkSize = 1<<10, 320<<10
+	body := bytes.Repeat([]byte("0123456789"), 100_000) // ~1 MB -> 4 chunks
+	o, err := s.Put(ctx, "dir/big.bin", bytes.NewReader(body), provider.PutMeta{Size: int64(len(body))})
+	if err != nil || o.Size != int64(len(body)) {
+		t.Fatalf("put = %+v, %v", o, err)
+	}
+	rc, _, err := s.Get(ctx, "dir/big.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rc)
+	rc.Close()
+	if !bytes.Equal(got, body) {
+		t.Fatal("content mismatch")
+	}
+	// Unknown size above the single-request limit is refused rather than staged on disk.
+	if _, err := s.Put(ctx, "x", bytes.NewReader(body), provider.PutMeta{Size: -1}); !errors.Is(err, provider.ErrUnsupported) {
+		t.Fatalf("unknown-size large put err = %v", err)
+	}
+}
+
+func TestDelta(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t, "p")
+	other := onedrive.New(nil, strings.TrimSuffix(s.DriveURL(), "/"), "", tok)
+	put := func(k string) {
+		if _, err := s.Put(ctx, k, strings.NewReader(k), provider.PutMeta{Size: int64(len(k))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("a")
+	put("d/b")
+	if _, err := other.Put(ctx, "outside", strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	cs, token, err := s.Changes(ctx, "")
+	if err != nil || token == "" {
+		t.Fatalf("initial delta: %v %q", err, token)
+	}
+	if got := paths(cs); got != "+a,+d/b" {
+		t.Fatalf("initial = %s", got)
+	}
+	put("c")
+	b, _ := s.Stat(ctx, "d/b")
+	if err := s.Delete(ctx, "d/b", ""); err != nil {
+		t.Fatal(err)
+	}
+	cs, token2, err := s.Changes(ctx, token)
+	if err != nil || token2 == token {
+		t.Fatalf("delta: %v", err)
+	}
+	if got := paths(cs); got != "+c,-"+b.ID {
+		t.Fatalf("incremental = %s", got)
+	}
+	cs, _, err = s.Changes(ctx, s.DriveURL()+"/root/delta?token=gone")
+	if err != nil || !cs.Reset {
+		t.Fatalf("gone token: %+v %v", cs, err)
+	}
+}
+
+func paths(cs provider.ChangeSet) string {
+	var out []string
+	for _, c := range cs.Changes {
+		switch c.Kind {
+		case provider.Upsert:
+			out = append(out, "+"+c.Object.Path)
+		case provider.Deleted:
+			out = append(out, "-"+c.Object.ID)
+		}
+	}
+	return strings.Join(out, ",")
+}

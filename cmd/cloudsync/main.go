@@ -4,7 +4,7 @@
 //	                       [--workers N] [--src-endpoint URL] [--dst-endpoint URL] [-q]
 //
 // SRC/DST: s3://bucket/prefix, gs://bucket/prefix, az://container/prefix,
-// file:///path or a local path.
+// onedrive://me/folder (or onedrive://DRIVE_ID/folder), file:///path or a local path.
 package main
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/local"
+	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
@@ -55,6 +56,8 @@ func open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 		return gcs.Open(ctx, u.Host, u.Path)
 	case "az":
 		return azblob.Open(u.Host, u.Path, endpoint)
+	case "onedrive":
+		return onedrive.Open(u.Host, u.Path, endpoint)
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 }

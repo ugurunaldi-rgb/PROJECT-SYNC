@@ -59,14 +59,14 @@ Azure Blob, B2C sağlayıcıları, veritabanı senkronizasyonu, gerçek zamanlı
 - **Opsiyonel uçtan uca (client-side) şifreleme:** AES-256-GCM, nesne başına veri anahtarı; anahtar müşterinin KMS'inde sarılır (envelope encryption). Platform düz metin anahtar saklamaz.
 - **Kimlik bilgileri:** Uzun ömürlü anahtar yerine tercihen AWS IAM Role (AssumeRole + external ID) ve GCP Workload Identity Federation / service account impersonation. Saklanan sırlar KMS ile şifreli secrets store'da.
 - **En az yetki:** Her bağlantı için gereken minimum IAM politikası panelde hazır şablon olarak verilir.
-- **Veri platformda kalıcı tutulmaz:** Aktarım stream edilir; sadece metadata saklanır.
+- **Aracı modeli, veri platformda tutulmaz ([ADR-0002](adr/0002-broker-no-data-at-rest.md)):** İçerik kaynaktan hedefe akış halinde (stream-through) aktarılır; bizim tarafımızda disk, geçici dosya veya staging depolama kullanılmaz. Platform yalnızca metadata (yol, hash, ETag, boyut, zaman, delta token) saklar.
 - Kullanıcı girişi: e-posta + parola + zorunlu MFA; rol bazlı yetki (Admin, Operatör, Görüntüleyici).
 
 ## 7. Mimari (üst seviye)
 - **API + Panel:** REST API, web arayüzü
 - **Planlayıcı:** Zamanı gelen işleri kuyruğa atar
 - **Worker'lar (Go):** Listeleme, fark hesaplama, paralel aktarım (yatay ölçeklenir)
-- **Durum DB:** PostgreSQL (işler, çalışmalar, nesne durum kayıtları, audit log)
+- **Durum DB:** PostgreSQL (işler, çalışmalar, nesne durum kayıtları, audit log), yalnızca metadata; nesne içeriği asla
 - **Kuyruk:** Redis/SQS
 - **Sağlayıcı adaptörleri:** Ortak `StorageProvider` arayüzü (list, get, put, delete, head) → yeni sağlayıcı eklemek = yeni adaptör
 
@@ -86,7 +86,7 @@ Azure Blob, B2C sağlayıcıları, veritabanı senkronizasyonu, gerçek zamanlı
 7. Dry-run, aktarılacak/silinecek nesneleri ve tahmini maliyeti gerçek değişiklik yapmadan listeler.
 
 ## 10. Açık Sorular
-1. MVP'de ürün SaaS mı olacak, müşteri kendi bulutunda mı çalıştıracak (self-hosted), yoksa ikisi birden mi?
+1. **Karar:** Ürün bir aracıdır: müşterinin bulutları arasında veri aktarır, müşteri verisini kendi depolamasında tutmaz (bkz. [ADR-0002](adr/0002-broker-no-data-at-rest.md)). SaaS kontrol düzlemi; gerekirse worker müşteri bölgesinde.
 2. **Karar:** Çekirdek dil Go. Panel için öneri TypeScript/React (onay bekliyor).
 3. İlk pilot müşteri/kullanım senaryosu var mı (yedekleme mi, aktif-aktif mi)?
 4. Fiyatlandırma modeli: aktarılan GB başına mı, iş/bağlantı başına abonelik mi?
