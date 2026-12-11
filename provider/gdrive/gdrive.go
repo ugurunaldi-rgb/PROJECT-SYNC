@@ -1,0 +1,431 @@
+// Package gdrive is the native adapter for Google Drive (My Drive and shared
+// drives). Drive addresses files by ID, so the adapter resolves paths through a
+// folder cache, and uses the changes API for delta tracking.
+package gdrive
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+)
+
+const (
+	folderMime   = "application/vnd.google-apps.folder"
+	googleAppsMT = "application/vnd.google-apps."
+	fileFields   = "id,name,size,md5Checksum,sha1Checksum,sha256Checksum,modifiedTime,version,mimeType,parents,trashed"
+	listPageSize = 200
+)
+
+type Store struct {
+	svc    *drive.Service
+	root   string // folder id the store is rooted at ("root" = My Drive)
+	prefix string // "" or "a/b" under root
+
+	// ChunkSize is the in-memory upload chunk; bodies larger than it use a
+	// resumable upload. Nothing is staged on disk (ADR-0002).
+	ChunkSize int
+
+	mu   sync.Mutex
+	dirs map[string]string // full folder path -> id ("" = root)
+}
+
+// New wraps a Drive service. rootID is "root" (My Drive), a folder id or a shared drive id.
+func New(svc *drive.Service, rootID, prefix string) *Store {
+	if rootID == "" {
+		rootID = "root"
+	}
+	return &Store{svc: svc, root: rootID, prefix: strings.Trim(prefix, "/"),
+		ChunkSize: googleapi.DefaultUploadChunkSize, dirs: map[string]string{"": rootID}}
+}
+
+// Open uses Application Default Credentials with the drive scope.
+func Open(ctx context.Context, rootID, prefix string, opts ...option.ClientOption) (*Store, error) {
+	svc, err := drive.NewService(ctx, append([]option.ClientOption{option.WithScopes(drive.DriveScope)}, opts...)...)
+	if err != nil {
+		return nil, err
+	}
+	return New(svc, rootID, prefix), nil
+}
+
+func (s *Store) Capabilities() provider.Caps {
+	// Drive has no atomic If-Match; IfMatch is checked against the file version
+	// just before writing (best effort), so ConditionalPut stays false.
+	return provider.Caps{Delta: true, Hashes: []provider.HashType{provider.HashMD5, provider.HashSHA1, provider.HashSHA256},
+		MaxObjectSize: 5 << 40, ServerSideCopy: true, ReportsModTime: true}
+}
+
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var g *googleapi.Error
+	if errors.As(err, &g) {
+		switch c := g.Code; {
+		case c == http.StatusNotFound:
+			return fmt.Errorf("%w: %v", provider.ErrNotFound, err)
+		case c == http.StatusPreconditionFailed || c == http.StatusConflict:
+			return fmt.Errorf("%w: %v", provider.ErrConflict, err)
+		case c == http.StatusTooManyRequests || c == http.StatusForbidden && strings.Contains(err.Error(), "ateLimitExceeded"):
+			return &provider.RateLimitedError{RetryAfter: time.Second}
+		case c == http.StatusUnauthorized:
+			return fmt.Errorf("%w: %v", provider.ErrAuthExpired, err)
+		case c >= 500:
+			return fmt.Errorf("%w: %v", provider.ErrRetryable, err)
+		}
+	}
+	return err
+}
+
+func quote(s string) string { return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'" }
+
+func (s *Store) full(p string) string { return strings.Trim(path.Join(s.prefix, p), "/") }
+
+func (s *Store) rel(full string) string {
+	if s.prefix == "" {
+		return full
+	}
+	return strings.TrimPrefix(full, s.prefix+"/")
+}
+
+func parent(full string) string { return strings.Trim(path.Dir(full), "./") }
+
+func (s *Store) list(ctx context.Context, q, token string, pageSize int64) (*drive.FileList, error) {
+	c := s.svc.Files.List().Context(ctx).Q(q).PageSize(pageSize).
+		SupportsAllDrives(true).IncludeItemsFromAllDrives(true).
+		Fields(googleapi.Field("nextPageToken,files(" + fileFields + ")"))
+	if token != "" {
+		c = c.PageToken(token)
+	}
+	l, err := c.Do()
+	return l, mapErr(err)
+}
+
+// child finds a non-trashed child by name.
+func (s *Store) child(ctx context.Context, parentID, name string, folder bool) (*drive.File, error) {
+	q := fmt.Sprintf("%s in parents and name = %s and trashed = false", quote(parentID), quote(name))
+	if folder {
+		q += " and mimeType = " + quote(folderMime)
+	} else {
+		q += " and mimeType != " + quote(folderMime)
+	}
+	l, err := s.list(ctx, q, "", 2)
+	if err != nil {
+		return nil, err
+	}
+	if len(l.Files) == 0 {
+		return nil, fmt.Errorf("%w: %s", provider.ErrNotFound, name)
+	}
+	return l.Files[0], nil
+}
+
+// folderID resolves (and with create, makes) the folder at full path.
+func (s *Store) folderID(ctx context.Context, full string, create bool) (string, error) {
+	s.mu.Lock()
+	id, ok := s.dirs[full]
+	s.mu.Unlock()
+	if ok {
+		return id, nil
+	}
+	pid, err := s.folderID(ctx, parent(full), create)
+	if err != nil {
+		return "", err
+	}
+	f, err := s.child(ctx, pid, path.Base(full), true)
+	if errors.Is(err, provider.ErrNotFound) && create {
+		f, err = s.svc.Files.Create(&drive.File{Name: path.Base(full), MimeType: folderMime, Parents: []string{pid}}).
+			Context(ctx).SupportsAllDrives(true).Fields("id").Do()
+		err = mapErr(err)
+	}
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.dirs[full] = f.Id
+	s.mu.Unlock()
+	return f.Id, nil
+}
+
+func (s *Store) forget(full string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.dirs {
+		if k == full || strings.HasPrefix(k, full+"/") {
+			delete(s.dirs, k)
+		}
+	}
+}
+
+func (s *Store) lookup(ctx context.Context, p string) (*drive.File, error) {
+	full := s.full(p)
+	pid, err := s.folderID(ctx, parent(full), false)
+	if err != nil {
+		return nil, err
+	}
+	return s.child(ctx, pid, path.Base(full), false)
+}
+
+func toObject(f *drive.File, key string) provider.Object {
+	o := provider.Object{ID: f.Id, Path: key, Size: f.Size, ETag: strconv.FormatInt(f.Version, 10),
+		IsDir: f.MimeType == folderMime}
+	o.ModTime, _ = time.Parse(time.RFC3339, f.ModifiedTime)
+	h := map[provider.HashType]string{}
+	for t, v := range map[provider.HashType]string{provider.HashMD5: f.Md5Checksum, provider.HashSHA1: f.Sha1Checksum, provider.HashSHA256: f.Sha256Checksum} {
+		if v != "" {
+			h[t] = strings.ToLower(v)
+		}
+	}
+	if len(h) > 0 {
+		o.Hashes = h
+	}
+	return o
+}
+
+type listCursor struct {
+	Token  string    `json:"t,omitempty"`
+	Dir    [2]string `json:"d"`           // folder being read: path, id
+	Queue  []string  `json:"q,omitempty"` // pending folders as "id/path"
+	Filter string    `json:"f,omitempty"`
+}
+
+// List walks folders breadth-first, one Drive page per call. Google-native
+// documents (Docs, Sheets...) have no byte content and are skipped for now.
+func (s *Store) List(ctx context.Context, p, cursor string) (provider.Page, error) {
+	var c listCursor
+	if cursor == "" {
+		c.Filter = s.full(p)
+		start := c.Filter
+		if p != "" && !strings.HasSuffix(p, "/") {
+			start = parent(c.Filter)
+		} else if c.Filter != "" {
+			c.Filter += "/"
+		}
+		id, err := s.folderID(ctx, start, false)
+		if errors.Is(err, provider.ErrNotFound) {
+			return provider.Page{}, nil
+		} else if err != nil {
+			return provider.Page{}, err
+		}
+		c.Dir = [2]string{start, id}
+	} else {
+		b, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil || json.Unmarshal(b, &c) != nil {
+			return provider.Page{}, fmt.Errorf("%w: bad cursor", provider.ErrFatal)
+		}
+		if c.Token == "" {
+			id, dir, _ := strings.Cut(c.Queue[0], "/")
+			c.Dir, c.Queue = [2]string{dir, id}, c.Queue[1:]
+		}
+	}
+	l, err := s.list(ctx, quote(c.Dir[1])+" in parents and trashed = false", c.Token, listPageSize)
+	if err != nil {
+		return provider.Page{}, err
+	}
+	var page provider.Page
+	for _, f := range l.Files {
+		full := strings.Trim(c.Dir[0]+"/"+f.Name, "/")
+		switch {
+		case f.MimeType == folderMime:
+			if strings.HasPrefix(full+"/", c.Filter) || strings.HasPrefix(c.Filter, full+"/") {
+				c.Queue = append(c.Queue, f.Id+"/"+full)
+			}
+		case strings.HasPrefix(f.MimeType, googleAppsMT):
+		case strings.HasPrefix(full, c.Filter):
+			page.Objects = append(page.Objects, toObject(f, s.rel(full)))
+		}
+	}
+	c.Token = l.NextPageToken
+	if c.Token != "" || len(c.Queue) > 0 {
+		b, _ := json.Marshal(c)
+		page.NextCursor = base64.RawURLEncoding.EncodeToString(b)
+	}
+	return page, nil
+}
+
+func (s *Store) Stat(ctx context.Context, p string) (provider.Object, error) {
+	f, err := s.lookup(ctx, p)
+	if err != nil {
+		return provider.Object{}, err
+	}
+	return toObject(f, p), nil
+}
+
+func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
+	f, err := s.lookup(ctx, p)
+	if err != nil {
+		return nil, provider.Object{}, err
+	}
+	if strings.HasPrefix(f.MimeType, googleAppsMT) {
+		return nil, provider.Object{}, fmt.Errorf("%w: google-native document %s needs export", provider.ErrUnsupported, p)
+	}
+	c := s.svc.Files.Get(f.Id).Context(ctx).SupportsAllDrives(true)
+	if rng != nil {
+		r := fmt.Sprintf("bytes=%d-", rng.Offset)
+		if rng.Length > 0 {
+			r += strconv.FormatInt(rng.Offset+rng.Length-1, 10)
+		}
+		c.Header().Set("Range", r)
+	}
+	resp, err := c.Download()
+	if err != nil {
+		return nil, provider.Object{}, mapErr(err)
+	}
+	return resp.Body, toObject(f, p), nil
+}
+
+func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	full := s.full(p)
+	existing, err := s.lookup(ctx, p)
+	if err != nil && !errors.Is(err, provider.ErrNotFound) {
+		return provider.Object{}, err
+	}
+	if meta.IfMatch != "" && (existing == nil || strconv.FormatInt(existing.Version, 10) != meta.IfMatch) {
+		return provider.Object{}, fmt.Errorf("%w: %s changed", provider.ErrConflict, p)
+	}
+	mopts := []googleapi.MediaOption{googleapi.ChunkSize(s.ChunkSize)}
+	if meta.ContentType != "" {
+		mopts = append(mopts, googleapi.ContentType(meta.ContentType))
+	}
+	var f *drive.File
+	if existing != nil {
+		f, err = s.svc.Files.Update(existing.Id, &drive.File{}).Context(ctx).SupportsAllDrives(true).
+			Media(r, mopts...).Fields(googleapi.Field(fileFields)).Do()
+	} else {
+		pid, perr := s.folderID(ctx, parent(full), true)
+		if perr != nil {
+			return provider.Object{}, perr
+		}
+		f, err = s.svc.Files.Create(&drive.File{Name: path.Base(full), Parents: []string{pid}}).Context(ctx).
+			SupportsAllDrives(true).Media(r, mopts...).Fields(googleapi.Field(fileFields)).Do()
+	}
+	if err != nil {
+		return provider.Object{}, mapErr(err)
+	}
+	return toObject(f, p), nil
+}
+
+// Delete moves the file to the customer's Drive trash (recoverable for 30 days).
+func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
+	f, err := s.lookup(ctx, p)
+	if err != nil {
+		return err
+	}
+	if ifMatch != "" && strconv.FormatInt(f.Version, 10) != ifMatch {
+		return fmt.Errorf("%w: %s changed", provider.ErrConflict, p)
+	}
+	_, err = s.svc.Files.Update(f.Id, &drive.File{Trashed: true}).Context(ctx).SupportsAllDrives(true).Fields("id").Do()
+	return mapErr(err)
+}
+
+// Move renames and re-parents server-side; an existing target is trashed first.
+func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
+	src, err := s.lookup(ctx, from)
+	if err != nil {
+		return provider.Object{}, err
+	}
+	if old, err := s.lookup(ctx, to); err == nil && old.Id != src.Id {
+		if err := s.Delete(ctx, to, ""); err != nil {
+			return provider.Object{}, err
+		}
+	}
+	dst := s.full(to)
+	pid, err := s.folderID(ctx, parent(dst), true)
+	if err != nil {
+		return provider.Object{}, err
+	}
+	c := s.svc.Files.Update(src.Id, &drive.File{Name: path.Base(dst)}).Context(ctx).SupportsAllDrives(true).
+		Fields(googleapi.Field(fileFields))
+	if oldParent := strings.Join(src.Parents, ","); oldParent != pid {
+		c = c.AddParents(pid).RemoveParents(oldParent)
+	}
+	f, err := c.Do()
+	if err != nil {
+		return provider.Object{}, mapErr(err)
+	}
+	return toObject(f, to), nil
+}
+
+// pathOf walks parents up to the store root; ok is false outside the store.
+func (s *Store) pathOf(ctx context.Context, f *drive.File) (string, bool, error) {
+	var parts []string
+	for depth := 0; depth < 64; depth++ {
+		if len(f.Parents) == 0 {
+			return "", false, nil
+		}
+		parts = append([]string{f.Name}, parts...)
+		pid := f.Parents[0]
+		if pid == s.root || s.root == "root" && f.Parents[0] == s.dirs[""] {
+			return strings.Join(parts, "/"), true, nil
+		}
+		var err error
+		if f, err = s.svc.Files.Get(pid).Context(ctx).SupportsAllDrives(true).Fields("id,name,parents").Do(); err != nil {
+			return "", false, mapErr(err)
+		}
+		if s.root == "root" && len(f.Parents) == 0 { // reached My Drive's real root id
+			s.mu.Lock()
+			s.dirs[""] = f.Id
+			s.mu.Unlock()
+			return strings.Join(parts, "/"), true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// Changes reads the Drive changes feed. token "" returns Reset plus a start
+// token: the caller does one full List, then follows changes from there.
+func (s *Store) Changes(ctx context.Context, token string) (provider.ChangeSet, string, error) {
+	if token == "" {
+		st, err := s.svc.Changes.GetStartPageToken().Context(ctx).SupportsAllDrives(true).Do()
+		if err != nil {
+			return provider.ChangeSet{}, "", mapErr(err)
+		}
+		return provider.ChangeSet{Reset: true}, st.StartPageToken, nil
+	}
+	var cs provider.ChangeSet
+	for {
+		l, err := s.svc.Changes.List(token).Context(ctx).SupportsAllDrives(true).IncludeItemsFromAllDrives(true).
+			IncludeRemoved(true).Fields(googleapi.Field("nextPageToken,newStartPageToken,changes(fileId,removed,file(" + fileFields + "))")).Do()
+		if err != nil {
+			if g := (*googleapi.Error)(nil); errors.As(err, &g) && (g.Code == http.StatusGone || g.Code == http.StatusBadRequest) {
+				return provider.ChangeSet{Reset: true}, "", nil
+			}
+			return provider.ChangeSet{}, "", mapErr(err)
+		}
+		for _, ch := range l.Changes {
+			f := ch.File
+			if ch.Removed || f == nil || f.Trashed {
+				cs.Changes = append(cs.Changes, provider.Change{Kind: provider.Deleted, Object: provider.Object{ID: ch.FileId}})
+				continue
+			}
+			if f.MimeType == folderMime || strings.HasPrefix(f.MimeType, googleAppsMT) {
+				continue
+			}
+			full, ok, err := s.pathOf(ctx, f)
+			if err != nil {
+				return provider.ChangeSet{}, "", err
+			}
+			if !ok || s.prefix != "" && !strings.HasPrefix(full, s.prefix+"/") {
+				continue
+			}
+			cs.Changes = append(cs.Changes, provider.Change{Kind: provider.Upsert, Object: toObject(f, s.rel(full))})
+		}
+		if l.NewStartPageToken != "" {
+			return cs, l.NewStartPageToken, nil
+		}
+		token = l.NextPageToken
+	}
+}

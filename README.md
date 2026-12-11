@@ -3,7 +3,7 @@
 Go engine and CLI for **one-way incremental sync** between object stores, following
 [ADR-0001](docs/adr/0001-sync-engine-architecture.md) (custom Go core + `Provider` adapters).
 
-Adapters today: **S3** (and S3-compatible: MinIO, Cloudflare R2, Wasabi…), **Google Cloud Storage**, **Azure Blob Storage**, **OneDrive / SharePoint** (Graph, with delta), **local directory**, **in-memory** (tests).
+Adapters today: **S3** (and S3-compatible: MinIO, Cloudflare R2, Wasabi…), **Google Cloud Storage**, **Azure Blob Storage**, **OneDrive / SharePoint** (Graph, with delta), **Google Drive** (with changes feed), **local directory**, **in-memory** (tests).
 
 ## Build
 
@@ -22,6 +22,7 @@ cloudsync sync s3://a/ s3://b/ --dst-endpoint https://<account>.r2.cloudflaresto
 cloudsync sync s3://source-bucket/data gs://target-bucket/data
 cloudsync sync gs://bucket/ az://container/backup
 cloudsync sync onedrive://me/Documents s3://bucket/onedrive-backup
+cloudsync sync gdrive://root/Projects onedrive://me/Projects
 ```
 
 | Flag | Meaning |
@@ -39,6 +40,7 @@ Credentials:
 - **S3**: standard AWS chain (env vars, `~/.aws`, IAM role).
 - **GCS** (`gs://`): Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, workload identity).
 - **OneDrive** (`onedrive://me/folder` or `onedrive://DRIVE_ID/folder`): `MS_GRAPH_TOKEN`, or DefaultAzureCredential for an app registration with Files.ReadWrite.All.
+- **Google Drive** (`gdrive://root/folder`, or a folder / shared drive id instead of `root`): Application Default Credentials with the Drive scope. Google Docs/Sheets are skipped for now (export comes later); deletes go to the Drive trash.
 - **Azure** (`az://container/prefix`): `AZURE_STORAGE_CONNECTION_STRING`, or `AZURE_STORAGE_ACCOUNT` + DefaultAzureCredential (env, managed identity, `az login`).
 
 ## Broker model (no customer data at rest)
@@ -58,13 +60,13 @@ manager, multipart for large objects). The source is never written.
 ## Layout
 
 - `provider/` — `Provider` interface, `Object`/`Caps`/`ChangeSet`, error classes (ADR-0001 §1)
-- `provider/{s3,gcs,azblob,onedrive,local,memory}` — adapters
+- `provider/{s3,gcs,azblob,onedrive,gdrive,local,memory}` — adapters
 - `provider/providertest` — conformance suite every adapter runs
 - `syncer/` — planner + parallel executor
 - `cmd/cloudsync` — CLI
 - `internal/s3fake` — in-process fake S3 (gofakes3) for tests, no network or credentials
-- GCS tests use in-process fake-gcs-server; Azure tests run against Azurite when `AZURITE_BLOB_URL` is set (CI does this); OneDrive tests use `internal/graphfake`, an in-memory Graph drive
+- GCS tests use in-process fake-gcs-server; Azure tests run against Azurite when `AZURITE_BLOB_URL` is set (CI does this); OneDrive and Drive tests use `internal/graphfake` and `internal/drivefake`, in-memory API fakes
 
 ## Next
 
-Google Drive adapter, change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), Postgres state, River job queue, two-way sync.
+Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), Postgres state, River job queue, two-way sync.
