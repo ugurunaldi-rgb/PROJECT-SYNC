@@ -244,7 +244,7 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 	case OneDriveApp:
 		cc := clientcredentials.Config{ClientID: c.Meta["client_id"], ClientSecret: sec.ClientSecret,
 			TokenURL: m.tokenURL(c.Meta["tenant_id"]), Scopes: []string{"https://graph.microsoft.com/.default"}}
-		ts = cc.TokenSource(context.WithoutCancel(ctx))
+		ts = m.tracked(ctx, c.ID, cc.TokenSource(context.WithoutCancel(ctx)))
 	case OneDriveOAuth:
 		if m.MS.ClientID == "" {
 			return nil, errors.New("delegated OneDrive connections need CLOUDSYNC_MS_CLIENT_ID/SECRET on the worker")
@@ -290,12 +290,12 @@ func (m *Manager) oauthConfig(tenant string) *oauth2.Config {
 // the refresh token whenever the identity provider rotates it.
 func (m *Manager) refreshing(ctx context.Context, c pgstate.Connection, sec Secret, cfg *oauth2.Config) oauth2.TokenSource {
 	base := cfg.TokenSource(context.WithoutCancel(ctx), &oauth2.Token{RefreshToken: sec.RefreshToken})
-	return &rotating{base: base, last: sec.RefreshToken, save: func(rt string) error {
+	return m.tracked(ctx, c.ID, &rotating{base: base, last: sec.RefreshToken, save: func(rt string) error {
 		sec.RefreshToken = rt
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		return m.DB.UpdateConnectionSecret(sctx, c.ID, m.seal(c.Name, sec))
-	}}
+	}})
 }
 
 // rotating persists a new refresh token whenever Microsoft rotates it.
@@ -320,4 +320,101 @@ func (r *rotating) Token() (*oauth2.Token, error) {
 		r.last = t.RefreshToken
 	}
 	return t, nil
+}
+
+// Health values stored for a connection.
+const (
+	HealthOK     = "ok"
+	HealthReauth = "reauth" // sign-in expired, revoked or the app secret is wrong: sign in / update again
+	HealthError  = "error"  // anything else (network, provider outage)
+)
+
+// Classify maps a token error to a health value.
+func Classify(err error) string {
+	if err == nil {
+		return HealthOK
+	}
+	var re *oauth2.RetrieveError
+	if errors.As(err, &re) {
+		switch re.ErrorCode {
+		case "invalid_grant", "invalid_client", "unauthorized_client", "interaction_required", "consent_required":
+			return HealthReauth
+		}
+		if re.Response != nil && (re.Response.StatusCode == 400 || re.Response.StatusCode == 401) {
+			return HealthReauth
+		}
+	}
+	return HealthError
+}
+
+// tracked records the connection's health: every failure, and the first
+// success of this token source (one write per run, not per request).
+func (m *Manager) tracked(ctx context.Context, id int64, ts oauth2.TokenSource) oauth2.TokenSource {
+	return &healthSource{base: ts, record: func(err error) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		_ = m.DB.SetConnectionHealth(sctx, id, Classify(err), msg)
+	}}
+}
+
+type healthSource struct {
+	base   oauth2.TokenSource
+	record func(error)
+	mu     sync.Mutex
+	ok     bool
+}
+
+func (h *healthSource) Token() (*oauth2.Token, error) {
+	t, err := h.base.Token()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		h.ok = false
+		h.record(err)
+	} else if !h.ok {
+		h.ok = true
+		h.record(nil)
+	}
+	return t, err
+}
+
+// ErrNotCheckable: the kind has no cheap credential check (keys are checked when a pair runs).
+var ErrNotCheckable = errors.New("this kind of connection is checked when a pair runs")
+
+// Check verifies a sign-in based connection by getting a fresh access token,
+// records the result and returns the updated connection.
+func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, error) {
+	c, err := m.DB.ConnectionByName(ctx, name)
+	if err != nil {
+		return c, err
+	}
+	sec, err := m.unseal(c)
+	if err != nil {
+		return c, err
+	}
+	var ts oauth2.TokenSource
+	switch c.Kind {
+	case OneDriveApp:
+		cc := clientcredentials.Config{ClientID: c.Meta["client_id"], ClientSecret: sec.ClientSecret,
+			TokenURL: m.tokenURL(c.Meta["tenant_id"]), Scopes: []string{"https://graph.microsoft.com/.default"}}
+		ts = m.tracked(ctx, c.ID, cc.TokenSource(ctx))
+	case OneDriveOAuth:
+		if m.MS.ClientID == "" {
+			return c, errors.New("Microsoft sign-in is not configured on the server")
+		}
+		ts = m.refreshing(ctx, c, sec, m.oauthConfig(c.Meta["tenant_id"]))
+	case GDriveOAuth:
+		if m.Google.ClientID == "" {
+			return c, errors.New("Google sign-in is not configured on the server")
+		}
+		ts = m.refreshing(ctx, c, sec, m.googleConfig())
+	default:
+		return c, ErrNotCheckable
+	}
+	_, _ = ts.Token() // the result is recorded as the connection's health
+	return m.DB.Connection(ctx, c.ID)
 }

@@ -23,7 +23,7 @@ td.uri { font-family: ui-monospace, monospace; font-size: 12px; word-break: brea
 td.actions { white-space: nowrap; display: flex; gap: 6px; }
 td.err { color: #cf222e; font-size: 12px; }
 tr.paused td { color: #8c959f; }
-.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eaeef2; }
+.badge { white-space: nowrap; display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eaeef2; }
 .badge.ok, .badge.completed { background: #dafbe1; color: #1a7f37; }
 .badge.error, .badge.discarded, .badge.retryable, .badge.cancelled { background: #ffebe9; color: #cf222e; }
 .badge.running, .badge.available { background: #ddf4ff; color: #0969da; }
@@ -48,3 +48,9 @@ tfoot th { color: #1f2328; border-top: 2px solid #d0d7de; }
 .stats strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .stats span { color: #57606a; font-size: 13px; }
 .small { font-size: 12px; }
+.badge.queued { background: #fff8c5; color: #9a6700; }
+.badge.reauth { background: #fff8c5; color: #9a6700; }
+.warn { color: #9a6700; font-size: 12px; margin-top: 4px; }
+.err-short { color: #cf222e; font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-actions { display: flex; gap: 8px; }
+tr.editing > td { background: #f6f8fa; }

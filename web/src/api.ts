@@ -13,6 +13,8 @@ export interface Pair {
   last_error?: string;
   source_connection?: string;
   destination_connection?: string;
+  last_transfer?: { at: string; bytes: number; objects_copied: number; objects_deleted: number };
+  active?: "queued" | "running";
 }
 
 export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth";
@@ -24,6 +26,20 @@ export interface Connection {
   created_by?: string;
   created_at: string;
   used_by: string[];
+  health?: "ok" | "reauth" | "error";
+  health_error?: string;
+  health_at?: string;
+}
+
+// Kinds renewed by signing in again, and kinds with a quick credential check.
+export const signInKind: Partial<Record<ConnKind, "microsoft" | "google">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google" };
+export const checkable = (k: ConnKind) => k === "onedrive_app" || k in signInKind;
+
+export function fmtBytes(n: number) {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toLocaleString("tr-TR", { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
 }
 
 export interface ConnSecret {
@@ -124,6 +140,13 @@ const messages: Record<string, string> = {
   "you cannot demote or disable yourself": "Kendi rolünüzü düşüremez veya hesabınızı kapatamazsınız",
   "you cannot delete yourself": "Kendinizi silemezsiniz",
   "current password is wrong": "Mevcut parola hatalı",
+  "this kind of connection is checked when a pair runs": "Bu bağlantı türü çift çalışırken denetlenir",
+  "connection not found": "Bağlantı bulunamadı",
+  "pair not found": "Çift bulunamadı",
+  "source and destination are required": "Kaynak ve hedef gerekli",
+  "source and destination must differ": "Kaynak ve hedef farklı olmalı",
+  "every_seconds: 0 (manual) or at least 60": "Sıklık 0 (elle) veya en az 1 dakika olmalı",
+  "a pair with this name exists": "Bu adda bir çift zaten var",
 };
 const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
 
@@ -164,5 +187,7 @@ export const api = {
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
   startSignIn: (name: string, provider: "microsoft" | "google") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
+  reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
+  checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
   usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };

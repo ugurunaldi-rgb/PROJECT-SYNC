@@ -7,6 +7,11 @@
 //	DELETE /api/v1/pairs/{name}           delete it (records and cursors too)
 //	POST   /api/v1/pairs/{name}/run       queue a run (?full=true for a full listing)
 //	GET    /api/v1/pairs/{name}/runs      latest runs
+//
+// Connections (see connections.go): GET/POST /api/v1/connections,
+// DELETE /api/v1/connections/{name}, POST /api/v1/connections/{name}/check,
+// POST /api/v1/connections/oauth/start ({name, provider} or {name, reconnect: true}).
+//
 //	GET    /healthz                       liveness (no auth)
 //
 // Users and sessions (see auth.go): /api/v1/auth/{login,logout,me,password,
@@ -69,6 +74,10 @@ type Pair struct {
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
+	// Read-only, ignored on input: the latest run that moved data, and the
+	// state of a run in progress ("queued" or "running").
+	LastTransfer *pgstate.LastTransfer `json:"last_transfer,omitempty"`
+	Active       string                `json:"active,omitempty"`
 }
 
 func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
@@ -185,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/connections", s.need(auth.Read, s.listConns))
 	api.Handle("POST /api/v1/connections", s.need(auth.Manage, s.createConn))
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
+	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Manage, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
@@ -272,9 +282,24 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	last, err := s.DB.LastTransfers(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	active, err := jobs.Active(r.Context(), s.DB)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
 	out := make([]Pair, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, fromConfig(c, names))
+		p := fromConfig(c, names)
+		if t, ok := last[c.ID]; ok {
+			p.LastTransfer = &t
+		}
+		p.Active = active[c.ID]
+		out = append(out, p)
 	}
 	writeJSON(w, 200, out)
 }
@@ -287,6 +312,7 @@ func decode(w http.ResponseWriter, r *http.Request) (Pair, bool) {
 		fail(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return p, false
 	}
+	p.LastTransfer, p.Active = nil, ""
 	return p, true
 }
 

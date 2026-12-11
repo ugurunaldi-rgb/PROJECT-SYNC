@@ -405,3 +405,71 @@ func TestGDriveOAuthConnection(t *testing.T) {
 		t.Fatal("sign-in started without a Google client configured")
 	}
 }
+
+// A revoked sign-in shows as "reauth"; signing in again replaces the
+// credentials in place (same id, so pairs keep working) and clears it.
+func TestHealthAndReconnect(t *testing.T) {
+	m, idp := setup(t)
+	ctx := context.Background()
+	n := name(t)
+	signIn := func(start func() (string, error)) pgstate.Connection {
+		t.Helper()
+		authURL, err := start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _ := url.Parse(authURL)
+		idp.mu.Lock()
+		idp.challenge, idp.code = q.Query().Get("code_challenge"), "the-code"
+		idp.mu.Unlock()
+		c, _, err := m.FinishOAuth(ctx, q.Query().Get("state"), "the-code")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := signIn(func() (string, error) { return m.StartOAuth(ctx, n, "admin@x") })
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if c.Health != "" {
+		t.Fatalf("new connection health = %q", c.Health)
+	}
+	if _, err := m.StartOAuth(ctx, n, "admin@x"); err == nil {
+		t.Fatal("new sign-in reused an existing name")
+	}
+
+	c, err := m.Check(ctx, n)
+	if err != nil || c.Health != connections.HealthOK || c.HealthAt == nil {
+		t.Fatalf("check: %+v %v", c, err)
+	}
+
+	idp.mu.Lock()
+	idp.refresh = "" // revoked at Microsoft
+	idp.mu.Unlock()
+	if c, err = m.Check(ctx, n); err != nil || c.Health != connections.HealthReauth || !strings.Contains(c.HealthError, "invalid_grant") {
+		t.Fatalf("revoked: %+v %v", c, err)
+	}
+
+	// A failing run records it too.
+	p, _ := m.Open(ctx, c.ID, "onedrive://me/", graphEndpoint(t))
+	if _, err := p.Put(ctx, "x", bytes.NewReader(nil), provider.PutMeta{}); err == nil {
+		t.Fatal("put with revoked sign-in succeeded")
+	}
+
+	again := signIn(func() (string, error) { return m.StartReconnect(ctx, n, "admin@x") })
+	if again.ID != c.ID || again.Health != connections.HealthOK || again.HealthError != "" || again.Meta["account"] != "ali@corp.example" ||
+		again.Meta["reconnect"] != "" {
+		t.Fatalf("reconnected: %+v", again)
+	}
+	p, _ = m.Open(ctx, c.ID, "onedrive://me/", graphEndpoint(t))
+	roundTrip(t, p)
+
+	if _, err := m.StartReconnect(ctx, n+"-missing", "admin@x"); err == nil {
+		t.Fatal("reconnect of a missing connection started")
+	}
+}
+
+func TestClassify(t *testing.T) {
+	if connections.Classify(nil) != connections.HealthOK || connections.Classify(fmt.Errorf("dial tcp: timeout")) != connections.HealthError {
+		t.Fatal("classify")
+	}
+}

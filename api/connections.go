@@ -20,6 +20,10 @@ type Connection struct {
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	UsedBy    []string          `json:"used_by"`
+	// Health: "" (unknown), "ok", "reauth" (sign in again) or "error".
+	Health      string     `json:"health,omitempty"`
+	HealthError string     `json:"health_error,omitempty"`
+	HealthAt    *time.Time `json:"health_at,omitempty"`
 }
 
 func view(c pgstate.Connection, usedBy []string) Connection {
@@ -27,7 +31,8 @@ func view(c pgstate.Connection, usedBy []string) Connection {
 		usedBy = []string{}
 	}
 	return Connection{Name: c.Name, Kind: c.Kind, Meta: c.Meta, CreatedBy: c.CreatedBy,
-		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, UsedBy: usedBy}
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, UsedBy: usedBy,
+		Health: c.Health, HealthError: c.HealthError, HealthAt: c.HealthAt}
 }
 
 func (s *Server) conns(w http.ResponseWriter) bool {
@@ -131,16 +136,49 @@ func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// checkConn verifies a signed-in connection now and returns it with its health.
+func (s *Server) checkConn(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	c, err := s.Conns.Check(r.Context(), r.PathValue("name"))
+	switch {
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, connections.ErrNotCheckable):
+		fail(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		fail(w, http.StatusServiceUnavailable, err.Error())
+	default:
+		s.audit1(r, "connection.check", c.Name)
+		writeJSON(w, 200, view(c, nil))
+	}
+}
+
 func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
 	}
 	var in struct {
-		Name     string `json:"name"`
-		Provider string `json:"provider"` // "microsoft" (default) or "google"
+		Name      string `json:"name"`
+		Provider  string `json:"provider"`  // "microsoft" (default) or "google"
+		Reconnect bool   `json:"reconnect"` // sign in again for an existing connection
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !validName.MatchString(in.Name) {
 		fail(w, http.StatusBadRequest, "name: 1-100 letters, digits, space, '.', '_' or '-'")
+		return
+	}
+	if in.Reconnect {
+		u, err := s.Conns.StartReconnect(r.Context(), in.Name, actorOf(r))
+		switch {
+		case errors.Is(err, pgstate.ErrConnNotFound):
+			fail(w, http.StatusNotFound, err.Error())
+		case err != nil:
+			fail(w, http.StatusBadRequest, err.Error())
+		default:
+			s.audit1(r, "connection.reconnect_start", in.Name)
+			writeJSON(w, 200, map[string]string{"url": u})
+		}
 		return
 	}
 	kind := connections.OneDriveOAuth

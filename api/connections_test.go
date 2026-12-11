@@ -33,6 +33,15 @@ func TestConnections(t *testing.T) {
 		t.Fatalf("create: %d %s", code, body)
 	}
 	t.Cleanup(func() { call(t, srv, "DELETE", "/api/v1/connections/"+name, token, nil) })
+	if code, _ := call(t, srv, "POST", "/api/v1/connections/"+name+"/check", token, nil); code != 400 {
+		t.Fatalf("check of key connection: %d", code)
+	}
+	if code, _ := call(t, srv, "POST", "/api/v1/connections/nope-missing/check", token, nil); code != 404 {
+		t.Fatalf("check of missing connection: %d", code)
+	}
+	if code, _ := call(t, srv, "POST", "/api/v1/connections/oauth/start", token, map[string]any{"name": name, "reconnect": true}); code != 400 {
+		t.Fatalf("reconnect of key connection: %d", code)
+	}
 	if code, _ := call(t, srv, "POST", "/api/v1/connections", token, s3conn); code != 409 {
 		t.Fatalf("duplicate: %d", code)
 	}

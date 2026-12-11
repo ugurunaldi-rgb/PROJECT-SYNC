@@ -244,3 +244,29 @@ func Runs(ctx context.Context, db *pgstate.DB, pairID int64, limit int) ([]Run, 
 	}
 	return out, rows.Err()
 }
+
+// Active returns, by pair id, the state of each pair's unfinished run:
+// "running", or "queued" for one waiting (available, scheduled or retrying).
+func Active(ctx context.Context, db *pgstate.DB) (map[int64]string, error) {
+	rows, err := db.Pool().Query(ctx, `
+		SELECT (args->>'pair_id')::bigint, bool_or(state = 'running')
+		FROM river_job WHERE kind = $1 AND state IN ('available', 'scheduled', 'retryable', 'running', 'pending')
+		GROUP BY 1`, SyncPairArgs{}.Kind())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var running bool
+		if err := rows.Scan(&id, &running); err != nil {
+			return nil, err
+		}
+		out[id] = "queued"
+		if running {
+			out[id] = "running"
+		}
+	}
+	return out, rows.Err()
+}

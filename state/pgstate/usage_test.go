@@ -29,6 +29,10 @@ func TestMonthlyUsage(t *testing.T) {
 		}
 		return nil
 	}
+	last, err := db.LastTransfers(ctx)
+	if lt := last[p.ID]; err != nil || lt.Bytes != 50 || lt.Copied != 1 || lt.Deleted != 3 {
+		t.Fatalf("last transfer = %+v %v", lt, err)
+	}
 	total, per, err := db.MonthlyUsage(ctx, time.Now())
 	if err != nil {
 		t.Fatal(err)
