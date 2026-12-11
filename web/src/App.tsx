@@ -4,8 +4,9 @@ import { Login, MFA } from "./Login";
 import Pairs from "./Pairs";
 import Users, { roleLabel } from "./Users";
 import Audit from "./Audit";
+import UsageView from "./Usage";
 
-type Tab = "pairs" | "users" | "audit" | "account";
+type Tab = "pairs" | "usage" | "users" | "audit" | "account";
 
 function Account({ onError }: { onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -59,7 +60,7 @@ export default function App() {
   if (me === null) return <Login onDone={setMe} />;
   if (!me.mfa_ok) return <MFA me={me} onDone={setMe} onCancel={logout} />;
 
-  const tabs: [Tab, string][] = [["pairs", "Senkron çiftleri"]];
+  const tabs: [Tab, string][] = [["pairs", "Senkron çiftleri"], ["usage", "Kullanım"]];
   if (can.manage(me.role)) tabs.push(["users", "Kullanıcılar"], ["audit", "Denetim kaydı"]);
   tabs.push(["account", "Hesabım"]);
 
@@ -79,6 +80,7 @@ export default function App() {
       </nav>
       {error && <p className="error" onClick={() => setError("")}>{error}</p>}
       {tab === "pairs" && <Pairs role={me.role} onError={handle} />}
+      {tab === "usage" && <UsageView onError={handle} />}
       {tab === "users" && <Users myEmail={me.email} onError={handle} />}
       {tab === "audit" && <Audit onError={handle} />}
       {tab === "account" && <Account onError={handle} />}

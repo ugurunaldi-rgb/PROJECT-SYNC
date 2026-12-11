@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,5 +82,41 @@ func TestBadArgs(t *testing.T) {
 	}
 	if code, _, _ := cli(); code != 2 {
 		t.Fatalf("code=%d", code)
+	}
+}
+
+func TestUsageMetering(t *testing.T) {
+	dsn := os.Getenv("PGSTATE_TEST_URL")
+	if dsn == "" {
+		t.Skip("PGSTATE_TEST_URL not set")
+	}
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	write(t, src, "a.txt", "12345")
+	name := fmt.Sprintf("cli-usage-%d", time.Now().UnixNano())
+	if code, out, errOut := cli("sync", "--state", dsn, "--pair", name, src, dst); code != 0 {
+		t.Fatalf("sync: %d %q %q", code, out, errOut)
+	}
+	if code, _, _ := cli("sync", "--state", dsn, "--pair", name, src, dst); code != 0 { // nothing moved: not metered
+		t.Fatal("second sync failed")
+	}
+	code, out, errOut := cli("usage", "--state", dsn)
+	if code != 0 {
+		t.Fatalf("usage: %d %q", code, errOut)
+	}
+	var line string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, name) {
+			line = l
+		}
+	}
+	if f := strings.Fields(line); len(f) != 6 || f[1] != "1" || f[2] != "5" || f[4] != "1" {
+		t.Fatalf("usage row %q in\n%s", line, out)
+	}
+	if !strings.Contains(out, "TOTAL") {
+		t.Fatalf("no total:\n%s", out)
+	}
+	if code, _, _ := cli("usage", "--state", dsn, "--month", "12-2026"); code != 2 {
+		t.Fatalf("bad month accepted: %d", code)
 	}
 }

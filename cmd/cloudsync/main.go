@@ -68,7 +68,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
   cloudsync worker [--workers N]                 work the queue (run several for scale-out)
   cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_SECRET_KEY)
   cloudsync user add EMAIL --role admin          panel users (also: user list, user reset-mfa EMAIL)
-pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
+  cloudsync usage [--month 2026-12]              transferred volume per pair for a month (billing)
+pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -77,7 +78,7 @@ pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
 	case "version", "--version":
 		fmt.Fprintln(stdout, "cloudsync", version)
 		return 0
-	case "pair", "enqueue", "worker", "serve", "user":
+	case "pair", "enqueue", "worker", "serve", "user", "usage":
 		return runQueue(ctx, args, stdout, stderr, openFn)
 	case "sync":
 	default:
@@ -121,6 +122,7 @@ pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
 
 	var state syncer.State
 	var cursors syncer.Cursors
+	var meter *pgstate.Pair
 	if *stateURL != "" {
 		db, err := pgstate.Open(ctx, *stateURL)
 		if err != nil {
@@ -143,7 +145,7 @@ pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
 			return 4
 		}
 		defer unlock()
-		state, cursors = pair, pair
+		state, cursors, meter = pair, pair, pair
 	}
 
 	res, err := syncer.Run(ctx, src, dst, syncer.Options{
@@ -154,6 +156,11 @@ pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
 			}
 		},
 	})
+	if meter != nil {
+		if uerr := meter.Meter(ctx, res); uerr != nil {
+			fmt.Fprintln(stderr, "warning: record usage:", uerr)
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.Is(err, syncer.ErrTooManyDeletes) {

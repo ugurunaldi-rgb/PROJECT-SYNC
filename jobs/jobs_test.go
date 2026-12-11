@@ -117,6 +117,20 @@ func TestScheduledPairsRun(t *testing.T) {
 			t.Fatalf("pair %d not synced: %q %v", id, b, err)
 		}
 	}
+	// Each run is metered for billing.
+	_, per, err := db.MonthlyUsage(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	metered := 0
+	for _, u := range per {
+		if u.PairID != nil && (*u.PairID == ids[0] || *u.PairID == ids[1]) && u.Runs == 1 && u.Copied == 2 && u.Bytes > 0 {
+			metered++
+		}
+	}
+	if metered != 2 {
+		t.Fatalf("usage not metered: %+v", per)
+	}
 	// Interval of an hour: claiming again finds neither pair due.
 	due, err := db.ClaimDue(ctx)
 	if err != nil {

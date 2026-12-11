@@ -96,6 +96,9 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	}
 	res, err := syncer.Run(ctx, src, dst, syncer.Options{State: pair, Cursors: pair, Full: full,
 		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, Workers: w.transfers})
+	if uerr := pair.Meter(ctx, res); uerr != nil && err == nil {
+		err = fmt.Errorf("record usage: %w", uerr)
+	}
 	if err != nil {
 		return err
 	}

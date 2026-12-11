@@ -71,3 +71,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
     target  text NOT NULL DEFAULT '',
     ip      text NOT NULL DEFAULT ''
 );
+
+-- v5: usage metering (billing is by transferred volume). One row per real run.
+CREATE TABLE IF NOT EXISTS usage (
+    id              bigserial PRIMARY KEY,
+    pair_id         bigint REFERENCES sync_pairs(id) ON DELETE SET NULL,
+    pair_name       text NOT NULL,           -- kept when the pair is deleted
+    run_at          timestamptz NOT NULL DEFAULT now(),
+    bytes_copied    bigint NOT NULL DEFAULT 0,
+    objects_copied  bigint NOT NULL DEFAULT 0,
+    objects_deleted bigint NOT NULL DEFAULT 0,
+    mode            text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS usage_run_at ON usage(run_at);

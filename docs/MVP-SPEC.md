@@ -3,7 +3,7 @@
 **Tarih:** 2026-12-11 · **Durum:** Taslak, onay bekliyor
 
 ## 1. Amaç
-Farklı bulut sağlayıcılarındaki nesne depolama (object storage) verilerini güvenli, izlenebilir ve otomatik biçimde senkronize eden bir platform. MVP, tek bir senaryoyu kusursuz çalıştırmayı hedefler: **AWS S3 ↔ Google Cloud Storage (GCS)**.
+Farklı bulut sağlayıcılarındaki nesne depolama (object storage) verilerini güvenli, izlenebilir ve otomatik biçimde senkronize eden bir platform. MVP, tek bir senaryoyu kusursuz çalıştırmayı hedefler: **Microsoft 365 OneDrive/SharePoint → müşterinin kendi S3/Azure Blob deposuna zamanlanmış artımlı yedekleme** (pilot, bkz. §10 ve [PILOT.md](PILOT.md)). S3 ↔ GCS ikinci senaryodur.
 
 ## 2. Hedef Kullanıcılar
 | Segment | İhtiyaç | MVP'de durum |
@@ -15,7 +15,8 @@ Farklı bulut sağlayıcılarındaki nesne depolama (object storage) verilerini 
 
 ## 3. Kapsam
 ### MVP içinde
-- Sağlayıcılar: AWS S3, Google Cloud Storage
+- Sağlayıcılar: OneDrive/SharePoint (kaynak), AWS S3, Azure Blob, Google Cloud Storage, Google Drive
+- Kullanım ölçümü: her çalışmada aktarılan bayt/nesne kaydı, aylık toplamlar (panel + API + CLI)
 - Bucket/prefix bazlı **senkronizasyon işi (sync job)** tanımlama
 - Tek yönlü ve çift yönlü senkronizasyon (bkz. §4)
 - Zamanlanmış çalışma (cron, min. 5 dk) + manuel tetikleme
@@ -26,7 +27,7 @@ Farklı bulut sağlayıcılarındaki nesne depolama (object storage) verilerini 
 - Denetim kaydı (audit log)
 
 ### MVP dışında
-Azure Blob, B2C sağlayıcıları, veritabanı senkronizasyonu, gerçek zamanlı (event-driven) sync, çoklu kiracılı (multi-tenant) faturalama, masaüstü istemci.
+B2C sağlayıcıları (Dropbox vb.), veritabanı senkronizasyonu, gerçek zamanlı (event-driven) sync, çoklu kiracılı (multi-tenant) fatura kesimi (ölçüm var, faturalama yok), masaüstü istemci.
 
 ## 4. Senkronizasyon Modları
 | Mod | Davranış | Kullanım |
@@ -88,5 +89,5 @@ Azure Blob, B2C sağlayıcıları, veritabanı senkronizasyonu, gerçek zamanlı
 ## 10. Açık Sorular
 1. **Karar:** Ürün bir aracıdır: müşterinin bulutları arasında veri aktarır, müşteri verisini kendi depolamasında tutmaz (bkz. [ADR-0002](adr/0002-broker-no-data-at-rest.md)). SaaS kontrol düzlemi; gerekirse worker müşteri bölgesinde.
 2. **Karar:** Çekirdek dil Go. Panel için öneri TypeScript/React (onay bekliyor).
-3. İlk pilot müşteri/kullanım senaryosu var mı (yedekleme mi, aktif-aktif mi)?
-4. Fiyatlandırma modeli: aktarılan GB başına mı, iş/bağlantı başına abonelik mi?
+3. **Karar:** Pilot: orta ölçekli bir şirketin Microsoft 365 OneDrive/SharePoint verisini kendi S3 veya Azure deposuna zamanlanmış artımlı (delta) yedeklemesi. Kurulum: [PILOT.md](PILOT.md).
+4. **Karar:** Fiyatlandırma aktarılan veri hacmine (GB) göre. Platform her çalışmada aktarılan baytı `usage` tablosuna yazar; aylık toplamlar panelde (Kullanım sekmesi), `GET /api/v1/usage?month=YYYY-MM` ve `cloudsync usage` ile görülür.

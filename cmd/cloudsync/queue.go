@@ -51,11 +51,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	addr := fs.String("addr", ":8080", "serve: listen address")
 	insecure := fs.Bool("insecure-http", false, "serve: allow session cookies over plain HTTP (local development only)")
 	role := fs.String("role", "viewer", "user add: admin, operator or viewer")
+	month := fs.String("month", "", "usage: month as YYYY-MM (default: current, UTC)")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
 	}
-	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1}[cmd]
+	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1, "usage": 0}[cmd]
 	if len(pos) != want {
 		fmt.Fprintf(stderr, "%s: expected %d arguments, got %d\n", cmd, want, len(pos))
 		return 2
@@ -110,6 +111,25 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				status += ": " + p.LastError
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Src, p.Dst, every, last, status)
+		}
+		tw.Flush()
+	case "usage":
+		m := time.Now()
+		if *month != "" {
+			if m, err = time.Parse("2006-01", *month); err != nil {
+				fmt.Fprintln(stderr, "error: --month must be YYYY-MM")
+				return 2
+			}
+		}
+		total, per, err := db.MonthlyUsage(ctx, m)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', tabwriter.AlignRight)
+		fmt.Fprintf(tw, "%s\tRUNS\tBYTES\tGB\tCOPIED\tDELETED\t\n", pgstate.MonthStart(m).Format("2006-01"))
+		for _, u := range append(per, pgstate.UsageTotal{PairName: "TOTAL", Runs: total.Runs, Bytes: total.Bytes, Copied: total.Copied, Deleted: total.Deleted}) {
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%.3f\t%d\t%d\t\n", u.PairName, u.Runs, u.Bytes, float64(u.Bytes)/1e9, u.Copied, u.Deleted)
 		}
 		tw.Flush()
 	case "enqueue":
