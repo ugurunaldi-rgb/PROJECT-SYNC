@@ -32,3 +32,20 @@ jobs:
         run: docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --inMemoryPersistence --disableTelemetry
       - run: go vet ./...
       - run: go test -race ./...
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build image
+        run: docker build -t cloudsync:latest .
+      - name: compose smoke test
+        run: |
+          printf 'POSTGRES_PASSWORD=ci-pw-123\nCLOUDSYNC_SECRET_KEY=%s\n' "$(openssl rand -base64 48 | tr -d '\n')" > .env
+          docker compose up -d --no-build
+          for i in $(seq 1 30); do curl -fsS 127.0.0.1:8080/healthz && break; sleep 2; done
+          curl -fsS 127.0.0.1:8080/healthz
+          curl -fsS 127.0.0.1:8080/ | grep -q '<html'
+          docker compose ps --format '{{.Service}} {{.State}}' | tee /dev/stderr | grep -c running | grep -qx 3
+      - if: failure()
+        run: docker compose logs

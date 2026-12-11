@@ -130,3 +130,13 @@ listing automatically. Delta mode does not notice edits made directly in the des
 ## Next
 
 Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), two-way sync.
+
+## Docker
+
+```sh
+cp .env.example .env        # set POSTGRES_PASSWORD and CLOUDSYNC_SECRET_KEY (>= 32 chars, back it up)
+docker compose up -d --build
+docker compose run --rm -it serve user add admin@example.com --role admin
+```
+One image serves both roles (`serve`, `worker`; distroless, non-root, read-only root FS). Scale workers with
+`docker compose up -d --scale worker=3`. Put the panel behind TLS: session cookies are Secure-only.
