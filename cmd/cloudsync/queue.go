@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/api"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/web"
 )
 
 // runQueue handles the state-DB commands: pair add|list, enqueue, worker.
@@ -36,11 +38,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	full := fs.Bool("full", false, "enqueue: list everything instead of using the delta token")
 	workers := fs.Int("workers", 4, "worker: concurrent pair runs in this process")
 	transfers := fs.Int("transfers", 4, "worker: parallel transfers inside one run")
+	addr := fs.String("addr", ":8080", "serve: listen address")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
 	}
-	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0}[cmd]
+	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0}[cmd]
 	if len(pos) != want {
 		fmt.Fprintf(stderr, "%s: expected %d arguments, got %d\n", cmd, want, len(pos))
 		return 2
@@ -58,8 +61,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 
 	switch cmd {
 	case "pair add":
-		for _, uri := range pos[1:] { // fail fast on typos; credentials are checked at run time
-			if _, err := openFn(ctx, uri, ""); err != nil && isSyntaxErr(err) {
+		for _, uri := range pos[1:] { // syntax only; credentials are checked by the worker
+			if err := registry.Validate(uri); err != nil {
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
 			}
@@ -117,6 +120,27 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		} else {
 			fmt.Fprintf(stdout, "pair %q queued\n", pos[0])
 		}
+	case "serve":
+		token := os.Getenv("CLOUDSYNC_API_TOKEN")
+		if len(token) < 16 {
+			fmt.Fprintln(stderr, "error: set CLOUDSYNC_API_TOKEN (at least 16 characters)")
+			return 2
+		}
+		if err := jobs.Migrate(ctx, db); err != nil {
+			fmt.Fprintln(stderr, "error: queue schema:", err)
+			return 1
+		}
+		panel := web.Panel()
+		srv := &api.Server{DB: db, Token: token, Validate: registry.Validate, Panel: panel}
+		note := ""
+		if panel == nil {
+			note = " (panel not built: run npm run build in web/)"
+		}
+		fmt.Fprintf(stdout, "serving API and panel on %s%s\n", *addr, note)
+		if err := srv.Serve(ctx, *addr); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
 	case "worker":
 		if err := jobs.Migrate(ctx, db); err != nil {
 			fmt.Fprintln(stderr, "error: queue schema:", err)
@@ -141,10 +165,4 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 	}
 	return 0
-}
-
-// isSyntaxErr reports URI problems (bad scheme/bucket) as opposed to
-// missing credentials on this machine, which a worker elsewhere may have.
-func isSyntaxErr(err error) bool {
-	return strings.Contains(err.Error(), "unsupported scheme") || strings.Contains(err.Error(), "missing bucket")
 }

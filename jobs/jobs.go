@@ -131,8 +131,21 @@ func (w *scheduleWorker) Work(ctx context.Context, _ *river.Job[ScheduleArgs]) e
 	return err
 }
 
+// migrateLock serializes River migrations across processes started together.
+const migrateLock = 0x5359_4e44
+
 // Migrate applies River's own schema (the state schema migrates in pgstate.Open).
+// It is safe to call from several processes at once.
 func Migrate(ctx context.Context, db *pgstate.DB) error {
+	conn, err := db.Pool().Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrateLock); err != nil {
+		return err
+	}
+	defer conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrateLock) //nolint:errcheck
 	m, err := rivermigrate.New(riverpgxv5.New(db.Pool()), nil)
 	if err != nil {
 		return err
@@ -178,4 +191,36 @@ func Enqueue(ctx context.Context, db *pgstate.DB, pairID int64, full bool) (dupl
 		return false, err
 	}
 	return res.UniqueSkippedAsDuplicate, nil
+}
+
+// Run is one queued or finished sync of a pair.
+type Run struct {
+	ID         int64      `json:"id"`
+	State      string     `json:"state"`
+	Attempt    int        `json:"attempt"`
+	Full       bool       `json:"full"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// Runs lists the latest runs of a pair, newest first.
+func Runs(ctx context.Context, db *pgstate.DB, pairID int64, limit int) ([]Run, error) {
+	rows, err := db.Pool().Query(ctx, `
+		SELECT id, state, attempt, COALESCE((args->>'full')::boolean, false), created_at, finalized_at,
+		       COALESCE(errors[array_length(errors, 1)]->>'error', '')
+		FROM river_job WHERE kind = $1 AND (args->>'pair_id')::bigint = $2
+		ORDER BY id DESC LIMIT $3`, SyncPairArgs{}.Kind(), pairID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := []Run{}
+	for rows.Next() {
+		var r Run
+		if err := rows.Scan(&r.ID, &r.State, &r.Attempt, &r.Full, &r.CreatedAt, &r.FinishedAt, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

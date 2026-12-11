@@ -3,7 +3,6 @@ package pgstate
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,7 +33,7 @@ func scanPair(row pgx.Row) (PairConfig, error) {
 		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
-		return c, fmt.Errorf("pair not found")
+		return c, ErrPairNotFound
 	}
 	return c, err
 }
@@ -107,3 +106,15 @@ func (p *Pair) SetResult(ctx context.Context, status, errText string) error {
 	_, err := p.db.pool.Exec(ctx, "UPDATE sync_pairs SET last_status = $2, last_error = $3 WHERE id = $1", p.ID, status, errText)
 	return err
 }
+
+// DeletePair removes the pair and, by cascade, its records and cursors.
+func (db *DB) DeletePair(ctx context.Context, id int64) error {
+	tag, err := db.pool.Exec(ctx, "DELETE FROM sync_pairs WHERE id = $1", id)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrPairNotFound
+	}
+	return err
+}
+
+// ErrPairNotFound is returned (wrapped) when a pair does not exist.
+var ErrPairNotFound = errors.New("pair not found")

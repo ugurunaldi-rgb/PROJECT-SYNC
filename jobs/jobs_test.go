@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +165,44 @@ func TestEnqueueIsUniquePerPair(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "x")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Processes started together (API + workers) must not race on River's schema.
+func TestConcurrentMigrate(t *testing.T) {
+	dsn := os.Getenv("PGSTATE_TEST_URL")
+	if dsn == "" {
+		t.Skip("PGSTATE_TEST_URL not set")
+	}
+	ctx := context.Background()
+	admin, err := pgstate.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schema := fmt.Sprintf("mig_%d", time.Now().UnixNano())
+	if _, err := admin.Pool().Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Pool().Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") //nolint:errcheck
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() {
+			db, err := pgstate.Open(ctx, dsn+sep+"search_path="+schema)
+			if err == nil {
+				defer db.Close()
+				err = jobs.Migrate(ctx, db)
+			}
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

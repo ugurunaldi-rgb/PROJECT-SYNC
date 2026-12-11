@@ -1,0 +1,319 @@
+// Package api is the REST API used by the web panel and integrations.
+//
+//	GET    /api/v1/pairs                  list pairs with last status
+//	POST   /api/v1/pairs                  create a pair
+//	GET    /api/v1/pairs/{name}           one pair
+//	PUT    /api/v1/pairs/{name}           replace its settings
+//	DELETE /api/v1/pairs/{name}           delete it (records and cursors too)
+//	POST   /api/v1/pairs/{name}/run       queue a run (?full=true for a full listing)
+//	GET    /api/v1/pairs/{name}/runs      latest runs
+//	GET    /healthz                       liveness (no auth)
+//
+// Every /api route needs "Authorization: Bearer <token>". The API stores and
+// returns metadata only; credentials stay in the workers' environment.
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+// Validator checks that a URI names a supported store (syntax only).
+type Validator func(uri string) error
+
+type Server struct {
+	DB       *pgstate.DB
+	Token    string
+	Validate Validator
+	Panel    fs.FS // static web panel; nil = none
+}
+
+// Pair is the JSON shape of a sync pair.
+type Pair struct {
+	Name          string     `json:"name"`
+	Source        string     `json:"source"`
+	Destination   string     `json:"destination"`
+	SrcEndpoint   string     `json:"source_endpoint,omitempty"`
+	DstEndpoint   string     `json:"destination_endpoint,omitempty"`
+	DeleteMissing bool       `json:"delete_missing"`
+	MaxDelete     int        `json:"max_delete"`
+	EverySeconds  int        `json:"every_seconds"`
+	Enabled       bool       `json:"enabled"`
+	LastSyncedAt  *time.Time `json:"last_synced_at,omitempty"`
+	LastStatus    string     `json:"last_status,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+}
+
+func fromConfig(c pgstate.PairConfig) Pair {
+	return Pair{Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
+		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
+		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError}
+}
+
+var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
+
+func (s *Server) toConfig(p Pair) (pgstate.PairConfig, error) {
+	switch {
+	case !validName.MatchString(p.Name):
+		return pgstate.PairConfig{}, errors.New("name: 1-100 letters, digits, space, '.', '_' or '-'")
+	case p.Source == "" || p.Destination == "":
+		return pgstate.PairConfig{}, errors.New("source and destination are required")
+	case p.Source == p.Destination:
+		return pgstate.PairConfig{}, errors.New("source and destination must differ")
+	case p.EverySeconds != 0 && p.EverySeconds < 60:
+		return pgstate.PairConfig{}, errors.New("every_seconds: 0 (manual) or at least 60")
+	case p.MaxDelete < -1:
+		return pgstate.PairConfig{}, errors.New("max_delete: -1 (no limit) or more")
+	}
+	if s.Validate != nil {
+		for _, u := range []string{p.Source, p.Destination} {
+			if err := s.Validate(u); err != nil {
+				return pgstate.PairConfig{}, err
+			}
+		}
+	}
+	return pgstate.PairConfig{Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
+		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
+		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled}, nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// Handler returns the HTTP handler with all routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.DB.Pool().Ping(r.Context()); err != nil {
+			fail(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "ok"})
+	})
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/v1/pairs", s.list)
+	api.HandleFunc("POST /api/v1/pairs", s.create)
+	api.HandleFunc("GET /api/v1/pairs/{name}", s.get)
+	api.HandleFunc("PUT /api/v1/pairs/{name}", s.update)
+	api.HandleFunc("DELETE /api/v1/pairs/{name}", s.remove)
+	api.HandleFunc("POST /api/v1/pairs/{name}/run", s.run)
+	api.HandleFunc("GET /api/v1/pairs/{name}/runs", s.runs)
+	mux.Handle("/api/", s.auth(api))
+	if s.Panel != nil {
+		mux.Handle("/", spa(s.Panel))
+	}
+	return secureHeaders(mux)
+}
+
+func secureHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) auth(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if s.Token == "" || !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="cloudsync"`)
+			fail(w, http.StatusUnauthorized, "missing or invalid token")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		h.ServeHTTP(w, r)
+	})
+}
+
+// spa serves the panel's files and falls back to index.html for client routes.
+func spa(files fs.FS) http.Handler {
+	fileServer := http.FileServerFS(files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if _, err := fs.Stat(files, p); p != "" && err != nil {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/"
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) (pgstate.PairConfig, bool) {
+	c, err := s.DB.PairByName(r.Context(), r.PathValue("name"))
+	if errors.Is(err, pgstate.ErrPairNotFound) {
+		fail(w, http.StatusNotFound, "pair not found")
+		return c, false
+	}
+	if err != nil {
+		s.internal(w, err)
+		return c, false
+	}
+	return c, true
+}
+
+func (s *Server) internal(w http.ResponseWriter, err error) {
+	fmt.Printf("api error: %v\n", err)
+	fail(w, http.StatusInternalServerError, "internal error")
+}
+
+func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+	cs, err := s.DB.Pairs(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	out := make([]Pair, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, fromConfig(c))
+	}
+	writeJSON(w, 200, out)
+}
+
+func decode(w http.ResponseWriter, r *http.Request) (Pair, bool) {
+	p := Pair{MaxDelete: -1, Enabled: true}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		fail(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return p, false
+	}
+	return p, true
+}
+
+func (s *Server) create(w http.ResponseWriter, r *http.Request) {
+	p, ok := decode(w, r)
+	if !ok {
+		return
+	}
+	c, err := s.toConfig(p)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.DB.PairByName(r.Context(), p.Name); err == nil {
+		fail(w, http.StatusConflict, "a pair with this name exists")
+		return
+	}
+	s.save(w, r, c, http.StatusCreated)
+}
+
+func (s *Server) update(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.pair(w, r); !ok {
+		return
+	}
+	p, ok := decode(w, r)
+	if !ok {
+		return
+	}
+	if p.Name == "" {
+		p.Name = r.PathValue("name")
+	}
+	if p.Name != r.PathValue("name") {
+		fail(w, http.StatusBadRequest, "renaming is not supported")
+		return
+	}
+	c, err := s.toConfig(p)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.save(w, r, c, http.StatusOK)
+}
+
+func (s *Server) save(w http.ResponseWriter, r *http.Request, c pgstate.PairConfig, code int) {
+	id, err := s.DB.SavePair(r.Context(), c)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	saved, err := s.DB.PairConfig(r.Context(), id)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, code, fromConfig(saved))
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request) {
+	if c, ok := s.pair(w, r); ok {
+		writeJSON(w, 200, fromConfig(c))
+	}
+}
+
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.pair(w, r)
+	if !ok {
+		return
+	}
+	if err := s.DB.DeletePair(r.Context(), c.ID); err != nil {
+		s.internal(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) run(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.pair(w, r)
+	if !ok {
+		return
+	}
+	dup, err := jobs.Enqueue(r.Context(), s.DB, c.ID, r.URL.Query().Get("full") == "true")
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": !dup, "already_queued": dup})
+}
+
+func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.pair(w, r)
+	if !ok {
+		return
+	}
+	runs, err := jobs.Runs(r.Context(), s.DB, c.ID, 20)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, runs)
+}
+
+// Serve runs the server on addr until ctx ends.
+func (s *Server) Serve(ctx context.Context, addr string) error {
+	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return srv.Shutdown(sctx)
+	}
+}
