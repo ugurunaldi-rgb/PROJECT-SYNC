@@ -1,7 +1,8 @@
 // Package registry maps sync URIs to provider adapters.
 //
 //	s3://bucket/prefix, gs://bucket/prefix, az://container/prefix,
-//	onedrive://me/folder or onedrive://DRIVE_ID/folder,
+//	onedrive://me/folder, onedrive://users/UPN/folder, onedrive://sites/SITE_ID/folder
+//	or onedrive://DRIVE_ID/folder,
 //	gdrive://root/folder or gdrive://FOLDER_OR_SHARED_DRIVE_ID/folder,
 //	file:///path or a plain local path.
 package registry
@@ -56,7 +57,10 @@ func Validate(uri string) error {
 		return nil // local path
 	}
 	switch u.Scheme {
-	case "s3", "gs", "az", "gdrive", "onedrive":
+	case "onedrive":
+		_, _, err := onedrive.Target(u.Host, u.Path)
+		return err
+	case "s3", "gs", "az", "gdrive":
 		if u.Host == "" {
 			return fmt.Errorf("missing bucket in %q", uri)
 		}

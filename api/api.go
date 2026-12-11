@@ -135,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/pairs/{name}", s.need(auth.Manage, s.remove))
 	api.Handle("POST /api/v1/pairs/{name}/run", s.need(auth.Operate, s.run))
 	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
+	api.Handle("GET /api/v1/usage", s.need(auth.Read, s.usage))
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
 	api.Handle("POST /api/v1/users", s.need(auth.Manage, s.createUser))
 	api.Handle("PUT /api/v1/users/{id}", s.need(auth.Manage, s.updateUser))
@@ -324,6 +325,26 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, runs)
+}
+
+// usage returns transferred volume (the billing unit) for a UTC month:
+// ?month=YYYY-MM, default the current month.
+func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
+	month := time.Now()
+	if m := r.URL.Query().Get("month"); m != "" {
+		t, err := time.Parse("2006-01", m)
+		if err != nil {
+			fail(w, 400, "month must be YYYY-MM")
+			return
+		}
+		month = t
+	}
+	total, pairs, err := s.DB.MonthlyUsage(r.Context(), month)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"month": pgstate.MonthStart(month).Format("2006-01"), "total": total, "pairs": pairs})
 }
 
 // Serve runs the server on addr until ctx ends.

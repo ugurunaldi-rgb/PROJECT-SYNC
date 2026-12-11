@@ -54,17 +54,43 @@ func New(hc *http.Client, driveURL, prefix string, ts TokenSource) *Store {
 		token: ts, SimpleUploadLimit: 4 << 20, ChunkSize: 32 * chunkUnit}
 }
 
-// Open connects to drive ("me" or a drive id). Token: MS_GRAPH_TOKEN if set,
-// otherwise DefaultAzureCredential (app registration env vars, managed identity, az login).
-func Open(drive, prefix, endpoint string) (*Store, error) {
+// Target resolves the parts of an onedrive:// URI (host and path) to a Graph
+// drive path (relative to the endpoint) and the folder prefix inside it:
+//
+//	me/folder                  -> /me/drive        (delegated sign-in only)
+//	users/{UPN or id}/folder   -> /users/{u}/drive (a user's OneDrive)
+//	sites/{site id}/folder     -> /sites/{s}/drive (a site's default document library)
+//	{drive id}/folder          -> /drives/{id}     (any drive, e.g. another library)
+func Target(host, path string) (drivePath, prefix string, err error) {
+	path = strings.TrimPrefix(path, "/")
+	switch host {
+	case "":
+		return "", "", errors.New("onedrive: missing drive (me, users/UPN, sites/SITE_ID or a drive id)")
+	case "me":
+		return "/me/drive", path, nil
+	case "users", "sites":
+		id, rest, _ := strings.Cut(path, "/")
+		if id == "" {
+			return "", "", fmt.Errorf("onedrive: %s/ needs an id, e.g. onedrive://%s/ID/folder", host, host)
+		}
+		return "/" + host + "/" + url.PathEscape(id) + "/drive", rest, nil
+	}
+	return "/drives/" + url.PathEscape(host), path, nil
+}
+
+// Open connects to the drive named by an onedrive:// URI's host and path (see
+// Target). Token: MS_GRAPH_TOKEN if set, otherwise DefaultAzureCredential
+// (AZURE_TENANT_ID/AZURE_CLIENT_ID/AZURE_CLIENT_SECRET app registration,
+// managed identity or az login).
+func Open(host, path, endpoint string) (*Store, error) {
+	drivePath, prefix, err := Target(host, path)
+	if err != nil {
+		return nil, err
+	}
 	if endpoint == "" {
 		endpoint = DefaultEndpoint
 	}
-	endpoint = strings.TrimRight(endpoint, "/")
-	driveURL := endpoint + "/drives/" + url.PathEscape(drive)
-	if drive == "me" {
-		driveURL = endpoint + "/me/drive"
-	}
+	driveURL := strings.TrimRight(endpoint, "/") + drivePath
 	if tok := os.Getenv("MS_GRAPH_TOKEN"); tok != "" {
 		return New(nil, driveURL, prefix, func(context.Context) (string, error) { return tok, nil }), nil
 	}

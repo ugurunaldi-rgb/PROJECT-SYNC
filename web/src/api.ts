@@ -50,6 +50,21 @@ export interface AuditEntry {
   ip: string;
 }
 
+export interface UsageTotal {
+  pair_id?: number;
+  pair_name?: string;
+  runs: number;
+  bytes: number;
+  objects_copied: number;
+  objects_deleted: number;
+}
+
+export interface Usage {
+  month: string;
+  total: UsageTotal;
+  pairs: UsageTotal[];
+}
+
 export class Unauthorized extends Error {}
 
 export const can = {
@@ -116,4 +131,5 @@ export const api = {
   deleteUser: (id: number) => call<void>("DELETE", `/users/${id}`),
   resetMFA: (id: number) => call<void>("POST", `/users/${id}/reset-mfa`),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
+  usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };
