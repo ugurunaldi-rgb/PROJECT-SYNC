@@ -21,6 +21,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/s3fake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
@@ -283,11 +284,124 @@ func TestValidate(t *testing.T) {
 		{Kind: connections.S3Keys, Secret: connections.Secret{AccessKeyID: "a"}},
 		{Kind: connections.AzureConnStr},
 		{Kind: connections.OneDriveOAuth},
+		{Kind: connections.GDriveOAuth},
 		{Kind: "ftp"},
 		{Kind: connections.S3Keys, Meta: map[string]string{"password": "x"}, Secret: connections.Secret{AccessKeyID: "a", SecretAccessKey: "b"}},
 	} {
 		if connections.Validate(in) == nil {
 			t.Errorf("accepted %+v", in)
 		}
+	}
+}
+
+// googleIDP is a fake Google OAuth server (token endpoint + Drive about).
+type googleIDP struct {
+	mu                  sync.Mutex
+	srv                 *httptest.Server
+	challenge, code     string
+	refreshes, accesses int
+}
+
+func newGoogleIDP(t *testing.T) *googleIDP {
+	g := &googleIDP{code: "g-code"}
+	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/drive/v3/about":
+			if r.Header.Get("Authorization") != "Bearer g-access" || r.URL.Query().Get("fields") != "user(emailAddress)" {
+				w.WriteHeader(401)
+				return
+			}
+			fmt.Fprint(w, `{"user":{"emailAddress":"ayse@gmail.example"}}`)
+		case "/token":
+			_ = r.ParseForm()
+			f := r.PostForm
+			if f.Get("client_id") != "g-app" || f.Get("client_secret") != "g-secret" {
+				w.WriteHeader(401)
+				return
+			}
+			switch f.Get("grant_type") {
+			case "authorization_code":
+				sum := sha256.Sum256([]byte(f.Get("code_verifier")))
+				if f.Get("code") != g.code || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge ||
+					f.Get("redirect_uri") != "https://panel.example/cb" {
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"error":"invalid_grant"}`)
+					return
+				}
+				g.code = ""
+				fmt.Fprint(w, `{"access_token":"g-access","token_type":"Bearer","expires_in":3600,"refresh_token":"g-rt"}`)
+			case "refresh_token":
+				if f.Get("refresh_token") != "g-rt" {
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"error":"invalid_grant"}`)
+					return
+				}
+				g.refreshes++ // Google does not rotate: no refresh_token in the reply
+				fmt.Fprint(w, `{"access_token":"g-access","token_type":"Bearer","expires_in":3600}`)
+			default:
+				w.WriteHeader(400)
+			}
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(g.srv.Close)
+	return g
+}
+
+func TestGDriveOAuthConnection(t *testing.T) {
+	m, _ := setup(t)
+	g := newGoogleIDP(t)
+	m.Google = connections.GoogleApp{ClientID: "g-app", ClientSecret: "g-secret", RedirectURL: "https://panel.example/cb"}
+	m.GoogleAuthURL, m.GoogleTokenURL, m.DriveURL = g.srv.URL+"/auth", g.srv.URL+"/token", g.srv.URL+"/drive/v3"
+	ctx := context.Background()
+	n := name(t)
+	authURL, err := m.StartSignIn(ctx, connections.GDriveOAuth, n, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	q := u.Query()
+	if u.Path != "/auth" || q.Get("client_id") != "g-app" || q.Get("code_challenge_method") != "S256" ||
+		q.Get("access_type") != "offline" || !strings.Contains(q.Get("prompt"), "consent") ||
+		q.Get("scope") != "https://www.googleapis.com/auth/drive" || q.Get("redirect_uri") != "https://panel.example/cb" {
+		t.Fatalf("authorize URL: %s", authURL)
+	}
+	g.challenge = q.Get("code_challenge")
+	c, actor, err := m.FinishOAuth(ctx, q.Get("state"), "g-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if actor != "admin@x" || c.Kind != connections.GDriveOAuth || c.Meta["account"] != "ayse@gmail.example" || strings.Contains(c.Sealed, "g-rt") {
+		t.Fatalf("connection: %+v actor %q", c, actor)
+	}
+	if connections.Scheme(c.Kind) != "gdrive" {
+		t.Fatalf("scheme %q", connections.Scheme(c.Kind))
+	}
+
+	fake, _ := drivefake.New(t)
+	for i := 1; i <= 2; i++ { // the stored refresh token keeps working (Google does not rotate it)
+		p, err := m.Open(ctx, c.ID, "gdrive://root/yedek/", fake.Endpoint())
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip(t, p)
+		if g.refreshes != i {
+			t.Fatalf("open %d: %d token refreshes", i, g.refreshes)
+		}
+	}
+	if _, err := m.Open(ctx, c.ID, "onedrive://me/", ""); err == nil {
+		t.Fatal("google connection opened a onedrive URI")
+	}
+	m.Google = connections.GoogleApp{}
+	if _, err := m.Open(ctx, c.ID, "gdrive://root/", fake.Endpoint()); err == nil {
+		t.Fatal("opened without a Google client configured")
+	}
+	if _, err := m.StartSignIn(ctx, connections.GDriveOAuth, n+"x", "admin@x"); err == nil {
+		t.Fatal("sign-in started without a Google client configured")
 	}
 }

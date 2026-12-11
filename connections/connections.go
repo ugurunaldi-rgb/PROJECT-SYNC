@@ -18,10 +18,12 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
+	"google.golang.org/api/option"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -33,6 +35,7 @@ const (
 	OneDriveOAuth = "onedrive_oauth" // a user's delegated sign-in (refresh token)
 	S3Keys        = "s3_keys"        // AWS access key
 	AzureConnStr  = "azblob_connstr" // Azure Storage connection string / SAS
+	GDriveOAuth   = "gdrive_oauth"   // a user's Google sign-in (refresh token)
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -44,6 +47,8 @@ func Scheme(kind string) string {
 		return "s3"
 	case AzureConnStr:
 		return "az"
+	case GDriveOAuth:
+		return "gdrive"
 	}
 	return ""
 }
@@ -64,13 +69,24 @@ type MicrosoftApp struct {
 	RedirectURL            string // <public URL>/api/v1/connections/oauth/callback
 }
 
+// GoogleApp is the platform's own Google Cloud OAuth client (type "Web
+// application") used for Google Drive sign-in.
+type GoogleApp struct {
+	ClientID, ClientSecret string
+	RedirectURL            string // same callback as Microsoft
+}
+
 // Manager seals, stores and opens connections.
 type Manager struct {
 	DB        *pgstate.DB
 	Box       *auth.Box    // auth.NewBoxFor(key, "connections")
 	MS        MicrosoftApp // delegated sign-in; empty ClientID disables it
+	Google    GoogleApp    // Google Drive sign-in; empty ClientID disables it
 	Authority string       // default https://login.microsoftonline.com
 	GraphURL  string       // default onedrive.DefaultEndpoint
+
+	GoogleAuthURL, GoogleTokenURL string // defaults: Google's OAuth endpoints (overridden in tests)
+	DriveURL                      string // default https://www.googleapis.com/drive/v3 (account lookup)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -150,8 +166,8 @@ func Validate(in Input) error {
 		if !strings.Contains(in.Secret.ConnectionString, "=") {
 			return errors.New("connection_string is required")
 		}
-	case OneDriveOAuth:
-		return errors.New("onedrive_oauth connections are created by signing in")
+	case OneDriveOAuth, GDriveOAuth:
+		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
 		return fmt.Errorf("unknown kind %q", in.Kind)
 	}
@@ -204,6 +220,16 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 		return s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
 	case AzureConnStr:
 		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
+	case GDriveOAuth:
+		if m.Google.ClientID == "" {
+			return nil, errors.New("Google Drive connections need CLOUDSYNC_GOOGLE_CLIENT_ID/SECRET on the worker")
+		}
+		ts := m.refreshing(ctx, c, sec, m.googleConfig())
+		opts := []option.ClientOption{option.WithTokenSource(ts)}
+		if endpoint != "" {
+			opts = append(opts, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/"))
+		}
+		return gdrive.Open(ctx, u.Host, u.Path, opts...)
 	}
 	drivePath, prefix, err := onedrive.Target(u.Host, u.Path)
 	if err != nil {
@@ -223,13 +249,7 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 		if m.MS.ClientID == "" {
 			return nil, errors.New("delegated OneDrive connections need CLOUDSYNC_MS_CLIENT_ID/SECRET on the worker")
 		}
-		base := m.oauthConfig(c.Meta["tenant_id"]).TokenSource(context.WithoutCancel(ctx), &oauth2.Token{RefreshToken: sec.RefreshToken})
-		ts = &rotating{base: base, last: sec.RefreshToken, save: func(rt string) error {
-			sec.RefreshToken = rt
-			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			return m.DB.UpdateConnectionSecret(sctx, c.ID, m.seal(c.Name, sec))
-		}}
+		ts = m.refreshing(ctx, c, sec, m.oauthConfig(c.Meta["tenant_id"]))
 	default:
 		return nil, fmt.Errorf("unknown connection kind %q", c.Kind)
 	}
@@ -264,6 +284,18 @@ func (m *Manager) oauthConfig(tenant string) *oauth2.Config {
 	return &oauth2.Config{ClientID: m.MS.ClientID, ClientSecret: m.MS.ClientSecret, RedirectURL: m.MS.RedirectURL,
 		Scopes: DelegatedScopes, Endpoint: oauth2.Endpoint{AuthURL: base + "/authorize", TokenURL: base + "/token",
 			AuthStyle: oauth2.AuthStyleInParams}}
+}
+
+// refreshing returns a token source for a signed-in connection that persists
+// the refresh token whenever the identity provider rotates it.
+func (m *Manager) refreshing(ctx context.Context, c pgstate.Connection, sec Secret, cfg *oauth2.Config) oauth2.TokenSource {
+	base := cfg.TokenSource(context.WithoutCancel(ctx), &oauth2.Token{RefreshToken: sec.RefreshToken})
+	return &rotating{base: base, last: sec.RefreshToken, save: func(rt string) error {
+		sec.RefreshToken = rt
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return m.DB.UpdateConnectionSecret(sctx, c.ID, m.seal(c.Name, sec))
+	}}
 }
 
 // rotating persists a new refresh token whenever Microsoft rotates it.

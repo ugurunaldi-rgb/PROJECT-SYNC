@@ -6,9 +6,11 @@ export const kindLabel: Record<ConnKind, string> = {
   onedrive_oauth: "OneDrive (Microsoft oturumu)",
   s3_keys: "Amazon S3 (erişim anahtarı)",
   azblob_connstr: "Azure Blob (bağlantı dizesi)",
+  gdrive_oauth: "Google Drive (Google oturumu)",
 };
 
-type FormKind = Exclude<ConnKind, "onedrive_oauth"> | "microsoft_sign_in";
+type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth"> | "microsoft_sign_in" | "google_sign_in";
+const signInLabel = { microsoft_sign_in: "Microsoft ile oturum aç", google_sign_in: "Google ile oturum aç" };
 
 function details(c: Connection) {
   const m = c.meta;
@@ -16,8 +18,9 @@ function details(c: Connection) {
   return parts.filter(Boolean).join(" · ") || "—";
 }
 
-function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: string) => void }) {
-  const [kind, setKind] = useState<FormKind>(signIn ? "microsoft_sign_in" : "onedrive_app");
+function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: boolean; onAdded: (name: string) => void }) {
+  const [kind, setKind] = useState<FormKind>(signIn ? "microsoft_sign_in" : google ? "google_sign_in" : "onedrive_app");
+  const redirect = kind === "microsoft_sign_in" || kind === "google_sign_in";
   const [name, setName] = useState("");
   const [f, setF] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -35,8 +38,8 @@ function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: s
     setError("");
     try {
       const n = name.trim();
-      if (kind === "microsoft_sign_in") {
-        const { url } = await api.startMicrosoftSignIn(n);
+      if (kind === "microsoft_sign_in" || kind === "google_sign_in") {
+        const { url } = await api.startSignIn(n, kind === "google_sign_in" ? "google" : "microsoft");
         window.location.assign(url); // back to ?tab=connections after sign-in
         return;
       }
@@ -71,6 +74,7 @@ function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: s
           Tür
           <select value={kind} onChange={(e) => { setKind(e.target.value as FormKind); setF({}); }}>
             {signIn && <option value="microsoft_sign_in">{kindLabel.onedrive_oauth}</option>}
+            {google && <option value="google_sign_in">{kindLabel.gdrive_oauth}</option>}
             <option value="onedrive_app">{kindLabel.onedrive_app}</option>
             <option value="s3_keys">{kindLabel.s3_keys}</option>
             <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
@@ -93,12 +97,12 @@ function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: s
         {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
       </div>
       <p className="hint">
-        {kind === "microsoft_sign_in"
-          ? "Microsoft oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez."
+        {redirect
+          ? `${kind === "google_sign_in" ? "Google" : "Microsoft"} oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez.`
           : "Gizli bilgiler sunucuda şifrelenerek saklanır, bir daha gösterilmez ve kayıtlara yazılmaz."}
       </p>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>{kind === "microsoft_sign_in" ? "Microsoft ile oturum aç" : "Kaydet"}</button>
+      <button type="submit" disabled={busy}>{redirect ? signInLabel[kind] : "Kaydet"}</button>
     </form>
   );
 }
@@ -106,15 +110,16 @@ function AddConnection({ signIn, onAdded }: { signIn: boolean; onAdded: (name: s
 export default function Connections({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [list, setList] = useState<Connection[] | null>(null);
   const [signIn, setSignIn] = useState(false);
+  const [google, setGoogle] = useState(false);
   const [notice, setNotice] = useState("");
   const load = useCallback(() => {
-    api.connections().then((r) => { setList(r.connections); setSignIn(r.microsoft_sign_in); }, onError);
+    api.connections().then((r) => { setList(r.connections); setSignIn(r.microsoft_sign_in); setGoogle(r.google_sign_in); }, onError);
   }, [onError]);
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);
     if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı`);
-    if (q.get("conn_error")) onError(new Error(`Microsoft oturumu başarısız: ${q.get("conn_error")}`));
+    if (q.get("conn_error")) onError(new Error(`Oturum açma başarısız: ${q.get("conn_error")}`));
     if (q.has("tab")) window.history.replaceState(null, "", "/");
   }, [load, onError]);
   const remove = async (c: Connection) => {
@@ -130,7 +135,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const manage = can.manage(role);
   return (
     <>
-      {manage && <AddConnection signIn={signIn} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
+      {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
       <section className="card">
         <h2>Bağlantılar</h2>
         {notice && <p className="notice">{notice}</p>}

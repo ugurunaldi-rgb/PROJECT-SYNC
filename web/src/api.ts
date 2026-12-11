@@ -15,7 +15,7 @@ export interface Pair {
   destination_connection?: string;
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth";
 
 export interface Connection {
   name: string;
@@ -35,7 +35,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://",
 };
 
 export interface Run {
@@ -158,10 +158,11 @@ export const api = {
   deleteUser: (id: number) => call<void>("DELETE", `/users/${id}`),
   resetMFA: (id: number) => call<void>("POST", `/users/${id}/reset-mfa`),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
-  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean }>("GET", "/connections"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
-  startMicrosoftSignIn: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name }),
+  startSignIn: (name: string, provider: "microsoft" | "google") =>
+    call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };
