@@ -71,6 +71,9 @@ func New(t testing.TB) (*Server, *drive.Service) {
 	return s, svc
 }
 
+// Endpoint is the Drive API base URL of the fake (for option.WithEndpoint).
+func (s *Server) Endpoint() string { return s.srv.URL + "/drive/v3/" }
+
 // AddGoogleDoc adds a Google-native document (no byte content) under parent.
 func (s *Server) AddGoogleDoc(parent, name string) {
 	s.mu.Lock()

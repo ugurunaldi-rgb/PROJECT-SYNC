@@ -64,7 +64,8 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		out = append(out, view(c, used[c.ID]))
 	}
-	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled()})
+	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
+		"google_sign_in": s.Conns.GoogleEnabled()})
 }
 
 type connInput struct {
@@ -135,17 +136,31 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Provider string `json:"provider"` // "microsoft" (default) or "google"
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !validName.MatchString(in.Name) {
 		fail(w, http.StatusBadRequest, "name: 1-100 letters, digits, space, '.', '_' or '-'")
 		return
 	}
-	if !s.Conns.OAuthEnabled() {
-		fail(w, http.StatusServiceUnavailable, "Microsoft sign-in is not configured on the server")
+	kind := connections.OneDriveOAuth
+	switch in.Provider {
+	case "", "microsoft":
+		if !s.Conns.OAuthEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Microsoft sign-in is not configured on the server")
+			return
+		}
+	case "google":
+		if !s.Conns.GoogleEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Google sign-in is not configured on the server")
+			return
+		}
+		kind = connections.GDriveOAuth
+	default:
+		fail(w, http.StatusBadRequest, `provider: "microsoft" or "google"`)
 		return
 	}
-	u, err := s.Conns.StartOAuth(r.Context(), in.Name, actorOf(r))
+	u, err := s.Conns.StartSignIn(r.Context(), kind, in.Name, actorOf(r))
 	switch {
 	case errors.Is(err, pgstate.ErrConnExists):
 		fail(w, http.StatusConflict, err.Error())
@@ -157,7 +172,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// oauthCallback is where Microsoft sends the browser back. The session cookie
+// oauthCallback is where Microsoft or Google sends the browser back. The session cookie
 // is SameSite=Strict and does not arrive on this cross-site redirect; the
 // single-use, expiring state (bound to the admin who started) authenticates it.
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +188,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		if st := q.Get("state"); st != "" {
 			s.Conns.CancelOAuth(r.Context(), st)
 		}
-		back("conn_error", "Microsoft: "+e)
+		back("conn_error", "sign-in declined: "+e)
 		return
 	}
 	c, actor, err := s.Conns.FinishOAuth(r.Context(), q.Get("state"), q.Get("code"))

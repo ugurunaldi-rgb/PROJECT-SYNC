@@ -282,6 +282,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 // nil when CLOUDSYNC_SECRET_KEY is unset. Delegated Microsoft sign-in needs
 // CLOUDSYNC_MS_CLIENT_ID, CLOUDSYNC_MS_CLIENT_SECRET and CLOUDSYNC_PUBLIC_URL
 // (CLOUDSYNC_MS_AUTHORITY for national clouds, e.g. https://login.microsoftonline.us).
+// Google Drive sign-in needs CLOUDSYNC_GOOGLE_CLIENT_ID, CLOUDSYNC_GOOGLE_CLIENT_SECRET
+// and CLOUDSYNC_PUBLIC_URL; both providers use the same callback.
 func connManager(db *pgstate.DB) (*connections.Manager, error) {
 	key := os.Getenv("CLOUDSYNC_SECRET_KEY")
 	if key == "" {
@@ -293,9 +295,12 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 	}
 	m := &connections.Manager{DB: db, Box: box, MS: connections.MicrosoftApp{
 		ClientID: os.Getenv("CLOUDSYNC_MS_CLIENT_ID"), ClientSecret: os.Getenv("CLOUDSYNC_MS_CLIENT_SECRET"),
-		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY")}
+		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY"),
+		Google: connections.GoogleApp{ClientID: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_ID"),
+			ClientSecret: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_SECRET")}}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
 		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
+		m.Google.RedirectURL = m.MS.RedirectURL
 	}
 	return m, nil
 }

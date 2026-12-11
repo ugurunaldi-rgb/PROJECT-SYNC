@@ -116,4 +116,13 @@ func TestOAuthStartAndCallback(t *testing.T) {
 	if loc := get("state=" + url.QueryEscape(state) + "&code=x"); !strings.Contains(loc, "expired") {
 		t.Fatalf("state reused: %s", loc)
 	}
+	// Google sign-in is not configured on this server; unknown providers are rejected.
+	if code, body := call(t, srv, "POST", "/api/v1/connections/oauth/start", token,
+		map[string]string{"name": name + "-g", "provider": "google"}); code != http.StatusServiceUnavailable {
+		t.Fatalf("google start: %d %s", code, body)
+	}
+	if code, _ := call(t, srv, "POST", "/api/v1/connections/oauth/start", token,
+		map[string]string{"name": name + "-x", "provider": "dropbox"}); code != http.StatusBadRequest {
+		t.Fatalf("unknown provider: %d", code)
+	}
 }

@@ -48,6 +48,31 @@ sunucu ve worker'da `CLOUDSYNC_MS_CLIENT_ID`, `CLOUDSYNC_MS_CLIENT_SECRET`, `CLO
 (ve gerekirse `CLOUDSYNC_MS_TENANT`) tanımlanır. Akış PKCE kullanır, durum tek kullanımlıktır
 ve 10 dakikada dolar; yenileme belirteci şifreli saklanır, Microsoft döndürdükçe güncellenir.
 
+## 3b. Google Drive bağlantısı (Google oturumu, buluttan buluta)
+Panelde "Google Drive (Google oturumu)" türü, platformun **kendi** Google Cloud OAuth
+istemcisiyle çalışır. Bir kez kurulur; sonra her kullanıcı kendi Google hesabıyla oturum açar.
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → yeni proje (ör. `project-sync`).
+2. **APIs & Services → Library → Google Drive API → Enable.**
+3. **Google Auth Platform → Branding:** uygulama adı, destek e-postası, geliştirici e-postası → Save.
+4. **Audience:** User type **External**. *Testing* durumundayken **Test users**'a oturum açacak
+   Gmail adresini ekleyin. Not: *Testing*'de Google yenileme belirtecini **7 gün** sonra iptal eder;
+   kalıcı kullanım için **Publish app** (doğrulanmamış uygulama uyarısı çıkar, "Gelişmiş → devam"
+   ile geçilir; en fazla 100 kullanıcı). Yayımlanamazsa bağlantıyı haftada bir yeniden oluşturun.
+5. **Data Access → Add or remove scopes:** `https://www.googleapis.com/auth/drive` → Save.
+6. **Clients → Create client → Application type: Web application.**
+   *Authorized redirect URIs*: `CLOUDSYNC_PUBLIC_URL` + `/api/v1/connections/oauth/callback`
+   (pilot PC'de `http://localhost:8080/api/v1/connections/oauth/callback`). Create.
+7. Çıkan **Client ID** ve **Client secret**'ı sunucu ve worker ortamına girin (`.env`):
+   `CLOUDSYNC_GOOGLE_CLIENT_ID`, `CLOUDSYNC_GOOGLE_CLIENT_SECRET`; servisleri yeniden başlatın.
+8. Panel → **Bağlantılar** → "Google Drive (Google oturumu)" → ad verin → **Google ile oturum aç**.
+   Çift eklerken adres `gdrive://root/KLASOR/` (My Drive) veya `gdrive://KLASOR_YA_DA_SHARED_DRIVE_ID/`.
+
+Örnek buluttan buluta çift: kaynak `onedrive://me/Belgeler/` (OneDrive bağlantısı) →
+hedef `gdrive://root/OneDrive-Yedek/` (Google bağlantısı). Veri bizde durmadan akar.
+Akış Microsoft'takiyle aynıdır: PKCE, tek kullanımlık 10 dakikalık durum, şifreli yenileme belirteci.
+Google'a özgü belgeler (Docs/Sheets) henüz dışa aktarılmaz, atlanır.
+
 ## 4. Kurulum komutları
 ```sh
 cloudsync user add admin@musteri.com --role admin        # panel yöneticisi (ilk girişte MFA)
