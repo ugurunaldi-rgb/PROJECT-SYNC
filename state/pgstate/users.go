@@ -1,0 +1,204 @@
+package pgstate
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var ErrUserNotFound = errors.New("user not found")
+
+type User struct {
+	ID           int64     `json:"id"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"-"`
+	Role         string    `json:"role"`
+	TOTPSealed   string    `json:"-"`
+	TOTPPending  string    `json:"-"`
+	TOTPLastStep int64     `json:"-"`
+	Disabled     bool      `json:"disabled"`
+	CreatedAt    time.Time `json:"created_at"`
+	MFAEnrolled  bool      `json:"mfa_enrolled"`
+}
+
+const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at"
+
+func scanUser(row pgx.Row) (User, error) {
+	var u User
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, ErrUserNotFound
+	}
+	u.MFAEnrolled = u.TOTPSealed != ""
+	return u, err
+}
+
+func NormalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
+
+func (db *DB) CreateUser(ctx context.Context, email, passwordHash, role string) (User, error) {
+	return scanUser(db.pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING `+userCols,
+		NormalizeEmail(email), passwordHash, role))
+}
+
+func (db *DB) UserByEmail(ctx context.Context, email string) (User, error) {
+	return scanUser(db.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE email = $1", NormalizeEmail(email)))
+}
+
+func (db *DB) UserByID(ctx context.Context, id int64) (User, error) {
+	return scanUser(db.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id = $1", id))
+}
+
+func (db *DB) Users(ctx context.Context) ([]User, error) {
+	rows, err := db.pool.Query(ctx, "SELECT "+userCols+" FROM users ORDER BY email")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) CountAdmins(ctx context.Context) (int, error) {
+	var n int
+	err := db.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled").Scan(&n)
+	return n, err
+}
+
+func (db *DB) exec1(ctx context.Context, q string, args ...any) error {
+	tag, err := db.pool.Exec(ctx, q, args...)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+	return err
+}
+
+// UpdateUser sets role and disabled; disabling also ends the user's sessions.
+func (db *DB) UpdateUser(ctx context.Context, id int64, role string, disabled bool) error {
+	if err := db.exec1(ctx, "UPDATE users SET role = $2, disabled = $3 WHERE id = $1", id, role, disabled); err != nil {
+		return err
+	}
+	if disabled {
+		return db.DeleteSessions(ctx, id)
+	}
+	return nil
+}
+
+func (db *DB) SetPassword(ctx context.Context, id int64, hash string) error {
+	return db.exec1(ctx, "UPDATE users SET password_hash = $2 WHERE id = $1", id, hash)
+}
+
+func (db *DB) SetTOTPPending(ctx context.Context, id int64, sealed string) error {
+	return db.exec1(ctx, "UPDATE users SET totp_pending = $2 WHERE id = $1", id, sealed)
+}
+
+// EnrollTOTP promotes the pending secret after a valid first code.
+func (db *DB) EnrollTOTP(ctx context.Context, id, step int64) error {
+	return db.exec1(ctx, "UPDATE users SET totp_sealed = totp_pending, totp_pending = '', totp_last_step = $2 WHERE id = $1 AND totp_pending <> ''", id, step)
+}
+
+// UseTOTPStep records a used step; false if it was already used (replay race).
+func (db *DB) UseTOTPStep(ctx context.Context, id, step int64) (bool, error) {
+	tag, err := db.pool.Exec(ctx, "UPDATE users SET totp_last_step = $2 WHERE id = $1 AND totp_last_step < $2", id, step)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+// ResetTOTP forces re-enrollment and ends the user's sessions.
+func (db *DB) ResetTOTP(ctx context.Context, id int64) error {
+	if err := db.exec1(ctx, "UPDATE users SET totp_sealed = '', totp_pending = '', totp_last_step = 0 WHERE id = $1", id); err != nil {
+		return err
+	}
+	return db.DeleteSessions(ctx, id)
+}
+
+func (db *DB) DeleteUser(ctx context.Context, id int64) error {
+	return db.exec1(ctx, "DELETE FROM users WHERE id = $1", id)
+}
+
+// ---- sessions ----
+
+type Session struct {
+	UserID int64
+	MFAOK  bool
+}
+
+func (db *DB) CreateSession(ctx context.Context, tokenHash string, userID int64, ttl time.Duration) error {
+	_, err := db.pool.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))`,
+		tokenHash, userID, ttl.Seconds())
+	if err == nil {
+		_, err = db.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
+	}
+	return err
+}
+
+// Session returns a live session joined with an enabled user.
+func (db *DB) Session(ctx context.Context, tokenHash string) (Session, User, error) {
+	var s Session
+	row := db.pool.QueryRow(ctx, `SELECT s.mfa_ok, `+prefixed("u", userCols)+`
+		FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`, tokenHash)
+	var u User
+	err := row.Scan(&s.MFAOK, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, u, ErrUserNotFound
+	}
+	u.MFAEnrolled = u.TOTPSealed != ""
+	s.UserID = u.ID
+	return s, u, err
+}
+
+func prefixed(alias, cols string) string {
+	parts := strings.Split(cols, ", ")
+	for i, p := range parts {
+		parts[i] = alias + "." + p
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (db *DB) MarkSessionMFA(ctx context.Context, tokenHash string) error {
+	_, err := db.pool.Exec(ctx, "UPDATE sessions SET mfa_ok = true WHERE token_hash = $1", tokenHash)
+	return err
+}
+
+func (db *DB) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := db.pool.Exec(ctx, "DELETE FROM sessions WHERE token_hash = $1", tokenHash)
+	return err
+}
+
+func (db *DB) DeleteSessions(ctx context.Context, userID int64) error {
+	_, err := db.pool.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", userID)
+	return err
+}
+
+// ---- audit ----
+
+type AuditEntry struct {
+	ID     int64     `json:"id"`
+	At     time.Time `json:"at"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	IP     string    `json:"ip"`
+}
+
+func (db *DB) Audit(ctx context.Context, actor, action, target, ip string) error {
+	_, err := db.pool.Exec(ctx, "INSERT INTO audit_log (actor, action, target, ip) VALUES ($1, $2, $3, $4)", actor, action, target, ip)
+	return err
+}
+
+func (db *DB) AuditLog(ctx context.Context, limit int) ([]AuditEntry, error) {
+	rows, err := db.pool.Query(ctx, "SELECT id, at, actor, action, target, ip FROM audit_log ORDER BY id DESC LIMIT $1", limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}

@@ -66,8 +66,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
   cloudsync pair list                            show pairs and their last result
   cloudsync enqueue NAME [--full]                queue a run of a stored pair
   cloudsync worker [--workers N]                 work the queue (run several for scale-out)
-  cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_API_TOKEN)
-pair/enqueue/worker/serve need --state or CLOUDSYNC_STATE_URL.`
+  cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_SECRET_KEY)
+  cloudsync user add EMAIL --role admin          panel users (also: user list, user reset-mfa EMAIL)
+pair/enqueue/worker/serve/user need --state or CLOUDSYNC_STATE_URL.`
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -76,7 +77,7 @@ pair/enqueue/worker/serve need --state or CLOUDSYNC_STATE_URL.`
 	case "version", "--version":
 		fmt.Fprintln(stdout, "cloudsync", version)
 		return 0
-	case "pair", "enqueue", "worker", "serve":
+	case "pair", "enqueue", "worker", "serve", "user":
 		return runQueue(ctx, args, stdout, stderr, openFn)
 	case "sync":
 	default:

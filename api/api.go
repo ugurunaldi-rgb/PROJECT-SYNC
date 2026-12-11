@@ -9,13 +9,17 @@
 //	GET    /api/v1/pairs/{name}/runs      latest runs
 //	GET    /healthz                       liveness (no auth)
 //
-// Every /api route needs "Authorization: Bearer <token>". The API stores and
-// returns metadata only; credentials stay in the workers' environment.
+// Users and sessions (see auth.go): /api/v1/auth/{login,logout,me,password,
+// mfa/setup,mfa/verify}, /api/v1/users[/{id}[/reset-mfa]], /api/v1/audit.
+//
+// Callers are panel users (session cookie after password + TOTP, role-checked)
+// or automation with "Authorization: Bearer <CLOUDSYNC_API_TOKEN>" (admin).
+// The API stores and returns metadata only; cloud credentials stay in the
+// workers' environment.
 package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -34,9 +39,14 @@ type Validator func(uri string) error
 
 type Server struct {
 	DB       *pgstate.DB
-	Token    string
+	Token    string    // optional automation token (acts as admin); "" = disabled
+	Box      *auth.Box // seals TOTP secrets; required for user logins
 	Validate Validator
 	Panel    fs.FS // static web panel; nil = none
+	// InsecureCookies drops the Secure flag (plain-HTTP local development only).
+	InsecureCookies bool
+
+	limiter limiter
 }
 
 // Pair is the JSON shape of a sync pair.
@@ -109,14 +119,29 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/v1/pairs", s.list)
-	api.HandleFunc("POST /api/v1/pairs", s.create)
-	api.HandleFunc("GET /api/v1/pairs/{name}", s.get)
-	api.HandleFunc("PUT /api/v1/pairs/{name}", s.update)
-	api.HandleFunc("DELETE /api/v1/pairs/{name}", s.remove)
-	api.HandleFunc("POST /api/v1/pairs/{name}/run", s.run)
-	api.HandleFunc("GET /api/v1/pairs/{name}/runs", s.runs)
-	mux.Handle("/api/", s.auth(api))
+	// public
+	api.HandleFunc("POST /api/v1/auth/login", s.login)
+	// password-authenticated session, MFA pending allowed
+	api.Handle("GET /api/v1/auth/me", s.need(preMFA, s.me))
+	api.Handle("POST /api/v1/auth/logout", s.need(preMFA, s.logout))
+	api.Handle("POST /api/v1/auth/mfa/setup", s.need(preMFA, s.mfaSetup))
+	api.Handle("POST /api/v1/auth/mfa/verify", s.need(preMFA, s.mfaVerify))
+	// full sessions, by role
+	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
+	api.Handle("GET /api/v1/pairs", s.need(auth.Read, s.list))
+	api.Handle("POST /api/v1/pairs", s.need(auth.Operate, s.create))
+	api.Handle("GET /api/v1/pairs/{name}", s.need(auth.Read, s.get))
+	api.Handle("PUT /api/v1/pairs/{name}", s.need(auth.Operate, s.update))
+	api.Handle("DELETE /api/v1/pairs/{name}", s.need(auth.Manage, s.remove))
+	api.Handle("POST /api/v1/pairs/{name}/run", s.need(auth.Operate, s.run))
+	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
+	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
+	api.Handle("POST /api/v1/users", s.need(auth.Manage, s.createUser))
+	api.Handle("PUT /api/v1/users/{id}", s.need(auth.Manage, s.updateUser))
+	api.Handle("DELETE /api/v1/users/{id}", s.need(auth.Manage, s.deleteUser))
+	api.Handle("POST /api/v1/users/{id}/reset-mfa", s.need(auth.Manage, s.resetMFA))
+	api.Handle("GET /api/v1/audit", s.need(auth.Manage, s.audit))
+	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
 	}
@@ -128,19 +153,13 @@ func secureHeaders(h http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
 		h.ServeHTTP(w, r)
 	})
 }
 
-func (s *Server) auth(h http.Handler) http.Handler {
+func limitBody(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if s.Token == "" || !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="cloudsync"`)
-			fail(w, http.StatusUnauthorized, "missing or invalid token")
-			return
-		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		h.ServeHTTP(w, r)
 	})
@@ -219,6 +238,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "a pair with this name exists")
 		return
 	}
+	s.audit1(r, "pair.create", p.Name)
 	s.save(w, r, c, http.StatusCreated)
 }
 
@@ -242,6 +262,7 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.audit1(r, "pair.update", p.Name)
 	s.save(w, r, c, http.StatusOK)
 }
 
@@ -274,6 +295,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	s.audit1(r, "pair.delete", c.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -287,6 +309,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	s.audit1(r, "pair.run", c.Name)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": !dup, "already_queued": dup})
 }
 

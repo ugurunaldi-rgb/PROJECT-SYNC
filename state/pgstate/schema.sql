@@ -40,3 +40,34 @@ ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS enabled          boolean NOT NUL
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_enqueued_at timestamptz;
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_status      text    NOT NULL DEFAULT '';
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_error       text    NOT NULL DEFAULT '';
+
+-- v4: panel users (MFA mandatory), sessions and audit log.
+CREATE TABLE IF NOT EXISTS users (
+    id             bigserial PRIMARY KEY,
+    email          text NOT NULL UNIQUE CHECK (email = lower(email)),
+    password_hash  text NOT NULL,
+    role           text NOT NULL CHECK (role IN ('admin', 'operator', 'viewer')),
+    totp_sealed    text NOT NULL DEFAULT '',   -- AES-GCM sealed secret, '' = not enrolled
+    totp_pending   text NOT NULL DEFAULT '',   -- sealed secret during enrollment
+    totp_last_step bigint NOT NULL DEFAULT 0,  -- replay protection
+    disabled       boolean NOT NULL DEFAULT false,
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash text PRIMARY KEY,
+    user_id    bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    mfa_ok     boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id      bigserial PRIMARY KEY,
+    at      timestamptz NOT NULL DEFAULT now(),
+    actor   text NOT NULL,           -- user email, "api-token" or "system"
+    action  text NOT NULL,
+    target  text NOT NULL DEFAULT '',
+    ip      text NOT NULL DEFAULT ''
+);

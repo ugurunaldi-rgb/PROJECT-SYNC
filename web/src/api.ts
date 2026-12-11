@@ -23,32 +23,80 @@ export interface Run {
   error?: string;
 }
 
+export type Role = "admin" | "operator" | "viewer";
+
+export interface Me {
+  email: string;
+  role: Role;
+  mfa_enrolled: boolean;
+  mfa_ok: boolean;
+}
+
+export interface User {
+  id: number;
+  email: string;
+  role: Role;
+  disabled: boolean;
+  mfa_enrolled: boolean;
+  created_at: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  ip: string;
+}
+
 export class Unauthorized extends Error {}
 
-const TOKEN_KEY = "cloudsync.token";
-export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? "";
-export const setToken = (t: string) =>
-  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+export const can = {
+  operate: (r: Role) => r === "admin" || r === "operator",
+  manage: (r: Role) => r === "admin",
+};
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method,
+    credentials: "same-origin",
     headers: {
-      Authorization: `Bearer ${getToken()}`,
+      "X-CloudSync": "1", // CSRF guard, required by the server on writes
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401) throw new Unauthorized("Oturum geçersiz");
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  if (res.status === 401 && !path.startsWith("/auth/")) throw new Unauthorized(data.error ?? "Oturum gerekli");
+  if (!res.ok) throw new Error(translate(data.error) ?? `HTTP ${res.status}`);
   return data as T;
 }
+
+const messages: Record<string, string> = {
+  "wrong email or password": "E-posta veya parola hatalı",
+  "invalid code": "Kod geçersiz",
+  "too many failed attempts, try again later": "Çok fazla hatalı deneme, biraz sonra tekrar deneyin",
+  "too many failed codes, try again later": "Çok fazla hatalı kod, biraz sonra tekrar deneyin",
+  "your role does not allow this": "Rolünüz bu işleme izin vermiyor",
+  "this is the last admin": "Bu son yönetici, değiştirilemez",
+  "you cannot demote or disable yourself": "Kendi rolünüzü düşüremez veya hesabınızı kapatamazsınız",
+  "you cannot delete yourself": "Kendinizi silemezsiniz",
+  "current password is wrong": "Mevcut parola hatalı",
+};
+const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
 
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
 export const api = {
+  login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
+  me: () => call<Me>("GET", "/auth/me"),
+  logout: () => call<void>("POST", "/auth/logout"),
+  mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
+  mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
+
   pairs: () => call<Pair[]>("GET", "/pairs"),
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
@@ -61,4 +109,11 @@ export const api = {
   run: (name: string, full = false) =>
     call<{ queued: boolean; already_queued: boolean }>("POST", `${p(name)}/run${full ? "?full=true" : ""}`),
   runs: (name: string) => call<Run[]>("GET", `${p(name)}/runs`),
+
+  users: () => call<User[]>("GET", "/users"),
+  createUser: (email: string, password: string, role: Role) => call<User>("POST", "/users", { email, password, role }),
+  updateUser: (id: number, role: Role, disabled: boolean) => call<User>("PUT", `/users/${id}`, { role, disabled }),
+  deleteUser: (id: number) => call<void>("DELETE", `/users/${id}`),
+  resetMFA: (id: number) => call<void>("POST", `/users/${id}/reset-mfa`),
+  audit: () => call<AuditEntry[]>("GET", "/audit"),
 };
