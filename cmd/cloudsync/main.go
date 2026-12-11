@@ -3,7 +3,8 @@
 //	cloudsync sync SRC DST [--delete] [--dry-run] [--exclude GLOB]... [--max-delete N]
 //	                       [--workers N] [--src-endpoint URL] [--dst-endpoint URL] [-q]
 //
-// SRC/DST: s3://bucket/prefix, file:///path or a local path.
+// SRC/DST: s3://bucket/prefix, gs://bucket/prefix, az://container/prefix,
+// file:///path or a local path.
 package main
 
 import (
@@ -18,6 +19,8 @@ import (
 	"strings"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/local"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
@@ -41,11 +44,17 @@ func open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 	switch u.Scheme {
 	case "file":
 		return local.New(u.Path)
+	}
+	if u.Host == "" {
+		return nil, fmt.Errorf("missing bucket in %q", uri)
+	}
+	switch u.Scheme {
 	case "s3":
-		if u.Host == "" {
-			return nil, fmt.Errorf("missing bucket in %q", uri)
-		}
 		return s3p.Open(ctx, u.Host, u.Path, endpoint)
+	case "gs":
+		return gcs.Open(ctx, u.Host, u.Path)
+	case "az":
+		return azblob.Open(u.Host, u.Path, endpoint)
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 }
@@ -95,8 +104,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	fs.Var(&exclude, "exclude", "skip keys matching GLOB (repeatable)")
 	maxDel := fs.Int("max-delete", -1, "abort if more than N deletes are planned (-1 = no limit)")
 	workers := fs.Int("workers", 4, "parallel transfers")
-	srcEP := fs.String("src-endpoint", "", "S3-compatible endpoint URL for the source")
-	dstEP := fs.String("dst-endpoint", "", "S3-compatible endpoint URL for the destination")
+	srcEP := fs.String("src-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the source")
+	dstEP := fs.String("dst-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the destination")
 	quiet := fs.Bool("q", false, "only print the summary and errors")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
