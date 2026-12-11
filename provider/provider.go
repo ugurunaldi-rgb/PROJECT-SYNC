@@ -16,6 +16,9 @@ type HashType string
 const (
 	HashMD5    HashType = "md5"
 	HashSHA256 HashType = "sha256"
+	HashSHA1   HashType = "sha1"
+	// HashQuickXor is OneDrive's base64 QuickXorHash.
+	HashQuickXor HashType = "quickxor"
 )
 
 // Caps describes what an adapter supports so the engine can pick a strategy.

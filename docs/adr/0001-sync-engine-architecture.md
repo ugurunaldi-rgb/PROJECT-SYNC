@@ -91,7 +91,7 @@ Kurallar:
 
 ### 2. Sync motoru
 
-- **Durum (Postgres):** `sync_pairs`, `objects_state(pair_id, side, path, id, size, hash, etag, mtime, synced_version)`, `cursors(pair_id, side, delta_token)`.
+- **Durum (Postgres, yalnızca metadata, bkz. ADR-0002):** `sync_pairs`, `objects_state(pair_id, side, path, id, size, hash, etag, mtime, synced_version)`, `cursors(pair_id, side, delta_token)`.
 - **Döngü:** Değişiklikleri topla (delta veya tarama) -> son senkron durumla karşılaştır (3-yollu: A, B, base) -> plan üret (upload/download/delete/move/conflict) -> planı görevlere böl -> kuyruğa koy -> sonuçlar geldikçe base durumu güncelle.
 - **Kimlik eşleme:** Önce hash, yoksa size+mtime. Hash türleri farklıysa içerik bir kez okunup ortak hash hesaplanır ve saklanır.
 - **Çakışma politikası (çift başına ayarlanır):** newer-wins, source-wins, her ikisini sakla (`dosya (conflict 2026-12-11).ext`), manuel onay.
