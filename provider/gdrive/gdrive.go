@@ -429,3 +429,12 @@ func (s *Store) Changes(ctx context.Context, token string) (provider.ChangeSet, 
 		token = l.NextPageToken
 	}
 }
+
+// LatestCursor returns the changes start token for "now".
+func (s *Store) LatestCursor(ctx context.Context) (string, error) {
+	st, err := s.svc.Changes.GetStartPageToken().Context(ctx).SupportsAllDrives(true).Do()
+	if err != nil {
+		return "", mapErr(err)
+	}
+	return st.StartPageToken, nil
+}

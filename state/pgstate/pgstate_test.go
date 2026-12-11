@@ -40,13 +40,13 @@ func TestRecordsAndCursors(t *testing.T) {
 	if m, err := p.Load(ctx); err != nil || len(m) != 0 {
 		t.Fatalf("empty load = %v, %v", m, err)
 	}
-	recs := map[string]syncer.Record{"a": {Src: "1", Dst: "x"}, "b/c": {Src: "2", Dst: "y"}}
+	recs := map[string]syncer.Record{"a": {Src: "1", Dst: "x", SrcID: "id-a"}, "b/c": {Src: "2", Dst: "y"}}
 	if err := p.Save(ctx, recs); err != nil {
 		t.Fatal(err)
 	}
 	delete(recs, "a")
 	recs["b/c"] = syncer.Record{Src: "3", Dst: "z"}
-	recs["d"] = syncer.Record{Src: "4", Dst: "w"}
+	recs["d"] = syncer.Record{Src: "4", Dst: "w", SrcID: "id-d"}
 	if err := p.Save(ctx, recs); err != nil {
 		t.Fatal(err)
 	}

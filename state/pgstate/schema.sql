@@ -26,3 +26,6 @@ CREATE TABLE IF NOT EXISTS cursors (
     updated_at  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (pair_id, side)
 );
+
+-- v2: source object id, so ID-only delete events from delta feeds map to paths.
+ALTER TABLE objects_state ADD COLUMN IF NOT EXISTS src_id text NOT NULL DEFAULT '';

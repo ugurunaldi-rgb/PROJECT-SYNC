@@ -116,6 +116,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	dstEP := fs.String("dst-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the destination")
 	quiet := fs.Bool("q", false, "only print the summary and errors")
 	stateURL := fs.String("state", os.Getenv("CLOUDSYNC_STATE_URL"), "Postgres URL for sync state (default: manifest in the destination)")
+	full := fs.Bool("full", false, "with --state: list everything instead of using the source delta token")
 	pairName := fs.String("pair", "", "sync pair name in the state DB (default: \"SRC -> DST\")")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
@@ -138,6 +139,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	}
 
 	var state syncer.State
+	var cursors syncer.Cursors
 	if *stateURL != "" {
 		db, err := pgstate.Open(ctx, *stateURL)
 		if err != nil {
@@ -160,11 +162,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 			return 4
 		}
 		defer unlock()
-		state = pair
+		state, cursors = pair, pair
 	}
 
 	res, err := syncer.Run(ctx, src, dst, syncer.Options{
-		State: state, Delete: *del, DryRun: *dry, Exclude: exclude, MaxDelete: *maxDel, Workers: *workers,
+		State: state, Cursors: cursors, Full: *full, Delete: *del, DryRun: *dry, Exclude: exclude, MaxDelete: *maxDel, Workers: *workers,
 		OnEvent: func(action, key string) {
 			if !*quiet || action == "error" {
 				fmt.Fprintf(stdout, "%s: %s\n", action, key)
@@ -182,6 +184,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	if res.DryRun {
 		fmt.Fprintf(stdout, "dry run: %d to copy, %d to delete, %d unchanged\n", len(p.Copy), len(p.Delete), len(p.Skip))
 	} else {
+		if res.Mode == syncer.ModeDelta {
+			fmt.Fprintln(stdout, "mode: delta (only source changes since the last run)")
+		}
 		fmt.Fprintf(stdout, "done: %d copied (%d bytes), %d deleted, %d unchanged, %d errors\n",
 			len(res.Copied), res.BytesCopied, len(res.Deleted), len(p.Skip), len(res.Errors))
 	}
