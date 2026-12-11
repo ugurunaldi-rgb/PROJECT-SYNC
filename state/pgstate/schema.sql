@@ -29,3 +29,14 @@ CREATE TABLE IF NOT EXISTS cursors (
 
 -- v2: source object id, so ID-only delete events from delta feeds map to paths.
 ALTER TABLE objects_state ADD COLUMN IF NOT EXISTS src_id text NOT NULL DEFAULT '';
+
+-- v3: pair settings and scheduling for the job queue (still metadata only).
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS src_endpoint     text    NOT NULL DEFAULT '';
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS dst_endpoint     text    NOT NULL DEFAULT '';
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS delete_missing   boolean NOT NULL DEFAULT false;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS max_delete       integer NOT NULL DEFAULT -1;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS interval_seconds integer NOT NULL DEFAULT 0;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS enabled          boolean NOT NULL DEFAULT true;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_enqueued_at timestamptz;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_status      text    NOT NULL DEFAULT '';
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS last_error       text    NOT NULL DEFAULT '';

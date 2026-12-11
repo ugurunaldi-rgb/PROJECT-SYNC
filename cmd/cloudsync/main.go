@@ -14,18 +14,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
-	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
-	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
-	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
-	"github.com/ugurunaldi-rgb/project-sync/provider/local"
-	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
-	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
@@ -33,39 +28,15 @@ import (
 const version = "0.1.0"
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, open))
 }
 
 type opener func(ctx context.Context, uri, endpoint string) (provider.Provider, error)
 
-func open(ctx context.Context, uri, endpoint string) (provider.Provider, error) {
-	u, err := url.Parse(uri)
-	if err != nil || len(u.Scheme) <= 1 { // plain path (incl. Windows drive letters)
-		return local.New(uri)
-	}
-	switch u.Scheme {
-	case "file":
-		return local.New(u.Path)
-	}
-	if u.Host == "" {
-		return nil, fmt.Errorf("missing bucket in %q", uri)
-	}
-	switch u.Scheme {
-	case "s3":
-		return s3p.Open(ctx, u.Host, u.Path, endpoint)
-	case "gs":
-		return gcs.Open(ctx, u.Host, u.Path)
-	case "az":
-		return azblob.Open(u.Host, u.Path, endpoint)
-	case "gdrive":
-		return gdrive.Open(ctx, u.Host, u.Path)
-	case "onedrive":
-		return onedrive.Open(u.Host, u.Path, endpoint)
-	}
-	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
-}
+// open resolves a sync URI to an adapter (see provider/registry).
+var open opener = registry.Open
 
 type multi []string
 
@@ -89,7 +60,13 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn opener) int {
-	usage := "usage: cloudsync sync SRC DST [flags]  (cloudsync sync -h for flags)"
+	usage := `usage:
+  cloudsync sync SRC DST [flags]                 one run now (cloudsync sync -h for flags)
+  cloudsync pair add NAME SRC DST [flags]        store a pair in the state DB (--every 15m to schedule)
+  cloudsync pair list                            show pairs and their last result
+  cloudsync enqueue NAME [--full]                queue a run of a stored pair
+  cloudsync worker [--workers N]                 work the queue (run several for scale-out)
+pair/enqueue/worker need --state or CLOUDSYNC_STATE_URL.`
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -98,6 +75,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	case "version", "--version":
 		fmt.Fprintln(stdout, "cloudsync", version)
 		return 0
+	case "pair", "enqueue", "worker":
+		return runQueue(ctx, args, stdout, stderr, openFn)
 	case "sync":
 	default:
 		fmt.Fprintln(stderr, usage)

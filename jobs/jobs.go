@@ -1,0 +1,181 @@
+// Package jobs runs sync pairs on the River job queue (ADR-0001 §3): one
+// SyncPair job per run, unique per pair while queued or running, and a
+// periodic scheduler that enqueues pairs whose interval has elapsed. Any
+// number of worker processes can share the queue.
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/syncer"
+)
+
+// Opener resolves a pair URI to an adapter (provider/registry.Open in production).
+type Opener func(ctx context.Context, uri, endpoint string) (provider.Provider, error)
+
+// SyncPairArgs runs one sync of a pair.
+type SyncPairArgs struct {
+	PairID int64 `json:"pair_id" river:"unique"`
+	Full   bool  `json:"full,omitempty"`
+}
+
+func (SyncPairArgs) Kind() string { return "sync_pair" }
+
+func (SyncPairArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+		rivertype.JobStateScheduled, rivertype.JobStateRetryable}}}
+}
+
+// ScheduleArgs enqueues SyncPair jobs for every due pair.
+type ScheduleArgs struct{}
+
+func (ScheduleArgs) Kind() string { return "schedule_due_pairs" }
+
+type syncWorker struct {
+	river.WorkerDefaults[SyncPairArgs]
+	db        *pgstate.DB
+	open      Opener
+	transfers int
+}
+
+// Timeout: large pairs can run for hours; cancellation comes from shutdown.
+func (*syncWorker) Timeout(*river.Job[SyncPairArgs]) time.Duration { return -1 }
+
+func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) error {
+	cfg, err := w.db.PairConfig(ctx, job.Args.PairID)
+	if err != nil {
+		return river.JobCancel(err)
+	}
+	if !cfg.Enabled {
+		return nil
+	}
+	pair := w.db.OpenPair(cfg.ID)
+	unlock, ok, err := pair.TryLock(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok { // a CLI run holds the pair
+		return river.JobSnooze(30 * time.Second)
+	}
+	defer unlock()
+
+	err = w.run(ctx, cfg, pair, job.Args.Full)
+	status, msg := "ok", ""
+	if err != nil {
+		status, msg = "error", err.Error()
+	}
+	if serr := pair.SetResult(ctx, status, msg); serr != nil && err == nil {
+		err = serr
+	}
+	if errors.Is(err, syncer.ErrTooManyDeletes) {
+		return river.JobCancel(err) // needs a person: retrying will not help
+	}
+	return err
+}
+
+func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, full bool) error {
+	src, err := w.open(ctx, cfg.Src, cfg.SrcEndpoint)
+	if err != nil {
+		return fmt.Errorf("open source: %w", err)
+	}
+	dst, err := w.open(ctx, cfg.Dst, cfg.DstEndpoint)
+	if err != nil {
+		return fmt.Errorf("open destination: %w", err)
+	}
+	res, err := syncer.Run(ctx, src, dst, syncer.Options{State: pair, Cursors: pair, Full: full,
+		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, Workers: w.transfers})
+	if err != nil {
+		return err
+	}
+	if !res.OK() {
+		var keys []string
+		for k := range res.Errors {
+			keys = append(keys, k)
+		}
+		return fmt.Errorf("%d objects failed (first: %s: %v)", len(keys), keys[0], res.Errors[keys[0]])
+	}
+	return nil
+}
+
+type scheduleWorker struct {
+	river.WorkerDefaults[ScheduleArgs]
+	db *pgstate.DB
+}
+
+func (w *scheduleWorker) Work(ctx context.Context, _ *river.Job[ScheduleArgs]) error {
+	ids, err := w.db.ClaimDue(ctx)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	client, err := river.ClientFromContextSafely[pgx.Tx](ctx)
+	if err != nil {
+		return err
+	}
+	params := make([]river.InsertManyParams, len(ids))
+	for i, id := range ids {
+		params[i] = river.InsertManyParams{Args: SyncPairArgs{PairID: id}}
+	}
+	_, err = client.InsertMany(ctx, params)
+	return err
+}
+
+// Migrate applies River's own schema (the state schema migrates in pgstate.Open).
+func Migrate(ctx context.Context, db *pgstate.DB) error {
+	m, err := rivermigrate.New(riverpgxv5.New(db.Pool()), nil)
+	if err != nil {
+		return err
+	}
+	_, err = m.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	return err
+}
+
+type Config struct {
+	Workers       int           // concurrent pair runs in this process (default 4)
+	Transfers     int           // parallel transfers inside one run (default 4)
+	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
+}
+
+// NewClient builds a River client that works the queue. Call Start to begin.
+func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], error) {
+	if cfg.Workers <= 0 {
+		cfg.Workers = 4
+	}
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &syncWorker{db: db, open: open, transfers: cfg.Transfers})
+	river.AddWorker(workers, &scheduleWorker{db: db})
+	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers}
+	if cfg.ScheduleEvery == 0 {
+		cfg.ScheduleEvery = 30 * time.Second
+	}
+	if cfg.ScheduleEvery > 0 {
+		rc.PeriodicJobs = []*river.PeriodicJob{river.NewPeriodicJob(river.PeriodicInterval(cfg.ScheduleEvery),
+			func() (river.JobArgs, *river.InsertOpts) { return ScheduleArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true})}
+	}
+	return river.NewClient(riverpgxv5.New(db.Pool()), rc)
+}
+
+// Enqueue inserts a run for the pair; a run already queued or running is reused.
+func Enqueue(ctx context.Context, db *pgstate.DB, pairID int64, full bool) (duplicate bool, err error) {
+	client, err := river.NewClient(riverpgxv5.New(db.Pool()), &river.Config{})
+	if err != nil {
+		return false, err
+	}
+	res, err := client.Insert(ctx, SyncPairArgs{PairID: pairID, Full: full}, nil)
+	if err != nil {
+		return false, err
+	}
+	return res.UniqueSkippedAsDuplicate, nil
+}
