@@ -26,6 +26,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/local"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
 
@@ -114,6 +115,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 	srcEP := fs.String("src-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the source")
 	dstEP := fs.String("dst-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the destination")
 	quiet := fs.Bool("q", false, "only print the summary and errors")
+	stateURL := fs.String("state", os.Getenv("CLOUDSYNC_STATE_URL"), "Postgres URL for sync state (default: manifest in the destination)")
+	pairName := fs.String("pair", "", "sync pair name in the state DB (default: \"SRC -> DST\")")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
@@ -134,8 +137,34 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
 		return 2
 	}
 
+	var state syncer.State
+	if *stateURL != "" {
+		db, err := pgstate.Open(ctx, *stateURL)
+		if err != nil {
+			fmt.Fprintln(stderr, "error: state db:", err)
+			return 2
+		}
+		defer db.Close()
+		name := *pairName
+		if name == "" {
+			name = pos[0] + " -> " + pos[1]
+		}
+		pair, err := db.Pair(ctx, name, pos[0], pos[1])
+		if err != nil {
+			fmt.Fprintln(stderr, "error: state db:", err)
+			return 2
+		}
+		unlock, ok, err := pair.TryLock(ctx)
+		if err != nil || !ok {
+			fmt.Fprintf(stderr, "error: pair %q is already running (%v)\n", name, err)
+			return 4
+		}
+		defer unlock()
+		state = pair
+	}
+
 	res, err := syncer.Run(ctx, src, dst, syncer.Options{
-		Delete: *del, DryRun: *dry, Exclude: exclude, MaxDelete: *maxDel, Workers: *workers,
+		State: state, Delete: *del, DryRun: *dry, Exclude: exclude, MaxDelete: *maxDel, Workers: *workers,
 		OnEvent: func(action, key string) {
 			if !*quiet || action == "error" {
 				fmt.Fprintf(stdout, "%s: %s\n", action, key)

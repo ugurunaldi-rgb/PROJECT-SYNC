@@ -34,8 +34,10 @@ cloudsync sync gdrive://root/Projects onedrive://me/Projects
 | `--workers N` | Parallel transfers (default 4) |
 | `--src-endpoint` / `--dst-endpoint` | S3-compatible or Azure Blob endpoint URL |
 | `-q` | Only print the summary and errors |
+| `--state URL` | Keep sync state in Postgres (`postgres://…`, or `CLOUDSYNC_STATE_URL`) instead of a manifest in the destination |
+| `--pair NAME` | Pair name in the state DB (default `"SRC -> DST"`); one run per pair at a time |
 
-Exit codes: `0` ok, `1` some objects failed (others still synced), `2` bad arguments, `3` `--max-delete` exceeded.
+Exit codes: `0` ok, `1` some objects failed (others still synced), `2` bad arguments, `3` `--max-delete` exceeded, `4` the pair is already running.
 Credentials:
 - **S3**: standard AWS chain (env vars, `~/.aws`, IAM role).
 - **GCS** (`gs://`): Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, workload identity).
@@ -50,7 +52,7 @@ our disks or storage; only metadata is kept ([ADR-0002](docs/adr/0002-broker-no-
 
 ## How incremental sync works
 
-The destination keeps a manifest at `.cloudsync/manifest.json` (moves to Postgres per the ADR).
+State lives either in Postgres (`--state`, package `state/pgstate`: tables `sync_pairs`, `objects_state`, `cursors`, metadata only) or, by default, in a manifest at `.cloudsync/manifest.json` in the destination.
 For each synced key it records the source ETag and the destination ETag after the copy. An object
 is copied only if it is new, its source ETag changed, or the destination copy was modified or deleted
 out of band. ETags are never compared across providers; pre-existing identical objects are adopted
@@ -63,10 +65,11 @@ manager, multipart for large objects). The source is never written.
 - `provider/{s3,gcs,azblob,onedrive,gdrive,local,memory}` — adapters
 - `provider/providertest` — conformance suite every adapter runs
 - `syncer/` — planner + parallel executor
+- `state/pgstate` — Postgres state store (schema migrates on connect; tests need `PGSTATE_TEST_URL`)
 - `cmd/cloudsync` — CLI
 - `internal/s3fake` — in-process fake S3 (gofakes3) for tests, no network or credentials
 - GCS tests use in-process fake-gcs-server; Azure tests run against Azurite when `AZURITE_BLOB_URL` is set (CI does this); OneDrive and Drive tests use `internal/graphfake` and `internal/drivefake`, in-memory API fakes
 
 ## Next
 
-Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), Postgres state, River job queue, two-way sync.
+Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), River job queue, two-way sync.
