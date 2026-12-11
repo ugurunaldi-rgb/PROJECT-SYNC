@@ -87,6 +87,6 @@ Azure Blob, B2C sağlayıcıları, veritabanı senkronizasyonu, gerçek zamanlı
 
 ## 10. Açık Sorular
 1. MVP'de ürün SaaS mı olacak, müşteri kendi bulutunda mı çalıştıracak (self-hosted), yoksa ikisi birden mi?
-2. Teknoloji yığını tercihi (öneri: Go – worker'lar, TypeScript/React – panel)?
+2. **Karar:** Çekirdek dil Go. Panel için öneri TypeScript/React (onay bekliyor).
 3. İlk pilot müşteri/kullanım senaryosu var mı (yedekleme mi, aktif-aktif mi)?
 4. Fiyatlandırma modeli: aktarılan GB başına mı, iş/bağlantı başına abonelik mi?
