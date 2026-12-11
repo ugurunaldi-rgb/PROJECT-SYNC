@@ -34,7 +34,19 @@ silinen dosyalar yedekte kalır. Bucket'ta **Versioning** + yaşam döngüsü ku
 | `AWS_REGION` + IAM rolü (veya `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`) | Adım 2 |
 | `CLOUDSYNC_SECRET_KEY` | ≥ 32 karakter rastgele (yalnızca `serve`) |
 
-Kimlik bilgileri yalnızca worker ortamındadır; veritabanında ve panelde saklanmaz.
+İki yol var:
+- **Panelden bağlantı (önerilen):** Panel → **Bağlantılar** → "OneDrive / SharePoint (uygulama izni)"
+  ile Adım 1'deki tenant/client ID ve gizli anahtarı, "Amazon S3" ile erişim anahtarını girin; çift
+  eklerken kaynak/hedef bağlantısını seçin. Gizli bilgiler `CLOUDSYNC_SECRET_KEY`'den türetilen
+  anahtarla AES-256-GCM ile şifrelenip saklanır, API'den hiç dönmez, loglanmaz; yalnızca worker
+  bellekte açar. Bu yüzden worker'da da aynı `CLOUDSYNC_SECRET_KEY` gerekir.
+- **Ortam değişkenleri:** Bağlantı seçilmeyen çiftler worker ortamındaki `AZURE_*` / `AWS_*` değerlerini kullanır.
+
+**Microsoft oturumuyla bağlantı (delegated OAuth, isteğe bağlı):** Platformun kendi Entra
+uygulamasında yönlendirme adresi `https://PANEL/api/v1/connections/oauth/callback` olmalı;
+sunucu ve worker'da `CLOUDSYNC_MS_CLIENT_ID`, `CLOUDSYNC_MS_CLIENT_SECRET`, `CLOUDSYNC_PUBLIC_URL`
+(ve gerekirse `CLOUDSYNC_MS_TENANT`) tanımlanır. Akış PKCE kullanır, durum tek kullanımlıktır
+ve 10 dakikada dolar; yenileme belirteci şifreli saklanır, Microsoft döndürdükçe güncellenir.
 
 ## 4. Kurulum komutları
 ```sh

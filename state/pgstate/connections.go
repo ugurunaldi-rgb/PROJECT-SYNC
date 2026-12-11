@@ -1,0 +1,140 @@
+package pgstate
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Connection is a stored cloud credential. Sealed is ciphertext; this package
+// never sees plaintext secrets.
+type Connection struct {
+	ID        int64
+	Name      string
+	Kind      string
+	Meta      map[string]string
+	Sealed    string
+	CreatedBy string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+var (
+	ErrConnNotFound = errors.New("connection not found")
+	ErrConnExists   = errors.New("a connection with this name exists")
+	ErrConnInUse    = errors.New("connection is used by a pair")
+)
+
+const connCols = "id, name, kind, meta, sealed, created_by, created_at, updated_at"
+
+func scanConn(row pgx.Row) (Connection, error) {
+	var c Connection
+	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Meta, &c.Sealed, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrConnNotFound
+	}
+	return c, err
+}
+
+func pgCode(err error) string {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Code
+	}
+	return ""
+}
+
+// CreateConnection stores a new connection and returns its id.
+func (db *DB) CreateConnection(ctx context.Context, c Connection) (int64, error) {
+	if c.Meta == nil {
+		c.Meta = map[string]string{}
+	}
+	var id int64
+	err := db.pool.QueryRow(ctx, `INSERT INTO connections (name, kind, meta, sealed, created_by)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, c.Name, c.Kind, c.Meta, c.Sealed, c.CreatedBy).Scan(&id)
+	if pgCode(err) == "23505" {
+		return 0, ErrConnExists
+	}
+	return id, err
+}
+
+// UpdateConnectionSecret replaces the sealed secret (e.g. a rotated refresh token).
+func (db *DB) UpdateConnectionSecret(ctx context.Context, id int64, sealed string) error {
+	tag, err := db.pool.Exec(ctx, "UPDATE connections SET sealed = $2, updated_at = now() WHERE id = $1", id, sealed)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrConnNotFound
+	}
+	return err
+}
+
+func (db *DB) Connection(ctx context.Context, id int64) (Connection, error) {
+	return scanConn(db.pool.QueryRow(ctx, "SELECT "+connCols+" FROM connections WHERE id = $1", id))
+}
+
+func (db *DB) ConnectionByName(ctx context.Context, name string) (Connection, error) {
+	return scanConn(db.pool.QueryRow(ctx, "SELECT "+connCols+" FROM connections WHERE name = $1", name))
+}
+
+func (db *DB) Connections(ctx context.Context) ([]Connection, error) {
+	rows, err := db.pool.Query(ctx, "SELECT "+connCols+" FROM connections ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Connection{}
+	for rows.Next() {
+		c, err := scanConn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteConnection removes a connection; it fails with ErrConnInUse while a pair uses it.
+func (db *DB) DeleteConnection(ctx context.Context, id int64) error {
+	tag, err := db.pool.Exec(ctx, "DELETE FROM connections WHERE id = $1", id)
+	switch {
+	case pgCode(err) == "23503":
+		return ErrConnInUse
+	case err == nil && tag.RowsAffected() == 0:
+		return ErrConnNotFound
+	}
+	return err
+}
+
+// OAuthState is a pending sign-in. Verifier is sealed by the caller.
+type OAuthState struct {
+	ConnName, Kind, Verifier, Actor string
+	Meta                            map[string]string
+}
+
+// PutOAuthState stores a pending sign-in under the hash of its state value.
+func (db *DB) PutOAuthState(ctx context.Context, stateHash string, s OAuthState, ttl time.Duration) error {
+	if s.Meta == nil {
+		s.Meta = map[string]string{}
+	}
+	_, err := db.pool.Exec(ctx, `DELETE FROM oauth_states WHERE expires_at < now()`)
+	if err != nil {
+		return err
+	}
+	_, err = db.pool.Exec(ctx, `INSERT INTO oauth_states (state_hash, conn_name, kind, meta, verifier, actor, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
+		stateHash, s.ConnName, s.Kind, s.Meta, s.Verifier, s.Actor, ttl.Seconds())
+	return err
+}
+
+// TakeOAuthState consumes a pending sign-in: it works once and only before it expires.
+func (db *DB) TakeOAuthState(ctx context.Context, stateHash string) (OAuthState, error) {
+	var s OAuthState
+	err := db.pool.QueryRow(ctx, `DELETE FROM oauth_states WHERE state_hash = $1 AND expires_at > now()
+		RETURNING conn_name, kind, meta, verifier, actor`, stateHash).Scan(&s.ConnName, &s.Kind, &s.Meta, &s.Verifier, &s.Actor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, errors.New("sign-in expired or already used")
+	}
+	return s, err
+}

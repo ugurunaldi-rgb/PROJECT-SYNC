@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -45,6 +46,8 @@ type Server struct {
 	Panel    fs.FS // static web panel; nil = none
 	// InsecureCookies drops the Secure flag (plain-HTTP local development only).
 	InsecureCookies bool
+	// Conns manages stored cloud connections; nil disables them.
+	Conns *connections.Manager
 
 	limiter limiter
 }
@@ -63,17 +66,27 @@ type Pair struct {
 	LastSyncedAt  *time.Time `json:"last_synced_at,omitempty"`
 	LastStatus    string     `json:"last_status,omitempty"`
 	LastError     string     `json:"last_error,omitempty"`
+	// Stored connections by name; "" = the worker's environment credentials.
+	SrcConnection string `json:"source_connection,omitempty"`
+	DstConnection string `json:"destination_connection,omitempty"`
 }
 
-func fromConfig(c pgstate.PairConfig) Pair {
-	return Pair{Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
+func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
+	var src, dst string
+	if c.SrcConn != nil {
+		src = names[*c.SrcConn]
+	}
+	if c.DstConn != nil {
+		dst = names[*c.DstConn]
+	}
+	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
 		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
 
-func (s *Server) toConfig(p Pair) (pgstate.PairConfig, error) {
+func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, error) {
 	switch {
 	case !validName.MatchString(p.Name):
 		return pgstate.PairConfig{}, errors.New("name: 1-100 letters, digits, space, '.', '_' or '-'")
@@ -93,9 +106,42 @@ func (s *Server) toConfig(p Pair) (pgstate.PairConfig, error) {
 			}
 		}
 	}
+	srcConn, err := s.connFor(ctx, p.SrcConnection, p.Source)
+	if err != nil {
+		return pgstate.PairConfig{}, err
+	}
+	dstConn, err := s.connFor(ctx, p.DstConnection, p.Destination)
+	if err != nil {
+		return pgstate.PairConfig{}, err
+	}
 	return pgstate.PairConfig{Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
-		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled}, nil
+		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn}, nil
+}
+
+// connFor resolves a connection name for uri ("" = none) and checks it fits.
+func (s *Server) connFor(ctx context.Context, name, uri string) (*int64, error) {
+	if name == "" {
+		return nil, nil
+	}
+	c, err := s.DB.ConnectionByName(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("connection %q: %w", name, err)
+	}
+	if want := connections.Scheme(c.Kind) + "://"; !strings.HasPrefix(uri, want) {
+		return nil, fmt.Errorf("connection %q can only be used with %s URIs", name, want)
+	}
+	return &c.ID, nil
+}
+
+// connNames maps connection ids to names for pair responses.
+func (s *Server) connNames(ctx context.Context) (map[int64]string, error) {
+	cs, err := s.DB.Connections(ctx)
+	m := make(map[int64]string, len(cs))
+	for _, c := range cs {
+		m[c.ID] = c.Name
+	}
+	return m, err
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -136,6 +182,11 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/pairs/{name}/run", s.need(auth.Operate, s.run))
 	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
 	api.Handle("GET /api/v1/usage", s.need(auth.Read, s.usage))
+	api.Handle("GET /api/v1/connections", s.need(auth.Read, s.listConns))
+	api.Handle("POST /api/v1/connections", s.need(auth.Manage, s.createConn))
+	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
+	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Manage, s.oauthStart))
+	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
 	api.Handle("POST /api/v1/users", s.need(auth.Manage, s.createUser))
 	api.Handle("PUT /api/v1/users/{id}", s.need(auth.Manage, s.updateUser))
@@ -196,6 +247,15 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) (pgstate.PairConfi
 	return c, true
 }
 
+func (s *Server) writePair(w http.ResponseWriter, r *http.Request, code int, c pgstate.PairConfig) {
+	names, err := s.connNames(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, code, fromConfig(c, names))
+}
+
 func (s *Server) internal(w http.ResponseWriter, err error) {
 	fmt.Printf("api error: %v\n", err)
 	fail(w, http.StatusInternalServerError, "internal error")
@@ -207,9 +267,14 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	names, err := s.connNames(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
 	out := make([]Pair, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, fromConfig(c))
+		out = append(out, fromConfig(c, names))
 	}
 	writeJSON(w, 200, out)
 }
@@ -230,7 +295,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := s.toConfig(p)
+	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -258,7 +323,7 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "renaming is not supported")
 		return
 	}
-	c, err := s.toConfig(p)
+	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -278,12 +343,12 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request, c pgstate.PairConf
 		s.internal(w, err)
 		return
 	}
-	writeJSON(w, code, fromConfig(saved))
+	s.writePair(w, r, code, saved)
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	if c, ok := s.pair(w, r); ok {
-		writeJSON(w, 200, fromConfig(c))
+		s.writePair(w, r, 200, c)
 	}
 }
 

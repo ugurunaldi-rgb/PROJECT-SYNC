@@ -12,6 +12,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
@@ -38,7 +39,22 @@ func New(client *s3.Client, bucket, prefix string) *Store {
 // Open builds a client from the default AWS credential chain. endpoint may be ""
 // (AWS) or the URL of an S3-compatible service, which then uses path-style addressing.
 func Open(ctx context.Context, bucket, prefix, endpoint string) (*Store, error) {
-	cfg, err := config.LoadDefaultConfig(ctx)
+	return open(ctx, bucket, prefix, endpoint)
+}
+
+// OpenStatic uses an access key instead of the default chain (stored connections).
+// region "" keeps the environment's region.
+func OpenStatic(ctx context.Context, bucket, prefix, endpoint, region, keyID, secret string) (*Store, error) {
+	opts := []func(*config.LoadOptions) error{
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(keyID, secret, ""))}
+	if region != "" {
+		opts = append(opts, config.WithRegion(region))
+	}
+	return open(ctx, bucket, prefix, endpoint, opts...)
+}
+
+func open(ctx context.Context, bucket, prefix, endpoint string, opts ...func(*config.LoadOptions) error) (*Store, error) {
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}

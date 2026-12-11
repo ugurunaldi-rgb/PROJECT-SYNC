@@ -1,0 +1,291 @@
+// Package connections manages cloud credentials stored from the panel.
+//
+// Secrets are sealed with AES-256-GCM (key derived from CLOUDSYNC_SECRET_KEY,
+// bound to the connection name) before they reach Postgres, are never returned
+// by the API and never logged. Only workers unseal them, in memory, to open an
+// adapter. Customer content still never touches our storage (ADR-0002).
+package connections
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
+
+	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
+	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+// Kinds of connection.
+const (
+	OneDriveApp   = "onedrive_app"   // Entra app registration, application permissions (client credentials)
+	OneDriveOAuth = "onedrive_oauth" // a user's delegated sign-in (refresh token)
+	S3Keys        = "s3_keys"        // AWS access key
+	AzureConnStr  = "azblob_connstr" // Azure Storage connection string / SAS
+)
+
+// Scheme returns the URI scheme a kind can serve.
+func Scheme(kind string) string {
+	switch kind {
+	case OneDriveApp, OneDriveOAuth:
+		return "onedrive"
+	case S3Keys:
+		return "s3"
+	case AzureConnStr:
+		return "az"
+	}
+	return ""
+}
+
+// Secret is the sealed part of a connection.
+type Secret struct {
+	ClientSecret     string `json:"client_secret,omitempty"`
+	RefreshToken     string `json:"refresh_token,omitempty"`
+	AccessKeyID      string `json:"access_key_id,omitempty"`
+	SecretAccessKey  string `json:"secret_access_key,omitempty"`
+	ConnectionString string `json:"connection_string,omitempty"`
+}
+
+// MicrosoftApp is the platform's own Entra app used for delegated sign-in.
+type MicrosoftApp struct {
+	ClientID, ClientSecret string
+	Tenant                 string // "organizations" (default), "common" or a tenant id
+	RedirectURL            string // <public URL>/api/v1/connections/oauth/callback
+}
+
+// Manager seals, stores and opens connections.
+type Manager struct {
+	DB        *pgstate.DB
+	Box       *auth.Box    // auth.NewBoxFor(key, "connections")
+	MS        MicrosoftApp // delegated sign-in; empty ClientID disables it
+	Authority string       // default https://login.microsoftonline.com
+	GraphURL  string       // default onedrive.DefaultEndpoint
+}
+
+// DelegatedScopes are requested for a user's sign-in.
+var DelegatedScopes = []string{"offline_access", "User.Read", "Files.ReadWrite.All", "Sites.Read.All"}
+
+func (m *Manager) authority() string {
+	if m.Authority != "" {
+		return strings.TrimRight(m.Authority, "/")
+	}
+	return "https://login.microsoftonline.com"
+}
+
+func (m *Manager) graph() string {
+	if m.GraphURL != "" {
+		return strings.TrimRight(m.GraphURL, "/")
+	}
+	return onedrive.DefaultEndpoint
+}
+
+func ad(name string) string { return "connection:" + name }
+
+func (m *Manager) seal(name string, s Secret) string {
+	b, _ := json.Marshal(s)
+	return m.Box.SealAD(string(b), ad(name))
+}
+
+func (m *Manager) unseal(c pgstate.Connection) (Secret, error) {
+	var s Secret
+	plain, err := m.Box.OpenAD(c.Sealed, ad(c.Name))
+	if err != nil {
+		return s, fmt.Errorf("connection %q: %w", c.Name, err)
+	}
+	return s, json.Unmarshal([]byte(plain), &s)
+}
+
+// Input is a connection entered in the panel.
+type Input struct {
+	Name, Kind string
+	Meta       map[string]string // tenant_id, client_id, region, account
+	Secret     Secret
+}
+
+func need(m map[string]string, keys ...string) error {
+	for _, k := range keys {
+		if strings.TrimSpace(m[k]) == "" {
+			return fmt.Errorf("%s is required", k)
+		}
+	}
+	return nil
+}
+
+// Validate checks an Input without storing it.
+func Validate(in Input) error {
+	if in.Meta == nil {
+		in.Meta = map[string]string{}
+	}
+	for k := range in.Meta {
+		switch k {
+		case "tenant_id", "client_id", "region", "account":
+		default:
+			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	switch in.Kind {
+	case OneDriveApp:
+		if err := need(in.Meta, "tenant_id", "client_id"); err != nil {
+			return err
+		}
+		if in.Secret.ClientSecret == "" {
+			return errors.New("client_secret is required")
+		}
+	case S3Keys:
+		if in.Secret.AccessKeyID == "" || in.Secret.SecretAccessKey == "" {
+			return errors.New("access_key_id and secret_access_key are required")
+		}
+	case AzureConnStr:
+		if !strings.Contains(in.Secret.ConnectionString, "=") {
+			return errors.New("connection_string is required")
+		}
+	case OneDriveOAuth:
+		return errors.New("onedrive_oauth connections are created by signing in")
+	default:
+		return fmt.Errorf("unknown kind %q", in.Kind)
+	}
+	return nil
+}
+
+// Create validates, seals and stores a connection entered in the panel.
+func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.Connection, error) {
+	if err := Validate(in); err != nil {
+		return pgstate.Connection{}, err
+	}
+	c := pgstate.Connection{Name: in.Name, Kind: in.Kind, Meta: in.Meta, Sealed: m.seal(in.Name, in.Secret), CreatedBy: actor}
+	if in.Kind == S3Keys {
+		if c.Meta == nil {
+			c.Meta = map[string]string{}
+		}
+		c.Meta["account"] = mask(in.Secret.AccessKeyID)
+	}
+	id, err := m.DB.CreateConnection(ctx, c)
+	if err != nil {
+		return c, err
+	}
+	return m.DB.Connection(ctx, id)
+}
+
+// mask keeps a key id recognisable without revealing it: AKIA…WXYZ.
+func mask(s string) string {
+	if len(s) <= 8 {
+		return "…"
+	}
+	return s[:4] + "…" + s[len(s)-4:]
+}
+
+// Open builds the adapter for uri with connection id's credentials.
+func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (provider.Provider, error) {
+	c, err := m.DB.Connection(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != Scheme(c.Kind) {
+		return nil, fmt.Errorf("connection %q (%s) cannot open %s URIs", c.Name, c.Kind, schemeOf(uri))
+	}
+	sec, err := m.unseal(c)
+	if err != nil {
+		return nil, err
+	}
+	switch c.Kind {
+	case S3Keys:
+		return s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+	case AzureConnStr:
+		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
+	}
+	drivePath, prefix, err := onedrive.Target(u.Host, u.Path)
+	if err != nil {
+		return nil, err
+	}
+	graph := m.graph()
+	if endpoint != "" {
+		graph = strings.TrimRight(endpoint, "/")
+	}
+	var ts oauth2.TokenSource
+	switch c.Kind {
+	case OneDriveApp:
+		cc := clientcredentials.Config{ClientID: c.Meta["client_id"], ClientSecret: sec.ClientSecret,
+			TokenURL: m.tokenURL(c.Meta["tenant_id"]), Scopes: []string{"https://graph.microsoft.com/.default"}}
+		ts = cc.TokenSource(context.WithoutCancel(ctx))
+	case OneDriveOAuth:
+		if m.MS.ClientID == "" {
+			return nil, errors.New("delegated OneDrive connections need CLOUDSYNC_MS_CLIENT_ID/SECRET on the worker")
+		}
+		base := m.oauthConfig(c.Meta["tenant_id"]).TokenSource(context.WithoutCancel(ctx), &oauth2.Token{RefreshToken: sec.RefreshToken})
+		ts = &rotating{base: base, last: sec.RefreshToken, save: func(rt string) error {
+			sec.RefreshToken = rt
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			return m.DB.UpdateConnectionSecret(sctx, c.ID, m.seal(c.Name, sec))
+		}}
+	default:
+		return nil, fmt.Errorf("unknown connection kind %q", c.Kind)
+	}
+	return onedrive.New(nil, graph+drivePath, prefix, func(context.Context) (string, error) {
+		t, err := ts.Token()
+		if err != nil {
+			return "", fmt.Errorf("connection %q: sign-in failed: %w", c.Name, err)
+		}
+		return t.AccessToken, nil
+	}), nil
+}
+
+func schemeOf(uri string) string {
+	if i := strings.Index(uri, "://"); i > 0 {
+		return uri[:i] + "://"
+	}
+	return "local"
+}
+
+func (m *Manager) tokenURL(tenant string) string {
+	return m.authority() + "/" + url.PathEscape(tenant) + "/oauth2/v2.0/token"
+}
+
+func (m *Manager) oauthConfig(tenant string) *oauth2.Config {
+	if tenant == "" {
+		tenant = m.MS.Tenant
+	}
+	if tenant == "" {
+		tenant = "organizations"
+	}
+	base := m.authority() + "/" + url.PathEscape(tenant) + "/oauth2/v2.0"
+	return &oauth2.Config{ClientID: m.MS.ClientID, ClientSecret: m.MS.ClientSecret, RedirectURL: m.MS.RedirectURL,
+		Scopes: DelegatedScopes, Endpoint: oauth2.Endpoint{AuthURL: base + "/authorize", TokenURL: base + "/token",
+			AuthStyle: oauth2.AuthStyleInParams}}
+}
+
+// rotating persists a new refresh token whenever Microsoft rotates it.
+type rotating struct {
+	mu   sync.Mutex
+	base oauth2.TokenSource
+	last string
+	save func(string) error
+}
+
+func (r *rotating) Token() (*oauth2.Token, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, err := r.base.Token()
+	if err != nil {
+		return nil, err
+	}
+	if t.RefreshToken != "" && t.RefreshToken != r.last {
+		if err := r.save(t.RefreshToken); err != nil {
+			return nil, fmt.Errorf("store rotated refresh token: %w", err)
+		}
+		r.last = t.RefreshToken
+	}
+	return t, nil
+}

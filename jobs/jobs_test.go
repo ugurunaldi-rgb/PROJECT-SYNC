@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/riverqueue/river"
 
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -218,5 +220,67 @@ func TestConcurrentMigrate(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestPairWithStoredConnection(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	src, dst := dirs(t, "x")
+	name := fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
+	connID, err := db.CreateConnection(ctx, pgstate.Connection{Name: name, Kind: "s3_keys", Sealed: "sealed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: name, Src: src, Dst: dst, MaxDelete: -1, Enabled: true, DstConn: &connID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteConnection(ctx, connID); err != pgstate.ErrConnInUse {
+		t.Fatalf("deleting a connection in use: %v", err)
+	}
+	var mu sync.Mutex
+	var opened []string
+	openConn := func(ctx context.Context, conn int64, uri, endpoint string) (provider.Provider, error) {
+		mu.Lock()
+		opened = append(opened, fmt.Sprintf("%d %s", conn, uri))
+		mu.Unlock()
+		return registry.Open(ctx, uri, endpoint)
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1, OpenConn: openConn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	if _, err := jobs.Enqueue(ctx, db, id, false); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := wait(t, events, 1)[0]
+		if pairOf(e) == id {
+			if e.Kind != river.EventKindJobCompleted {
+				t.Fatalf("failed: %v", e.Job.Errors)
+			}
+			break
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(opened) != 1 || opened[0] != fmt.Sprintf("%d %s", connID, dst) {
+		t.Fatalf("opened with connection: %v", opened)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeletePair(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteConnection(ctx, connID); err != nil {
+		t.Fatalf("delete after pair is gone: %v", err)
 	}
 }

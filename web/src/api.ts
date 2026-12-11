@@ -11,7 +11,32 @@ export interface Pair {
   last_synced_at?: string;
   last_status?: string;
   last_error?: string;
+  source_connection?: string;
+  destination_connection?: string;
 }
+
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr";
+
+export interface Connection {
+  name: string;
+  kind: ConnKind;
+  meta: Record<string, string>;
+  created_by?: string;
+  created_at: string;
+  used_by: string[];
+}
+
+export interface ConnSecret {
+  client_secret?: string;
+  access_key_id?: string;
+  secret_access_key?: string;
+  connection_string?: string;
+}
+
+// URI scheme each connection kind serves (mirrors connections.Scheme).
+export const connScheme: Record<ConnKind, string> = {
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://",
+};
 
 export interface Run {
   id: number;
@@ -115,9 +140,11 @@ export const api = {
   pairs: () => call<Pair[]>("GET", "/pairs"),
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
-    const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled } = pair;
+    const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
+      source_connection, destination_connection } = pair;
     return call<Pair>("PUT", p(name), {
       name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
+      source_connection, destination_connection,
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),
@@ -131,5 +158,10 @@ export const api = {
   deleteUser: (id: number) => call<void>("DELETE", `/users/${id}`),
   resetMFA: (id: number) => call<void>("POST", `/users/${id}/reset-mfa`),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean }>("GET", "/connections"),
+  createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
+    call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
+  startMicrosoftSignIn: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name }),
   usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };

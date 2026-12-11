@@ -24,6 +24,9 @@ import (
 // Opener resolves a pair URI to an adapter (provider/registry.Open in production).
 type Opener func(ctx context.Context, uri, endpoint string) (provider.Provider, error)
 
+// ConnOpener opens uri with a stored connection's credentials (connections.Manager.Open).
+type ConnOpener func(ctx context.Context, connID int64, uri, endpoint string) (provider.Provider, error)
+
 // SyncPairArgs runs one sync of a pair.
 type SyncPairArgs struct {
 	PairID int64 `json:"pair_id" river:"unique"`
@@ -47,6 +50,7 @@ type syncWorker struct {
 	river.WorkerDefaults[SyncPairArgs]
 	db        *pgstate.DB
 	open      Opener
+	openConn  ConnOpener
 	transfers int
 }
 
@@ -86,11 +90,11 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, full bool) error {
-	src, err := w.open(ctx, cfg.Src, cfg.SrcEndpoint)
+	src, err := w.side(ctx, cfg.SrcConn, cfg.Src, cfg.SrcEndpoint)
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-	dst, err := w.open(ctx, cfg.Dst, cfg.DstEndpoint)
+	dst, err := w.side(ctx, cfg.DstConn, cfg.Dst, cfg.DstEndpoint)
 	if err != nil {
 		return fmt.Errorf("open destination: %w", err)
 	}
@@ -110,6 +114,18 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 		return fmt.Errorf("%d objects failed (first: %s: %v)", len(keys), keys[0], res.Errors[keys[0]])
 	}
 	return nil
+}
+
+// side opens one end of a pair: with its stored connection, or else with the
+// worker's own environment credentials.
+func (w *syncWorker) side(ctx context.Context, conn *int64, uri, endpoint string) (provider.Provider, error) {
+	if conn == nil {
+		return w.open(ctx, uri, endpoint)
+	}
+	if w.openConn == nil {
+		return nil, errors.New("pair uses a stored connection: set CLOUDSYNC_SECRET_KEY on the worker")
+	}
+	return w.openConn(ctx, *conn, uri, endpoint)
 }
 
 type scheduleWorker struct {
@@ -161,6 +177,7 @@ type Config struct {
 	Workers       int           // concurrent pair runs in this process (default 4)
 	Transfers     int           // parallel transfers inside one run (default 4)
 	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
+	OpenConn      ConnOpener    // stored connections; nil = environment credentials only
 }
 
 // NewClient builds a River client that works the queue. Call Start to begin.
@@ -169,7 +186,7 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 		cfg.Workers = 4
 	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &syncWorker{db: db, open: open, transfers: cfg.Transfers})
+	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, transfers: cfg.Transfers})
 	river.AddWorker(workers, &scheduleWorker{db: db})
 	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers}
 	if cfg.ScheduleEvery == 0 {

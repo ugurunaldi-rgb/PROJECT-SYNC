@@ -1,0 +1,293 @@
+package connections_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+
+	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
+	"github.com/ugurunaldi-rgb/project-sync/internal/s3fake"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+// idp is a fake Microsoft identity platform (token endpoint + Graph /me).
+type idp struct {
+	mu        sync.Mutex
+	srv       *httptest.Server
+	challenge string // from the authorize URL
+	code      string
+	refresh   string // currently valid refresh token
+	rotations int
+	ccCalls   int
+}
+
+func newIDP(t *testing.T) *idp {
+	p := &idp{code: "the-code"}
+	p.srv = httptest.NewServer(http.HandlerFunc(p.serve))
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func (p *idp) serve(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if r.URL.Path == "/me" {
+		if r.Header.Get("Authorization") != "Bearer "+graphfake.Token {
+			w.WriteHeader(401)
+			return
+		}
+		fmt.Fprint(w, `{"userPrincipalName":"ali@corp.example"}`)
+		return
+	}
+	if !strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token") {
+		w.WriteHeader(404)
+		return
+	}
+	_ = r.ParseForm()
+	f := r.PostForm
+	bad := func(msg string) {
+		w.WriteHeader(400)
+		fmt.Fprintf(w, `{"error":"invalid_grant","error_description":%q}`, msg)
+	}
+	ok := func(refresh string) {
+		w.Header().Set("Content-Type", "application/json")
+		out := map[string]any{"access_token": graphfake.Token, "token_type": "Bearer", "expires_in": 3600}
+		if refresh != "" {
+			out["refresh_token"] = refresh
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}
+	switch f.Get("grant_type") {
+	case "client_credentials":
+		id, secret, hasBasic := r.BasicAuth()
+		if !hasBasic {
+			id, secret = f.Get("client_id"), f.Get("client_secret")
+		}
+		if id != "app-id" || secret != "app-secret" || !strings.HasPrefix(r.URL.Path, "/tenant-1/") {
+			bad("bad client")
+			return
+		}
+		p.ccCalls++
+		ok("")
+	case "authorization_code":
+		sum := sha256.Sum256([]byte(f.Get("code_verifier")))
+		if f.Get("code") != p.code || base64.RawURLEncoding.EncodeToString(sum[:]) != p.challenge ||
+			f.Get("client_secret") != "ms-secret" || f.Get("redirect_uri") != "https://panel.example/cb" {
+			bad("bad code exchange")
+			return
+		}
+		p.code = "" // single use
+		p.refresh = "rt-0"
+		ok(p.refresh)
+	case "refresh_token":
+		if f.Get("refresh_token") != p.refresh || p.refresh == "" {
+			bad("bad refresh token")
+			return
+		}
+		p.rotations++
+		p.refresh = fmt.Sprintf("rt-%d", p.rotations)
+		ok(p.refresh)
+	default:
+		bad("grant")
+	}
+}
+
+func setup(t *testing.T) (*connections.Manager, *idp) {
+	dsn := os.Getenv("PGSTATE_TEST_URL")
+	if dsn == "" {
+		t.Skip("PGSTATE_TEST_URL not set")
+	}
+	db, err := pgstate.Open(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	box, _ := auth.NewBoxFor(strings.Repeat("k", 32), "connections")
+	p := newIDP(t)
+	return &connections.Manager{DB: db, Box: box, Authority: p.srv.URL, GraphURL: p.srv.URL,
+		MS: connections.MicrosoftApp{ClientID: "ms-app", ClientSecret: "ms-secret", RedirectURL: "https://panel.example/cb"}}, p
+}
+
+func name(t *testing.T) string { return fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()) }
+
+func graphEndpoint(t *testing.T) string {
+	return strings.TrimSuffix(graphfake.New(t).URL, "/me/drive")
+}
+
+func roundTrip(t *testing.T, p provider.Provider) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := p.Put(ctx, "a/b.txt", bytes.NewReader([]byte("hi")), provider.PutMeta{Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+	rc, _, err := p.Get(ctx, "a/b.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(b) != "hi" {
+		t.Fatalf("got %q", b)
+	}
+}
+
+func TestOneDriveAppConnection(t *testing.T) {
+	m, idp := setup(t)
+	ctx := context.Background()
+	n := name(t)
+	c, err := m.Create(ctx, connections.Input{Name: n, Kind: connections.OneDriveApp,
+		Meta: map[string]string{"tenant_id": "tenant-1", "client_id": "app-id"}, Secret: connections.Secret{ClientSecret: "app-secret"}}, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if strings.Contains(c.Sealed, "app-secret") || c.Meta["client_id"] != "app-id" {
+		t.Fatalf("stored connection leaks or lost data: %+v", c)
+	}
+	p, err := m.Open(ctx, c.ID, "onedrive://me/backup", graphEndpoint(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, p)
+	if idp.ccCalls != 1 {
+		t.Fatalf("token requested %d times, want 1 (cached)", idp.ccCalls)
+	}
+	if _, err := m.Open(ctx, c.ID, "s3://bucket/x", ""); err == nil {
+		t.Fatal("onedrive connection opened an s3 URI")
+	}
+}
+
+func TestOneDriveOAuthConnection(t *testing.T) {
+	m, idp := setup(t)
+	ctx := context.Background()
+	n := name(t)
+	authURL, err := m.StartOAuth(ctx, n, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	q := u.Query()
+	if u.Path != "/organizations/oauth2/v2.0/authorize" || q.Get("client_id") != "ms-app" || q.Get("code_challenge_method") != "S256" ||
+		q.Get("redirect_uri") != "https://panel.example/cb" || !strings.Contains(q.Get("scope"), "offline_access") {
+		t.Fatalf("authorize URL: %s", authURL)
+	}
+	idp.challenge = q.Get("code_challenge")
+	if _, _, err := m.FinishOAuth(ctx, "forged-state", idp.code); err == nil {
+		t.Fatal("forged state accepted")
+	}
+	c, actor, err := m.FinishOAuth(ctx, q.Get("state"), idp.code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if actor != "admin@x" || c.Kind != connections.OneDriveOAuth || c.Meta["account"] != "ali@corp.example" || strings.Contains(c.Sealed, "rt-0") {
+		t.Fatalf("connection: %+v actor %q", c, actor)
+	}
+	if _, _, err := m.FinishOAuth(ctx, q.Get("state"), "the-code"); err == nil {
+		t.Fatal("state reused")
+	}
+
+	p, err := m.Open(ctx, c.ID, "onedrive://me/", graphEndpoint(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, p)
+	// The refresh rotated rt-0 to rt-1; the stored secret must follow, or the
+	// next run would present a stale token.
+	if idp.refresh != "rt-1" {
+		t.Fatalf("refresh = %q", idp.refresh)
+	}
+	p2, _ := m.Open(ctx, c.ID, "onedrive://me/", graphEndpoint(t))
+	if _, err := p2.Put(ctx, "x", bytes.NewReader(nil), provider.PutMeta{}); err != nil {
+		t.Fatalf("second open with rotated token: %v", err)
+	}
+	if idp.refresh != "rt-2" {
+		t.Fatalf("refresh after second open = %q", idp.refresh)
+	}
+}
+
+func TestS3KeysConnection(t *testing.T) {
+	m, _ := setup(t)
+	ctx := context.Background()
+	endpoint := aws.ToString(s3fake.Client(t, "bkt").Options().BaseEndpoint)
+	c, err := m.Create(ctx, connections.Input{Name: name(t), Kind: connections.S3Keys, Meta: map[string]string{"region": "us-east-1"},
+		Secret: connections.Secret{AccessKeyID: "AKIAEXAMPLEKEY1234", SecretAccessKey: "s3-secret"}}, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if c.Meta["account"] != "AKIA…1234" {
+		t.Fatalf("meta = %v", c.Meta)
+	}
+	p, err := m.Open(ctx, c.ID, "s3://bkt/pre", endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, p)
+}
+
+func TestSealedSecretBoundToKeyAndName(t *testing.T) {
+	m, _ := setup(t)
+	ctx := context.Background()
+	in := connections.Input{Name: name(t), Kind: connections.AzureConnStr,
+		Secret: connections.Secret{ConnectionString: "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=k"}}
+	c, err := m.Create(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	other, _ := auth.NewBoxFor(strings.Repeat("z", 32), "connections")
+	wrong := &connections.Manager{DB: m.DB, Box: other}
+	if _, err := wrong.Open(ctx, c.ID, "az://cont/x", ""); err == nil || strings.Contains(err.Error(), "AccountKey") {
+		t.Fatalf("opened with the wrong key: %v", err)
+	}
+	// Ciphertext copied onto another connection does not open there.
+	in.Name = name(t) + "-copy"
+	c2, err := m.Create(ctx, in, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c2.ID) })
+	if err := m.DB.UpdateConnectionSecret(ctx, c2.ID, c.Sealed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Open(ctx, c2.ID, "az://cont/x", ""); err == nil {
+		t.Fatal("ciphertext moved between connections still opens")
+	}
+	if _, err := m.Create(ctx, in, ""); err != pgstate.ErrConnExists {
+		t.Fatalf("duplicate name: %v", err)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	for _, in := range []connections.Input{
+		{Kind: connections.OneDriveApp, Meta: map[string]string{"tenant_id": "t"}, Secret: connections.Secret{ClientSecret: "s"}},
+		{Kind: connections.OneDriveApp, Meta: map[string]string{"tenant_id": "t", "client_id": "c"}},
+		{Kind: connections.S3Keys, Secret: connections.Secret{AccessKeyID: "a"}},
+		{Kind: connections.AzureConnStr},
+		{Kind: connections.OneDriveOAuth},
+		{Kind: "ftp"},
+		{Kind: connections.S3Keys, Meta: map[string]string{"password": "x"}, Secret: connections.Secret{AccessKeyID: "a", SecretAccessKey: "b"}},
+	} {
+		if connections.Validate(in) == nil {
+			t.Errorf("accepted %+v", in)
+		}
+	}
+}
