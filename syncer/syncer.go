@@ -1,7 +1,8 @@
 // Package syncer implements one-way incremental sync between two Providers.
 //
-// Incremental state lives in the destination at ManifestKey (Postgres per
-// ADR-0001 later). For each synced key it records the source ETag and the
+// Incremental state comes from Options.State: by default a manifest in the
+// destination at ManifestKey, or the Postgres store (state/pgstate). Either way
+// it is metadata only (ADR-0002). For each synced key it records the source ETag and the
 // destination ETag after the copy. A key is copied again only when it is
 // missing in the destination, its source ETag changed, or the destination copy
 // was modified out of band. ETags are never compared across providers.
@@ -60,6 +61,24 @@ type Options struct {
 	MaxDelete int      // abort before changing anything if more deletes are planned; <0 = no limit
 	Workers   int      // parallel transfers; <=0 means 4
 	OnEvent   func(action, key string)
+	State     State // nil = ManifestState in the destination
+}
+
+// State persists per-key sync records between runs (metadata only).
+type State interface {
+	Load(ctx context.Context) (map[string]Record, error)
+	Save(ctx context.Context, records map[string]Record) error
+}
+
+// ManifestState keeps records in the destination at ManifestKey.
+type ManifestState struct{ Dst provider.Provider }
+
+func (m ManifestState) Load(ctx context.Context) (map[string]Record, error) {
+	return LoadManifest(ctx, m.Dst), nil
+}
+
+func (m ManifestState) Save(ctx context.Context, records map[string]Record) error {
+	return SaveManifest(ctx, m.Dst, records)
 }
 
 type Result struct {
@@ -190,7 +209,17 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	if emit == nil {
 		emit = func(string, string) {}
 	}
-	manifest := LoadManifest(ctx, dst)
+	state := opts.State
+	if state == nil {
+		state = ManifestState{dst}
+	}
+	manifest, err := state.Load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load state: %w", err)
+	}
+	if manifest == nil {
+		manifest = map[string]Record{}
+	}
 	plan, err := BuildPlan(ctx, src, dst, manifest, opts)
 	if err != nil {
 		return nil, err
@@ -252,8 +281,8 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	for k, r := range plan.adopt {
 		manifest[k] = r
 	}
-	if err := SaveManifest(ctx, dst, manifest); err != nil {
-		return res, fmt.Errorf("save manifest: %w", err)
+	if err := state.Save(ctx, manifest); err != nil {
+		return res, fmt.Errorf("save state: %w", err)
 	}
 	return res, nil
 }

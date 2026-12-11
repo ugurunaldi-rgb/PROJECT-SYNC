@@ -1,0 +1,148 @@
+// Package pgstate is the Postgres state store from ADR-0001: sync pairs,
+// per-object records and delta cursors. It stores metadata only (ADR-0002).
+package pgstate
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ugurunaldi-rgb/project-sync/syncer"
+)
+
+//go:embed schema.sql
+var schema string
+
+// migrationLock is a fixed advisory lock key so concurrent workers migrate once.
+const migrationLock = 0x5359_4e43 // "SYNC"
+
+type DB struct{ pool *pgxpool.Pool }
+
+// Open connects (postgres://... URL or key=value DSN) and applies the schema.
+func Open(ctx context.Context, dsn string) (*DB, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	db := &DB{pool: pool}
+	if err := db.migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (db *DB) Close() { db.pool.Close() }
+
+func (db *DB) migrate(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, schema)
+		return err
+	})
+}
+
+// Pair is one source -> destination sync relationship; it implements syncer.State.
+type Pair struct {
+	db *DB
+	ID int64
+}
+
+// Pair returns the pair named name, creating it (and updating its URIs) as needed.
+func (db *DB) Pair(ctx context.Context, name, srcURI, dstURI string) (*Pair, error) {
+	p := &Pair{db: db}
+	err := db.pool.QueryRow(ctx, `
+		INSERT INTO sync_pairs (name, src_uri, dst_uri) VALUES ($1, $2, $3)
+		ON CONFLICT (name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri
+		RETURNING id`, name, srcURI, dstURI).Scan(&p.ID)
+	return p, err
+}
+
+func (p *Pair) Load(ctx context.Context) (map[string]syncer.Record, error) {
+	rows, err := p.db.pool.Query(ctx, "SELECT path, src_etag, dst_etag FROM objects_state WHERE pair_id = $1", p.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]syncer.Record{}
+	var k string
+	var r syncer.Record
+	_, err = pgx.ForEachRow(rows, []any{&k, &r.Src, &r.Dst}, func() error {
+		out[k] = r
+		return nil
+	})
+	return out, err
+}
+
+// Save replaces the pair's records in one transaction: bulk COPY into a temp
+// table, then upsert changed rows and drop rows no longer present.
+func (p *Pair) Save(ctx context.Context, records map[string]syncer.Record) error {
+	return pgx.BeginFunc(ctx, p.db.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE incoming (path text PRIMARY KEY, src_etag text NOT NULL, dst_etag text NOT NULL) ON COMMIT DROP`); err != nil {
+			return err
+		}
+		rows := make([][]any, 0, len(records))
+		for k, r := range records {
+			rows = append(rows, []any{k, r.Src, r.Dst})
+		}
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"incoming"}, []string{"path", "src_etag", "dst_etag"}, pgx.CopyFromRows(rows)); err != nil {
+			return err
+		}
+		for _, q := range []string{
+			`DELETE FROM objects_state o WHERE o.pair_id = $1 AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.path = o.path)`,
+			`INSERT INTO objects_state (pair_id, path, src_etag, dst_etag)
+			 SELECT $1, path, src_etag, dst_etag FROM incoming
+			 ON CONFLICT (pair_id, path) DO UPDATE SET src_etag = EXCLUDED.src_etag, dst_etag = EXCLUDED.dst_etag, updated_at = now()
+			 WHERE (objects_state.src_etag, objects_state.dst_etag) IS DISTINCT FROM (EXCLUDED.src_etag, EXCLUDED.dst_etag)`,
+			`UPDATE sync_pairs SET last_synced_at = now() WHERE id = $1`,
+		} {
+			if _, err := tx.Exec(ctx, q, p.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Cursor returns the stored delta token for side ("src" or "dst"), "" if none.
+func (p *Pair) Cursor(ctx context.Context, side string) (string, error) {
+	var tok string
+	err := p.db.pool.QueryRow(ctx, "SELECT delta_token FROM cursors WHERE pair_id = $1 AND side = $2", p.ID, side).Scan(&tok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return tok, err
+}
+
+func (p *Pair) SetCursor(ctx context.Context, side, token string) error {
+	_, err := p.db.pool.Exec(ctx, `
+		INSERT INTO cursors (pair_id, side, delta_token) VALUES ($1, $2, $3)
+		ON CONFLICT (pair_id, side) DO UPDATE SET delta_token = EXCLUDED.delta_token, updated_at = now()`, p.ID, side, token)
+	return err
+}
+
+// TryLock takes a session-level advisory lock so only one run per pair executes;
+// the returned func releases it. ok is false when another run holds it.
+func (p *Pair) TryLock(ctx context.Context) (unlock func(), ok bool, err error) {
+	conn, err := p.db.pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1, $2)", migrationLock, p.ID).Scan(&ok); err != nil || !ok {
+		conn.Release()
+		return nil, false, err
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1, $2)", migrationLock, p.ID)
+		conn.Release()
+	}, true, nil
+}
+
+var _ syncer.State = (*Pair)(nil)
+
+func (p *Pair) String() string { return fmt.Sprintf("pair#%d", p.ID) }
