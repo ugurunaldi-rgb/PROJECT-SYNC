@@ -51,11 +51,45 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 	if _, err := m.DB.ConnectionByName(ctx, name); err == nil {
 		return "", pgstate.ErrConnExists
 	}
+	return m.startSignIn(ctx, kind, name, actor, nil)
+}
+
+// StartReconnect begins a new sign-in for an existing signed-in connection
+// (its token expired or was revoked). On success its credentials are replaced
+// in place, so the pairs that use it keep working without changes.
+func (m *Manager) StartReconnect(ctx context.Context, name, actor string) (string, error) {
+	c, err := m.DB.ConnectionByName(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	switch c.Kind {
+	case OneDriveOAuth:
+		if !m.OAuthEnabled() {
+			return "", errors.New("Microsoft sign-in is not configured on the server")
+		}
+	case GDriveOAuth:
+		if !m.GoogleEnabled() {
+			return "", errors.New("Google sign-in is not configured on the server")
+		}
+	default:
+		return "", fmt.Errorf("%s connections are not renewed by signing in", c.Kind)
+	}
+	meta := map[string]string{"reconnect": "1"}
+	if t := c.Meta["tenant_id"]; t != "" {
+		meta["tenant_id"] = t
+	}
+	return m.startSignIn(ctx, c.Kind, name, actor, meta)
+}
+
+func (m *Manager) startSignIn(ctx context.Context, kind, name, actor string, meta map[string]string) (string, error) {
+	if meta == nil {
+		meta = map[string]string{}
+	}
 	state, hash := auth.NewToken()
 	verifier := oauth2.GenerateVerifier()
 	if kind == GDriveOAuth {
 		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: GDriveOAuth, Actor: actor,
-			Meta: map[string]string{}, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
+			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
 		if err != nil {
 			return "", err
 		}
@@ -63,12 +97,16 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 		return m.googleConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.AccessTypeOffline,
 			oauth2.SetAuthURLParam("prompt", "consent select_account")), nil
 	}
-	tenant := m.MS.Tenant
+	tenant := meta["tenant_id"]
+	if tenant == "" {
+		tenant = m.MS.Tenant
+	}
 	if tenant == "" {
 		tenant = "organizations"
 	}
+	meta["tenant_id"] = tenant
 	err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: OneDriveOAuth, Actor: actor,
-		Meta: map[string]string{"tenant_id": tenant}, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
+		Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
 	if err != nil {
 		return "", err
 	}
@@ -106,11 +144,28 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	if meta == nil {
 		meta = map[string]string{}
 	}
+	reconnect := meta["reconnect"] == "1"
+	delete(meta, "reconnect")
 	if acct := lookup(ctx, cfg.Client(ctx, tok)); acct != "" {
 		meta["account"] = acct
 	}
+	sealed := m.seal(st.ConnName, Secret{RefreshToken: tok.RefreshToken})
+	if reconnect {
+		old, err := m.DB.ConnectionByName(ctx, st.ConnName)
+		if err != nil {
+			return old, st.Actor, err
+		}
+		if old.Kind != st.Kind {
+			return old, st.Actor, errors.New("connection changed during sign-in")
+		}
+		if err := m.DB.ReplaceConnection(ctx, old.ID, meta, sealed); err != nil {
+			return old, st.Actor, err
+		}
+		c, err := m.DB.Connection(ctx, old.ID)
+		return c, st.Actor, err
+	}
 	c := pgstate.Connection{Name: st.ConnName, Kind: st.Kind, Meta: meta, CreatedBy: st.Actor,
-		Sealed: m.seal(st.ConnName, Secret{RefreshToken: tok.RefreshToken})}
+		Sealed: sealed}
 	id, err := m.DB.CreateConnection(ctx, c)
 	if err != nil {
 		return c, st.Actor, err

@@ -77,3 +77,32 @@ func (db *DB) MonthlyUsage(ctx context.Context, month time.Time) (UsageTotal, []
 	}
 	return total, per, rows.Err()
 }
+
+// LastTransfer is the latest run of a pair that moved data.
+type LastTransfer struct {
+	At      time.Time `json:"at"`
+	Bytes   int64     `json:"bytes"`
+	Copied  int64     `json:"objects_copied"`
+	Deleted int64     `json:"objects_deleted"`
+}
+
+// LastTransfers returns each pair's latest recorded transfer, by pair id.
+func (db *DB) LastTransfers(ctx context.Context) (map[int64]LastTransfer, error) {
+	rows, err := db.pool.Query(ctx, `
+		SELECT DISTINCT ON (pair_id) pair_id, run_at, bytes_copied, objects_copied, objects_deleted
+		FROM usage WHERE pair_id IS NOT NULL ORDER BY pair_id, run_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]LastTransfer{}
+	for rows.Next() {
+		var id int64
+		var t LastTransfer
+		if err := rows.Scan(&id, &t.At, &t.Bytes, &t.Copied, &t.Deleted); err != nil {
+			return nil, err
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}

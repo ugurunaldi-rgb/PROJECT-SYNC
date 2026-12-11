@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, can, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
+import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
 
 export const kindLabel: Record<ConnKind, string> = {
   onedrive_app: "OneDrive / SharePoint (uygulama izni)",
@@ -16,6 +16,16 @@ function details(c: Connection) {
   const m = c.meta;
   const parts = [m.account, m.tenant_id && `kiracı ${m.tenant_id}`, m.client_id && `uygulama ${m.client_id}`, m.region];
   return parts.filter(Boolean).join(" · ") || "—";
+}
+
+function Health({ c }: { c: Connection }) {
+  const when = c.health_at ? new Date(c.health_at).toLocaleString("tr-TR") : "";
+  switch (c.health) {
+    case "ok": return <><span className="badge ok">çalışıyor</span><div className="muted small">{when}</div></>;
+    case "reauth": return <><span className="badge reauth" title={c.health_error}>yeniden bağlanmalı</span><div className="muted small">{when}</div></>;
+    case "error": return <><span className="badge error" title={c.health_error}>hata</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
+    default: return <span className="muted">{checkable(c.kind) ? "denetlenmedi" : "çalıştırmada denetlenir"}</span>;
+  }
 }
 
 function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: boolean; onAdded: (name: string) => void }) {
@@ -118,7 +128,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);
-    if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı`);
+    if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı; bu bağlantıyı kullanan çiftler çalışmaya devam eder`);
     if (q.get("conn_error")) onError(new Error(`Oturum açma başarısız: ${q.get("conn_error")}`));
     if (q.has("tab")) window.history.replaceState(null, "", "/");
   }, [load, onError]);
@@ -132,7 +142,25 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
       onError(err);
     }
   };
+  const check = async (c: Connection) => {
+    try {
+      const r = await api.checkConnection(c.name);
+      setNotice(r.health === "ok" ? `"${c.name}" çalışıyor` : `"${c.name}": ${r.health === "reauth" ? "oturum sona ermiş, yeniden bağlanın" : r.health_error}`);
+      load();
+    } catch (err) {
+      onError(err);
+    }
+  };
+  const reconnect = async (c: Connection) => {
+    try {
+      const { url } = await api.reconnect(c.name);
+      window.location.assign(url); // back to ?tab=connections after sign-in
+    } catch (err) {
+      onError(err);
+    }
+  };
   const manage = can.manage(role);
+  const operate = can.operate(role);
   return (
     <>
       {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
@@ -143,19 +171,24 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
           <p className="muted">Henüz bağlantı yok. Bağlantısı seçilmeyen çiftler worker ortamındaki kimlik bilgilerini kullanır.</p>
         ) : (
           <table>
-            <thead><tr><th>Ad</th><th>Tür</th><th>Ayrıntı</th><th>Kullanan çiftler</th><th>Ekleyen</th>{manage && <th />}</tr></thead>
+            <thead><tr><th>Ad</th><th>Tür</th><th>Ayrıntı</th><th>Durum</th><th>Kullanan çiftler</th><th>Ekleyen</th>{operate && <th />}</tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={c.name}>
                   <td>{c.name}</td>
                   <td>{kindLabel[c.kind] ?? c.kind}</td>
                   <td className="uri">{details(c)}</td>
+                  <td><Health c={c} /></td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">—</span>}</td>
                   <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString("tr-TR")}</div></td>
-                  {manage && (
+                  {operate && (
                     <td className="actions">
-                      <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Önce çiftleri değiştirin" : ""}
-                        onClick={() => remove(c)}>Sil</button>
+                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>Test et</button>}
+                      {manage && signInKind[c.kind] && (
+                        <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>Yeniden bağlan</button>
+                      )}
+                      {manage && <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Önce çiftleri değiştirin" : ""}
+                        onClick={() => remove(c)}>Sil</button>}
                     </td>
                   )}
                 </tr>

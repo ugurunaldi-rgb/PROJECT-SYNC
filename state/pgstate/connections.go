@@ -20,6 +20,10 @@ type Connection struct {
 	CreatedBy string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Health is "" (never checked), "ok", "reauth" (sign in again) or "error".
+	Health      string
+	HealthError string
+	HealthAt    *time.Time
 }
 
 var (
@@ -28,11 +32,12 @@ var (
 	ErrConnInUse    = errors.New("connection is used by a pair")
 )
 
-const connCols = "id, name, kind, meta, sealed, created_by, created_at, updated_at"
+const connCols = "id, name, kind, meta, sealed, created_by, created_at, updated_at, health, health_error, health_at"
 
 func scanConn(row pgx.Row) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Meta, &c.Sealed, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Meta, &c.Sealed, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt,
+		&c.Health, &c.HealthError, &c.HealthAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrConnNotFound
 	}
@@ -64,6 +69,27 @@ func (db *DB) CreateConnection(ctx context.Context, c Connection) (int64, error)
 // UpdateConnectionSecret replaces the sealed secret (e.g. a rotated refresh token).
 func (db *DB) UpdateConnectionSecret(ctx context.Context, id int64, sealed string) error {
 	tag, err := db.pool.Exec(ctx, "UPDATE connections SET sealed = $2, updated_at = now() WHERE id = $1", id, sealed)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrConnNotFound
+	}
+	return err
+}
+
+// SetConnectionHealth records the outcome of the latest use or check of a connection.
+func (db *DB) SetConnectionHealth(ctx context.Context, id int64, health, errText string) error {
+	_, err := db.pool.Exec(ctx, "UPDATE connections SET health = $2, health_error = $3, health_at = now() WHERE id = $1",
+		id, health, errText)
+	return err
+}
+
+// ReplaceConnection stores fresh credentials for an existing connection (a new
+// sign-in) and marks it healthy. Pairs keep using it under the same id.
+func (db *DB) ReplaceConnection(ctx context.Context, id int64, meta map[string]string, sealed string) error {
+	if meta == nil {
+		meta = map[string]string{}
+	}
+	tag, err := db.pool.Exec(ctx, `UPDATE connections SET meta = $2, sealed = $3, updated_at = now(),
+		health = 'ok', health_error = '', health_at = now() WHERE id = $1`, id, meta, sealed)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrConnNotFound
 	}

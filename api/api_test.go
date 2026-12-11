@@ -130,8 +130,8 @@ func TestPairsLifecycle(t *testing.T) {
 		t.Fatalf("runs: %d %s", code, body)
 	}
 	code, body = call(t, srv, "GET", "/api/v1/pairs", token, nil)
-	if code != 200 || !strings.Contains(string(body), name) {
-		t.Fatalf("list: %d", code)
+	if code != 200 || !strings.Contains(string(body), name) || !strings.Contains(string(body), `"active":"`) {
+		t.Fatalf("list: %d %s", code, body)
 	}
 	if code, _ := call(t, srv, "DELETE", path, token, nil); code != 204 {
 		t.Fatalf("delete: %d", code)

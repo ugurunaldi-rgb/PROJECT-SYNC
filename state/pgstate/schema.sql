@@ -111,3 +111,10 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     actor      text NOT NULL DEFAULT '',
     expires_at timestamptz NOT NULL
 );
+
+-- v7: connection health, so the panel can say "sign in again" before a pair fails.
+-- health: '' (unknown), 'ok', 'reauth' (sign-in expired or revoked), 'error'.
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS health text NOT NULL DEFAULT '';
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS health_error text NOT NULL DEFAULT '';
+ALTER TABLE connections ADD COLUMN IF NOT EXISTS health_at timestamptz;
+CREATE INDEX IF NOT EXISTS usage_pair_run ON usage(pair_id, run_at);
