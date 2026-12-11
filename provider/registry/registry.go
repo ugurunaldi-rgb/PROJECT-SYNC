@@ -1,0 +1,50 @@
+// Package registry maps sync URIs to provider adapters.
+//
+//	s3://bucket/prefix, gs://bucket/prefix, az://container/prefix,
+//	onedrive://me/folder or onedrive://DRIVE_ID/folder,
+//	gdrive://root/folder or gdrive://FOLDER_OR_SHARED_DRIVE_ID/folder,
+//	file:///path or a plain local path.
+package registry
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
+	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
+	"github.com/ugurunaldi-rgb/project-sync/provider/local"
+	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
+	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+)
+
+// Open returns the adapter for uri. endpoint overrides the service URL for
+// S3-compatible stores, Azure Blob and Graph ("" = default).
+func Open(ctx context.Context, uri, endpoint string) (provider.Provider, error) {
+	u, err := url.Parse(uri)
+	if err != nil || len(u.Scheme) <= 1 { // plain path (incl. Windows drive letters)
+		return local.New(uri)
+	}
+	switch u.Scheme {
+	case "file":
+		return local.New(u.Path)
+	}
+	if u.Host == "" {
+		return nil, fmt.Errorf("missing bucket in %q", uri)
+	}
+	switch u.Scheme {
+	case "s3":
+		return s3p.Open(ctx, u.Host, u.Path, endpoint)
+	case "gs":
+		return gcs.Open(ctx, u.Host, u.Path)
+	case "az":
+		return azblob.Open(u.Host, u.Path, endpoint)
+	case "gdrive":
+		return gdrive.Open(ctx, u.Host, u.Path)
+	case "onedrive":
+		return onedrive.Open(u.Host, u.Path, endpoint)
+	}
+	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
+}

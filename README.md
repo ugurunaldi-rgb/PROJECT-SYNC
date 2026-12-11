@@ -60,6 +60,22 @@ out of band. ETags are never compared across providers; pre-existing identical o
 when both sides share a hash (e.g. MD5). Copies stream from `Get` to `Put` (S3 uses the transfer
 manager, multipart for large objects). The source is never written.
 
+### Scheduled runs and workers
+
+Pairs can live in the state DB and run on a [River](https://riverqueue.com) job queue in Postgres.
+Start as many workers as needed (same or different machines); each pair runs at most once at a time.
+
+```bash
+export CLOUDSYNC_STATE_URL=postgres://user:pass@db/cloudsync
+cloudsync pair add docs-backup onedrive://me/Documents s3://backup/docs --every 15m --delete --max-delete 100
+cloudsync enqueue docs-backup          # run now (deduplicated if already queued)
+cloudsync worker --workers 8           # works the queue and schedules due pairs
+cloudsync pair list                    # last sync time and status per pair
+```
+
+Pairs store URIs and endpoints only; workers take credentials from their own environment. A run that
+would exceed `--max-delete` is cancelled for a person to look at; other failures retry with backoff.
+
 ### Delta mode
 
 With `--state`, sources that have a change feed (OneDrive/SharePoint delta, Google Drive changes) are
@@ -76,6 +92,8 @@ listing automatically. Delta mode does not notice edits made directly in the des
 - `provider/{s3,gcs,azblob,onedrive,gdrive,local,memory}` — adapters
 - `provider/providertest` — conformance suite every adapter runs
 - `syncer/` — planner + parallel executor
+- `jobs/` — River queue: `sync_pair` jobs (unique per pair) and the due-pair scheduler
+- `provider/registry` — URI → adapter
 - `state/pgstate` — Postgres state store (schema migrates on connect; tests need `PGSTATE_TEST_URL`)
 - `cmd/cloudsync` — CLI
 - `internal/s3fake` — in-process fake S3 (gofakes3) for tests, no network or credentials
@@ -83,4 +101,4 @@ listing automatically. Delta mode does not notice edits made directly in the des
 
 ## Next
 
-Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), River job queue, two-way sync.
+Change notifications (S3 events, GCS Pub/Sub, Azure Event Grid), two-way sync.

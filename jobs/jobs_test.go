@@ -1,0 +1,168 @@
+package jobs_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+func setup(t *testing.T) *pgstate.DB {
+	dsn := os.Getenv("PGSTATE_TEST_URL")
+	if dsn == "" {
+		t.Skip("PGSTATE_TEST_URL not set")
+	}
+	ctx := context.Background()
+	db, err := pgstate.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := jobs.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func dirs(t *testing.T, files ...string) (string, string) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, f := range files {
+		p := filepath.Join(src, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return src, dst
+}
+
+func pairOf(e *river.Event) int64 {
+	var a jobs.SyncPairArgs
+	_ = json.Unmarshal(e.Job.EncodedArgs, &a)
+	return a.PairID
+}
+
+func wait(t *testing.T, events <-chan *river.Event, n int) []*river.Event {
+	var got []*river.Event
+	timeout := time.After(30 * time.Second)
+	for len(got) < n {
+		select {
+		case e := <-events:
+			if e.Job.Kind == (jobs.SyncPairArgs{}).Kind() {
+				got = append(got, e)
+			}
+		case <-timeout:
+			t.Fatalf("timed out after %d/%d sync jobs", len(got), n)
+		}
+	}
+	return got
+}
+
+// Two pairs scheduled together run on two workers; results land in the state DB.
+func TestScheduledPairsRun(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	var ids []int64
+	var dsts []string
+	for i := range 2 {
+		src, dst := dirs(t, "a.txt", fmt.Sprintf("d%d/b.txt", i))
+		id, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("%s-%d-%d", t.Name(), time.Now().UnixNano(), i),
+			Src: src, Dst: dst, MaxDelete: -1, Interval: time.Hour, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, dsts = append(ids, id), append(dsts, dst)
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 2, ScheduleEvery: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+
+	// Other tests' pairs may be due too; wait until both of ours completed.
+	done := map[int64]bool{}
+	for len(done) < 2 {
+		for _, e := range wait(t, events, 1) {
+			for _, id := range ids {
+				if pairOf(e) == id {
+					if e.Kind != river.EventKindJobCompleted {
+						t.Fatalf("pair %d failed: %v", id, e.Job.Errors)
+					}
+					done[id] = true
+				}
+			}
+		}
+	}
+	for i, id := range ids {
+		cfg, err := db.PairConfig(ctx, id)
+		if err != nil || cfg.LastStatus != "ok" || cfg.LastEnqueued == nil {
+			t.Fatalf("pair %d: %+v %v", id, cfg, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dsts[i], fmt.Sprintf("d%d/b.txt", i))); err != nil || string(b) != fmt.Sprintf("d%d/b.txt", i) {
+			t.Fatalf("pair %d not synced: %q %v", id, b, err)
+		}
+	}
+	// Interval of an hour: claiming again finds neither pair due.
+	due, err := db.ClaimDue(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range due {
+		if d == ids[0] || d == ids[1] {
+			t.Fatalf("pair %d claimed twice within its interval", d)
+		}
+	}
+}
+
+func TestEnqueueIsUniquePerPair(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	src, dst := dirs(t, "x")
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dup, err := jobs.Enqueue(ctx, db, id, false); err != nil || dup {
+		t.Fatalf("first enqueue: dup=%v %v", dup, err)
+	}
+	if dup, err := jobs.Enqueue(ctx, db, id, true); err != nil || !dup {
+		t.Fatalf("second enqueue should be a duplicate: dup=%v %v", dup, err)
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	for {
+		e := wait(t, events, 1)[0]
+		if pairOf(e) == id {
+			if e.Kind != river.EventKindJobCompleted {
+				t.Fatalf("failed: %v", e.Job.Errors)
+			}
+			break
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dst, "x")); err != nil {
+		t.Fatal(err)
+	}
+}
