@@ -1,0 +1,259 @@
+// Package syncer implements one-way incremental sync between two Providers.
+//
+// Incremental state lives in the destination at ManifestKey (Postgres per
+// ADR-0001 later). For each synced key it records the source ETag and the
+// destination ETag after the copy. A key is copied again only when it is
+// missing in the destination, its source ETag changed, or the destination copy
+// was modified out of band. ETags are never compared across providers.
+package syncer
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+)
+
+const (
+	ManifestKey     = ".cloudsync/manifest.json"
+	manifestVersion = 1
+)
+
+type Reason string
+
+const (
+	ReasonNew          Reason = "new"
+	ReasonUnknown      Reason = "unknown"
+	ReasonChanged      Reason = "changed"
+	ReasonDestModified Reason = "dest-modified"
+)
+
+type Copy struct {
+	Object provider.Object
+	Reason Reason
+}
+
+type Plan struct {
+	Copy   []Copy
+	Delete []string
+	Skip   []string
+	// tokens of skipped keys, adopted into the manifest after the run
+	adopt map[string]Record
+}
+
+type Record struct {
+	Src string `json:"src"`
+	Dst string `json:"dst"`
+}
+
+type Options struct {
+	Delete    bool
+	DryRun    bool
+	Exclude   []string // path.Match globs on keys
+	MaxDelete int      // abort before changing anything if more deletes are planned; <0 = no limit
+	Workers   int      // parallel transfers; <=0 means 4
+	OnEvent   func(action, key string)
+}
+
+type Result struct {
+	Plan        Plan
+	Copied      []string
+	Deleted     []string
+	Errors      map[string]error
+	BytesCopied int64
+	DryRun      bool
+}
+
+func (r *Result) OK() bool { return len(r.Errors) == 0 }
+
+var ErrTooManyDeletes = errors.New("too many deletes planned")
+
+func excluded(key string, patterns []string) bool {
+	if strings.HasPrefix(key, ".cloudsync/") {
+		return true
+	}
+	for _, p := range patterns {
+		if ok, _ := path.Match(p, key); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func LoadManifest(ctx context.Context, dst provider.Provider) map[string]Record {
+	rc, _, err := dst.Get(ctx, ManifestKey, nil)
+	if err != nil {
+		return map[string]Record{}
+	}
+	defer rc.Close()
+	var m struct {
+		Version int               `json:"version"`
+		Objects map[string]Record `json:"objects"`
+	}
+	if json.NewDecoder(rc).Decode(&m) != nil || m.Version != manifestVersion || m.Objects == nil {
+		return map[string]Record{} // corrupt/unknown -> fall back to comparison
+	}
+	return m.Objects
+}
+
+func SaveManifest(ctx context.Context, dst provider.Provider, objs map[string]Record) error {
+	body, err := json.MarshalIndent(map[string]any{"version": manifestVersion, "objects": objs}, "", " ")
+	if err != nil {
+		return err
+	}
+	_, err = dst.Put(ctx, ManifestKey, bytes.NewReader(body), provider.PutMeta{Size: int64(len(body)), ContentType: "application/json"})
+	return err
+}
+
+func index(ctx context.Context, p provider.Provider, exclude []string) (map[string]provider.Object, error) {
+	objs, err := provider.ListAll(ctx, p, "")
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]provider.Object, len(objs))
+	for _, o := range objs {
+		if !o.IsDir && !excluded(o.Path, exclude) {
+			m[o.Path] = o
+		}
+	}
+	return m, nil
+}
+
+func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[string]Record, opts Options) (Plan, error) {
+	srcObjs, err := index(ctx, src, opts.Exclude)
+	if err != nil {
+		return Plan{}, fmt.Errorf("list source: %w", err)
+	}
+	dstObjs, err := index(ctx, dst, opts.Exclude)
+	if err != nil {
+		return Plan{}, fmt.Errorf("list destination: %w", err)
+	}
+	keys := make([]string, 0, len(srcObjs))
+	for k := range srcObjs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	plan := Plan{adopt: map[string]Record{}}
+	for _, k := range keys {
+		s := srcObjs[k]
+		d, inDst := dstObjs[k]
+		rec, known := manifest[k]
+		switch {
+		case !inDst:
+			plan.Copy = append(plan.Copy, Copy{s, ReasonNew})
+		case !known:
+			if provider.SameContent(s, d) { // never synced by us, but provably identical
+				plan.Skip = append(plan.Skip, k)
+				plan.adopt[k] = Record{s.ETag, d.ETag}
+			} else {
+				plan.Copy = append(plan.Copy, Copy{s, ReasonUnknown})
+			}
+		case rec.Src != s.ETag:
+			plan.Copy = append(plan.Copy, Copy{s, ReasonChanged})
+		case rec.Dst != d.ETag || d.Size != s.Size:
+			plan.Copy = append(plan.Copy, Copy{s, ReasonDestModified})
+		default:
+			plan.Skip = append(plan.Skip, k)
+		}
+	}
+	if opts.Delete {
+		for k := range dstObjs {
+			if _, ok := srcObjs[k]; !ok {
+				plan.Delete = append(plan.Delete, k)
+			}
+		}
+		sort.Strings(plan.Delete)
+	}
+	return plan, nil
+}
+
+func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object) (provider.Object, error) {
+	rc, _, err := src.Get(ctx, o.Path, nil)
+	if err != nil {
+		return provider.Object{}, err
+	}
+	defer rc.Close()
+	return dst.Put(ctx, o.Path, rc, provider.PutMeta{Size: o.Size})
+}
+
+// Run plans and executes a one-way sync from src to dst. The source is never written.
+func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result, error) {
+	emit := opts.OnEvent
+	if emit == nil {
+		emit = func(string, string) {}
+	}
+	manifest := LoadManifest(ctx, dst)
+	plan, err := BuildPlan(ctx, src, dst, manifest, opts)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{Plan: plan, Errors: map[string]error{}, DryRun: opts.DryRun}
+	if opts.MaxDelete >= 0 && len(plan.Delete) > opts.MaxDelete {
+		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, len(plan.Delete), opts.MaxDelete)
+	}
+	if opts.DryRun {
+		for _, c := range plan.Copy {
+			emit("copy ("+string(c.Reason)+")", c.Object.Path)
+		}
+		for _, k := range plan.Delete {
+			emit("delete", k)
+		}
+		return res, nil
+	}
+
+	workers := opts.Workers
+	if workers <= 0 {
+		workers = 4
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for _, c := range plan.Copy {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(c Copy) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out, err := copyOne(ctx, src, dst, c.Object)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				res.Errors[c.Object.Path] = err
+				emit("error", c.Object.Path)
+				return
+			}
+			manifest[c.Object.Path] = Record{c.Object.ETag, out.ETag}
+			res.Copied = append(res.Copied, c.Object.Path)
+			res.BytesCopied += c.Object.Size
+			emit("copy ("+string(c.Reason)+")", c.Object.Path)
+		}(c)
+	}
+	wg.Wait()
+	sort.Strings(res.Copied)
+
+	for _, k := range plan.Delete {
+		if err := dst.Delete(ctx, k, ""); err != nil && !errors.Is(err, provider.ErrNotFound) {
+			res.Errors[k] = err
+			emit("error", k)
+			continue
+		}
+		delete(manifest, k)
+		res.Deleted = append(res.Deleted, k)
+		emit("delete", k)
+	}
+	for k, r := range plan.adopt {
+		manifest[k] = r
+	}
+	if err := SaveManifest(ctx, dst, manifest); err != nil {
+		return res, fmt.Errorf("save manifest: %w", err)
+	}
+	return res, nil
+}

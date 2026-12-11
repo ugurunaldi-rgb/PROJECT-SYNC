@@ -1,20 +1,22 @@
 # PROJECT SYNC — cloudsync
 
-Prototype CLI for **one-way incremental sync** between object storage buckets.
-Works between any two backends: S3 (and S3-compatible: MinIO, Cloudflare R2, Wasabi…) and local directories.
+Go engine and CLI for **one-way incremental sync** between object stores, following
+[ADR-0001](docs/adr/0001-sync-engine-architecture.md) (custom Go core + `Provider` adapters).
 
-## Install
+Adapters today: **S3** (and S3-compatible: MinIO, Cloudflare R2, Wasabi…), **local directory**, **in-memory** (tests).
+
+## Build
 
 ```bash
-pip install -e ".[s3]"      # runtime with S3 support
-pip install -e ".[test]"    # + pytest and moto for tests
+go build -o cloudsync ./cmd/cloudsync
+go test -race ./...
 ```
 
 ## Usage
 
 ```bash
 cloudsync sync s3://source-bucket/data s3://backup-bucket/data
-cloudsync sync ./local-dir s3://bucket/prefix --delete
+cloudsync sync ./local-dir s3://bucket/prefix --delete --max-delete 100
 cloudsync sync s3://a/ s3://b/ --dry-run --exclude "tmp/*" --exclude "*.log"
 cloudsync sync s3://a/ s3://b/ --dst-endpoint https://<account>.r2.cloudflarestorage.com
 ```
@@ -23,30 +25,33 @@ cloudsync sync s3://a/ s3://b/ --dst-endpoint https://<account>.r2.cloudflaresto
 |---|---|
 | `--dry-run` | Show the plan, change nothing |
 | `--delete` | Remove destination objects that no longer exist in the source |
+| `--max-delete N` | Safety belt: abort before any change if more than N deletes are planned |
 | `--exclude GLOB` | Skip matching keys (repeatable) |
+| `--workers N` | Parallel transfers (default 4) |
 | `--src-endpoint` / `--dst-endpoint` | S3-compatible endpoint URL |
 | `-q` | Only print the summary and errors |
 
-Exit code: `0` success, `1` some objects failed (others still synced), `2` bad arguments.
+Exit codes: `0` ok, `1` some objects failed (others still synced), `2` bad arguments, `3` `--max-delete` exceeded.
 Credentials come from the standard AWS chain (env vars, `~/.aws`, IAM role).
 
 ## How incremental sync works
 
-The destination holds a manifest at `.cloudsync/manifest.json`. For every synced key it records
-the source change token (ETag / size+mtime) and the destination token after the copy. On the next run an
-object is copied only if it is new, its source token changed, or the destination copy was modified or
-deleted out of band. Tokens are never compared across providers, so S3 → local or S3 → R2 is safe.
-Identical pre-existing objects (same backend type) are adopted without copying. The source is never written.
+The destination keeps a manifest at `.cloudsync/manifest.json` (moves to Postgres per the ADR).
+For each synced key it records the source ETag and the destination ETag after the copy. An object
+is copied only if it is new, its source ETag changed, or the destination copy was modified or deleted
+out of band. ETags are never compared across providers; pre-existing identical objects are adopted
+when both sides share a hash (e.g. MD5). Copies stream from `Get` to `Put` (S3 uses the transfer
+manager, multipart for large objects). The source is never written.
 
 ## Layout
 
-- `src/cloudsync/stores.py` — `ObjectStore` interface + `LocalStore`, `MemoryStore`, `S3Store`
-- `src/cloudsync/sync.py` — planner and executor
-- `src/cloudsync/cli.py` — CLI
-- `tests/` — engine tests (in-memory), local/CLI tests, S3 tests via moto (no network)
+- `provider/` — `Provider` interface, `Object`/`Caps`/`ChangeSet`, error classes (ADR-0001 §1)
+- `provider/{s3,local,memory}` — adapters
+- `provider/providertest` — conformance suite every adapter runs
+- `syncer/` — planner + parallel executor
+- `cmd/cloudsync` — CLI
+- `internal/s3fake` — in-process fake S3 (gofakes3) for tests, no network or credentials
 
-## Known limits (prototype)
+## Next
 
-- Objects are read fully into memory (no streaming/multipart yet).
-- Sequential copies (no parallelism yet).
-- Azure Blob / GCS backends not yet implemented (interface is ready for them).
+Azure Blob / GCS / OneDrive (Graph delta) adapters, Postgres state, River job queue, two-way sync.

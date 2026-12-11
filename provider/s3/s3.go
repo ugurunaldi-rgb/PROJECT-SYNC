@@ -1,0 +1,180 @@
+// Package s3 is the native adapter for Amazon S3 and S3-compatible stores
+// (MinIO, Cloudflare R2, Wasabi...).
+package s3
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+)
+
+type Store struct {
+	client *s3.Client
+	tm     *transfermanager.Client
+	bucket string
+	prefix string // "" or "dir/"
+}
+
+// New wraps an existing client. prefix scopes the store to a "folder" of the bucket.
+func New(client *s3.Client, bucket, prefix string) *Store {
+	prefix = strings.Trim(prefix, "/")
+	if prefix != "" {
+		prefix += "/"
+	}
+	return &Store{client: client, tm: transfermanager.New(client), bucket: bucket, prefix: prefix}
+}
+
+// Open builds a client from the default AWS credential chain. endpoint may be ""
+// (AWS) or the URL of an S3-compatible service, which then uses path-style addressing.
+func Open(ctx context.Context, bucket, prefix, endpoint string) (*Store, error) {
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
+		if endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+			o.UsePathStyle = true
+		}
+	})
+	return New(client, bucket, prefix), nil
+}
+
+func (s *Store) Capabilities() provider.Caps {
+	return provider.Caps{Hashes: []provider.HashType{provider.HashMD5}, MaxObjectSize: 5 << 40,
+		ServerSideCopy: true, ConditionalPut: true, ReportsModTime: true}
+}
+
+func toObject(key string, size int64, etag *string, mod *time.Time) provider.Object {
+	tag := strings.Trim(aws.ToString(etag), `"`)
+	o := provider.Object{ID: key, Path: key, Size: size, ETag: tag, ModTime: aws.ToTime(mod)}
+	if tag != "" && !strings.Contains(tag, "-") { // multipart ETags are not MD5s
+		o.Hashes = map[provider.HashType]string{provider.HashMD5: tag}
+	}
+	return o
+}
+
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var api smithy.APIError
+	if errors.As(err, &api) {
+		switch api.ErrorCode() {
+		case "NoSuchKey", "NotFound", "NoSuchBucket":
+			return fmt.Errorf("%w: %v", provider.ErrNotFound, err)
+		case "PreconditionFailed", "ConditionalRequestConflict":
+			return fmt.Errorf("%w: %v", provider.ErrConflict, err)
+		case "SlowDown", "TooManyRequests", "RequestLimitExceeded":
+			return &provider.RateLimitedError{RetryAfter: time.Second}
+		case "ExpiredToken", "TokenRefreshRequired":
+			return fmt.Errorf("%w: %v", provider.ErrAuthExpired, err)
+		case "InternalError", "ServiceUnavailable", "RequestTimeout":
+			return fmt.Errorf("%w: %v", provider.ErrRetryable, err)
+		}
+	}
+	return err
+}
+
+func (s *Store) List(ctx context.Context, path, cursor string) (provider.Page, error) {
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: aws.String(s.prefix + path)}
+	if cursor != "" {
+		in.ContinuationToken = &cursor
+	}
+	out, err := s.client.ListObjectsV2(ctx, in)
+	if err != nil {
+		return provider.Page{}, mapErr(err)
+	}
+	var page provider.Page
+	for _, o := range out.Contents {
+		key := strings.TrimPrefix(aws.ToString(o.Key), s.prefix)
+		if key == "" || strings.HasSuffix(key, "/") { // folder markers
+			continue
+		}
+		page.Objects = append(page.Objects, toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified))
+	}
+	if aws.ToBool(out.IsTruncated) {
+		page.NextCursor = aws.ToString(out.NextContinuationToken)
+	}
+	return page, nil
+}
+
+func (s *Store) Stat(ctx context.Context, path string) (provider.Object, error) {
+	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + path)})
+	if err != nil {
+		return provider.Object{}, mapErr(err)
+	}
+	return toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified), nil
+}
+
+func (s *Store) Get(ctx context.Context, path string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
+	in := &s3.GetObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + path)}
+	if rng != nil {
+		if rng.Length > 0 {
+			in.Range = aws.String(fmt.Sprintf("bytes=%d-%d", rng.Offset, rng.Offset+rng.Length-1))
+		} else {
+			in.Range = aws.String(fmt.Sprintf("bytes=%d-", rng.Offset))
+		}
+	}
+	out, err := s.client.GetObject(ctx, in)
+	if err != nil {
+		return nil, provider.Object{}, mapErr(err)
+	}
+	return out.Body, toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified), nil
+}
+
+// Put streams r; the transfer manager switches to multipart for large bodies.
+func (s *Store) Put(ctx context.Context, path string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	in := &transfermanager.UploadObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + path), Body: r}
+	if meta.Size >= 0 {
+		in.ContentLength = aws.Int64(meta.Size)
+	}
+	if meta.ContentType != "" {
+		in.ContentType = &meta.ContentType
+	}
+	if meta.IfMatch != "" {
+		in.IfMatch = aws.String(`"` + meta.IfMatch + `"`)
+	}
+	if _, err := s.tm.UploadObject(ctx, in); err != nil {
+		return provider.Object{}, mapErr(err)
+	}
+	return s.Stat(ctx, path)
+}
+
+func (s *Store) Delete(ctx context.Context, path, ifMatch string) error {
+	in := &s3.DeleteObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + path)}
+	if ifMatch != "" {
+		in.IfMatch = aws.String(`"` + ifMatch + `"`)
+	}
+	_, err := s.client.DeleteObject(ctx, in)
+	return mapErr(err)
+}
+
+// Move is a server-side copy followed by a delete (S3 has no rename).
+func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
+	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + to),
+		CopySource: aws.String(s.bucket + "/" + s.prefix + from)})
+	if err != nil {
+		return provider.Object{}, mapErr(err)
+	}
+	if err := s.Delete(ctx, from, ""); err != nil {
+		return provider.Object{}, err
+	}
+	return s.Stat(ctx, to)
+}
+
+// Changes: S3 has no delta API; event notifications (SQS/EventBridge) come later.
+func (s *Store) Changes(context.Context, string) (provider.ChangeSet, string, error) {
+	return provider.ChangeSet{}, "", provider.ErrUnsupported
+}
