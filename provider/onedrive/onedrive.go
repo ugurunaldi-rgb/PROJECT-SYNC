@@ -512,3 +512,15 @@ func (s *Store) Changes(ctx context.Context, token string) (provider.ChangeSet, 
 
 // DriveURL is the Graph drive URL this store talks to.
 func (s *Store) DriveURL() string { return s.drive }
+
+// LatestCursor returns a delta token for "now" without enumerating the drive.
+func (s *Store) LatestCursor(ctx context.Context) (string, error) {
+	var col collection
+	if err := s.call(ctx, http.MethodGet, s.drive+"/root/delta?token=latest", nil, nil, &col); err != nil {
+		return "", err
+	}
+	if col.DeltaLink == "" {
+		return "", fmt.Errorf("%w: no deltaLink for token=latest", provider.ErrFatal)
+	}
+	return col.DeltaLink, nil
+}

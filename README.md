@@ -35,6 +35,7 @@ cloudsync sync gdrive://root/Projects onedrive://me/Projects
 | `--src-endpoint` / `--dst-endpoint` | S3-compatible or Azure Blob endpoint URL |
 | `-q` | Only print the summary and errors |
 | `--state URL` | Keep sync state in Postgres (`postgres://…`, or `CLOUDSYNC_STATE_URL`) instead of a manifest in the destination |
+| `--full` | With `--state`: ignore the delta token and list everything (periodic reconcile) |
 | `--pair NAME` | Pair name in the state DB (default `"SRC -> DST"`); one run per pair at a time |
 
 Exit codes: `0` ok, `1` some objects failed (others still synced), `2` bad arguments, `3` `--max-delete` exceeded, `4` the pair is already running.
@@ -58,6 +59,16 @@ is copied only if it is new, its source ETag changed, or the destination copy wa
 out of band. ETags are never compared across providers; pre-existing identical objects are adopted
 when both sides share a hash (e.g. MD5). Copies stream from `Get` to `Put` (S3 uses the transfer
 manager, multipart for large objects). The source is never written.
+
+### Delta mode
+
+With `--state`, sources that have a change feed (OneDrive/SharePoint delta, Google Drive changes) are
+listed in full only once. The run stores the source's delta token in Postgres (`cursors`), and later runs
+plan only what changed since then: new/changed files are checked against the destination with one `Stat`
+each, and deletes reported by id are mapped back to paths through the stored source ids. The token only
+advances after a run without errors, so failed items are retried. An expired token falls back to a full
+listing automatically. Delta mode does not notice edits made directly in the destination; run with
+`--full` now and then to reconcile.
 
 ## Layout
 

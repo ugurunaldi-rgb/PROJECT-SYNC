@@ -361,6 +361,10 @@ func (s *Server) delta(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusGone, "resyncRequired")
 		return
 	}
+	if tok == "latest" {
+		reply(w, 200, map[string]any{"value": []any{}, "@odata.deltaLink": fmt.Sprintf("http://%s%s?token=%d", r.Host, r.URL.Path, s.seq)})
+		return
+	}
 	since, _ := strconv.ParseInt(tok, 10, 64)
 	var changed []*node
 	for _, n := range s.nodes {

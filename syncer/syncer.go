@@ -50,8 +50,9 @@ type Plan struct {
 }
 
 type Record struct {
-	Src string `json:"src"`
-	Dst string `json:"dst"`
+	Src   string `json:"src"`
+	Dst   string `json:"dst"`
+	SrcID string `json:"id,omitempty"` // source object id, to map ID-only delete events
 }
 
 type Options struct {
@@ -62,7 +63,28 @@ type Options struct {
 	Workers   int      // parallel transfers; <=0 means 4
 	OnEvent   func(action, key string)
 	State     State // nil = ManifestState in the destination
+	// Cursors enables delta mode: when the source supports Changes, only the
+	// changes since the stored token are planned instead of listing everything.
+	Cursors Cursors
+	Full    bool // force a full listing (reconcile) even if a delta token exists
 }
+
+// Cursors stores delta tokens per side ("src"/"dst"); state/pgstate implements it.
+type Cursors interface {
+	Cursor(ctx context.Context, side string) (string, error)
+	SetCursor(ctx context.Context, side, token string) error
+}
+
+// LatestCursor is optionally implemented by adapters that can hand out a
+// "now" delta token without enumerating every item.
+type LatestCursor interface {
+	LatestCursor(ctx context.Context) (string, error)
+}
+
+const (
+	ModeFull  = "full"
+	ModeDelta = "delta"
+)
 
 // State persists per-key sync records between runs (metadata only).
 type State interface {
@@ -88,6 +110,7 @@ type Result struct {
 	Errors      map[string]error
 	BytesCopied int64
 	DryRun      bool
+	Mode        string // ModeFull or ModeDelta
 }
 
 func (r *Result) OK() bool { return len(r.Errors) == 0 }
@@ -162,26 +185,8 @@ func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[str
 
 	plan := Plan{adopt: map[string]Record{}}
 	for _, k := range keys {
-		s := srcObjs[k]
 		d, inDst := dstObjs[k]
-		rec, known := manifest[k]
-		switch {
-		case !inDst:
-			plan.Copy = append(plan.Copy, Copy{s, ReasonNew})
-		case !known:
-			if provider.SameContent(s, d) { // never synced by us, but provably identical
-				plan.Skip = append(plan.Skip, k)
-				plan.adopt[k] = Record{s.ETag, d.ETag}
-			} else {
-				plan.Copy = append(plan.Copy, Copy{s, ReasonUnknown})
-			}
-		case rec.Src != s.ETag:
-			plan.Copy = append(plan.Copy, Copy{s, ReasonChanged})
-		case rec.Dst != d.ETag || d.Size != s.Size:
-			plan.Copy = append(plan.Copy, Copy{s, ReasonDestModified})
-		default:
-			plan.Skip = append(plan.Skip, k)
-		}
+		plan.decide(srcObjs[k], d, inDst, manifest)
 	}
 	if opts.Delete {
 		for k := range dstObjs {
@@ -192,6 +197,134 @@ func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[str
 		sort.Strings(plan.Delete)
 	}
 	return plan, nil
+}
+
+// decide adds the action for one source object to the plan.
+func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]Record) {
+	k := s.Path
+	rec, known := manifest[k]
+	switch {
+	case !inDst:
+		plan.Copy = append(plan.Copy, Copy{s, ReasonNew})
+	case !known:
+		if provider.SameContent(s, d) { // never synced by us, but provably identical
+			plan.Skip = append(plan.Skip, k)
+			plan.adopt[k] = Record{Src: s.ETag, Dst: d.ETag, SrcID: s.ID}
+		} else {
+			plan.Copy = append(plan.Copy, Copy{s, ReasonUnknown})
+		}
+	case rec.Src != s.ETag:
+		plan.Copy = append(plan.Copy, Copy{s, ReasonChanged})
+	case rec.Dst != d.ETag || d.Size != s.Size:
+		plan.Copy = append(plan.Copy, Copy{s, ReasonDestModified})
+	default:
+		plan.Skip = append(plan.Skip, k)
+	}
+}
+
+// BuildDeltaPlan plans only the source changes in cs. Upserts are checked
+// against the destination with Stat; deletes reported by ID only are mapped
+// to paths through the records' source ids.
+func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[string]Record, cs provider.ChangeSet, opts Options) (Plan, error) {
+	plan := Plan{adopt: map[string]Record{}}
+	byID := map[string]string{}
+	for k, r := range manifest {
+		if r.SrcID != "" {
+			byID[r.SrcID] = k
+		}
+	}
+	latest := map[string]provider.Object{} // last upsert per path wins
+	deleted := map[string]bool{}
+	gone := func(o provider.Object) {
+		k := o.Path
+		if k == "" {
+			k = byID[o.ID]
+		}
+		if k == "" {
+			return // never synced by us
+		}
+		if o.IsDir {
+			for mk := range manifest {
+				if strings.HasPrefix(mk, k+"/") {
+					deleted[mk] = true
+					delete(latest, mk)
+				}
+			}
+			return
+		}
+		deleted[k] = true
+		delete(latest, k)
+	}
+	for _, c := range cs.Changes {
+		switch c.Kind {
+		case provider.Deleted:
+			gone(c.Object)
+		case provider.Moved:
+			gone(provider.Object{Path: c.OldPath})
+			fallthrough
+		case provider.Upsert:
+			if c.Object.IsDir || c.Object.Path == "" || excluded(c.Object.Path, opts.Exclude) {
+				continue
+			}
+			latest[c.Object.Path] = c.Object
+			delete(deleted, c.Object.Path)
+		}
+	}
+	keys := make([]string, 0, len(latest))
+	for k := range latest {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		d, err := dst.Stat(ctx, k)
+		if err != nil && !errors.Is(err, provider.ErrNotFound) {
+			return Plan{}, fmt.Errorf("stat destination %s: %w", k, err)
+		}
+		plan.decide(latest[k], d, err == nil, manifest)
+	}
+	if opts.Delete {
+		for k := range deleted {
+			if !excluded(k, opts.Exclude) {
+				plan.Delete = append(plan.Delete, k)
+			}
+		}
+		sort.Strings(plan.Delete)
+	}
+	return plan, nil
+}
+
+// planRun picks delta or full mode. next is the source token to store after
+// a clean run ("" = none).
+func planRun(ctx context.Context, src, dst provider.Provider, manifest map[string]Record, opts Options) (plan Plan, mode, next string, err error) {
+	useDelta := opts.Cursors != nil && src.Capabilities().Delta
+	if useDelta && !opts.Full {
+		tok, err := opts.Cursors.Cursor(ctx, "src")
+		if err != nil {
+			return Plan{}, "", "", fmt.Errorf("load cursor: %w", err)
+		}
+		if tok != "" {
+			cs, next, err := src.Changes(ctx, tok)
+			if err != nil {
+				return Plan{}, "", "", fmt.Errorf("source changes: %w", err)
+			}
+			if !cs.Reset {
+				plan, err := BuildDeltaPlan(ctx, dst, manifest, cs, opts)
+				return plan, ModeDelta, next, err
+			}
+		}
+	}
+	if useDelta { // take the token before listing so nothing changed during the scan is lost
+		if lc, ok := src.(LatestCursor); ok {
+			next, err = lc.LatestCursor(ctx)
+		} else {
+			_, next, err = src.Changes(ctx, "")
+		}
+		if err != nil {
+			return Plan{}, "", "", fmt.Errorf("source delta token: %w", err)
+		}
+	}
+	plan, err = BuildPlan(ctx, src, dst, manifest, opts)
+	return plan, ModeFull, next, err
 }
 
 func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object) (provider.Object, error) {
@@ -220,11 +353,11 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	if manifest == nil {
 		manifest = map[string]Record{}
 	}
-	plan, err := BuildPlan(ctx, src, dst, manifest, opts)
+	plan, mode, next, err := planRun(ctx, src, dst, manifest, opts)
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Plan: plan, Errors: map[string]error{}, DryRun: opts.DryRun}
+	res := &Result{Plan: plan, Errors: map[string]error{}, DryRun: opts.DryRun, Mode: mode}
 	if opts.MaxDelete >= 0 && len(plan.Delete) > opts.MaxDelete {
 		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, len(plan.Delete), opts.MaxDelete)
 	}
@@ -259,7 +392,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 				emit("error", c.Object.Path)
 				return
 			}
-			manifest[c.Object.Path] = Record{c.Object.ETag, out.ETag}
+			manifest[c.Object.Path] = Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID}
 			res.Copied = append(res.Copied, c.Object.Path)
 			res.BytesCopied += c.Object.Size
 			emit("copy ("+string(c.Reason)+")", c.Object.Path)
@@ -283,6 +416,13 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	}
 	if err := state.Save(ctx, manifest); err != nil {
 		return res, fmt.Errorf("save state: %w", err)
+	}
+	// Advance the source token only after a clean run; otherwise the same
+	// changes are replayed next time (every step is idempotent).
+	if next != "" && res.OK() {
+		if err := opts.Cursors.SetCursor(ctx, "src", next); err != nil {
+			return res, fmt.Errorf("save cursor: %w", err)
+		}
 	}
 	return res, nil
 }
