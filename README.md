@@ -76,6 +76,19 @@ cloudsync pair list                    # last sync time and status per pair
 Pairs store URIs and endpoints only; workers take credentials from their own environment. A run that
 would exceed `--max-delete` is cancelled for a person to look at; other failures retry with backoff.
 
+### REST API and web panel
+
+```bash
+cd web && npm ci && npm run build && cd ..     # panel is embedded into the binary
+go build -o cloudsync ./cmd/cloudsync
+CLOUDSYNC_API_TOKEN=$(openssl rand -hex 24) cloudsync serve --addr :8080
+```
+
+The panel (TypeScript/React, `web/`) lists pairs with their last status, adds, pauses and deletes
+pairs, queues runs and shows run history. The API (`api/`, routes documented in `api/api.go`) uses a
+bearer token: `Authorization: Bearer $CLOUDSYNC_API_TOKEN`. Run `cloudsync worker` next to it to
+execute the queued runs. For panel development: `cloudsync serve` plus `npm run dev` in `web/`.
+
 ### Delta mode
 
 With `--state`, sources that have a change feed (OneDrive/SharePoint delta, Google Drive changes) are
@@ -92,6 +105,7 @@ listing automatically. Delta mode does not notice edits made directly in the des
 - `provider/{s3,gcs,azblob,onedrive,gdrive,local,memory}` — adapters
 - `provider/providertest` — conformance suite every adapter runs
 - `syncer/` — planner + parallel executor
+- `api/` — REST API; `web/` — React panel, embedded via `web/embed.go`
 - `jobs/` — River queue: `sync_pair` jobs (unique per pair) and the due-pair scheduler
 - `provider/registry` — URI → adapter
 - `state/pgstate` — Postgres state store (schema migrates on connect; tests need `PGSTATE_TEST_URL`)

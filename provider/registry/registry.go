@@ -48,3 +48,19 @@ func Open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 }
+
+// Validate checks a URI's syntax without connecting or needing credentials.
+func Validate(uri string) error {
+	u, err := url.Parse(uri)
+	if err != nil || len(u.Scheme) <= 1 || u.Scheme == "file" {
+		return nil // local path
+	}
+	switch u.Scheme {
+	case "s3", "gs", "az", "gdrive", "onedrive":
+		if u.Host == "" {
+			return fmt.Errorf("missing bucket in %q", uri)
+		}
+		return nil
+	}
+	return fmt.Errorf("unsupported scheme %q", u.Scheme)
+}
