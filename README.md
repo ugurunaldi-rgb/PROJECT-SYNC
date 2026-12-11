@@ -76,18 +76,32 @@ cloudsync pair list                    # last sync time and status per pair
 Pairs store URIs and endpoints only; workers take credentials from their own environment. A run that
 would exceed `--max-delete` is cancelled for a person to look at; other failures retry with backoff.
 
-### REST API and web panel
+### REST API, web panel and users
 
 ```bash
 cd web && npm ci && npm run build && cd ..     # panel is embedded into the binary
 go build -o cloudsync ./cmd/cloudsync
-CLOUDSYNC_API_TOKEN=$(openssl rand -hex 24) cloudsync serve --addr :8080
+export CLOUDSYNC_STATE_URL=postgres://user:pass@db/cloudsync
+export CLOUDSYNC_SECRET_KEY=$(openssl rand -hex 32)   # encrypts MFA secrets; keep it stable
+cloudsync user add you@company.com --role admin       # asks for a password (min 12 chars)
+cloudsync serve --addr :8080                          # behind HTTPS; --insecure-http for local dev only
 ```
 
-The panel (TypeScript/React, `web/`) lists pairs with their last status, adds, pauses and deletes
-pairs, queues runs and shows run history. The API (`api/`, routes documented in `api/api.go`) uses a
-bearer token: `Authorization: Bearer $CLOUDSYNC_API_TOKEN`. Run `cloudsync worker` next to it to
-execute the queued runs. For panel development: `cloudsync serve` plus `npm run dev` in `web/`.
+Panel users sign in with email + password and **must** set up TOTP two-factor authentication
+(QR code on first login; Google/Microsoft Authenticator etc.). Roles:
+
+| Role | Can |
+|---|---|
+| Viewer (`viewer`) | see pairs, runs |
+| Operator (`operator`) | + add/edit/pause pairs, queue runs |
+| Admin (`admin`) | + delete pairs, manage users (roles, disable, reset MFA), read the audit log |
+
+Security details: argon2id password hashes; TOTP secrets sealed with AES-256-GCM; session tokens stored
+only as SHA-256 hashes in HttpOnly, Secure, SameSite=Strict cookies (12 h); a custom header guards
+cookie-authenticated writes against CSRF; failed logins/codes are rate limited; TOTP codes cannot be
+replayed; the last admin cannot be removed; logins, MFA events, pair and user changes go to the audit log.
+For automation, `CLOUDSYNC_API_TOKEN` (optional, ≥16 chars) works as an admin bearer token.
+`cloudsync user list` and `cloudsync user reset-mfa EMAIL` help when someone loses their phone.
 
 ### Delta mode
 

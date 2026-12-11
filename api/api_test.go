@@ -15,11 +15,14 @@ import (
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/api"
+	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
 const token = "s3cret"
+
+var testDB *pgstate.DB
 
 func setup(t *testing.T) *httptest.Server {
 	dsn := os.Getenv("PGSTATE_TEST_URL")
@@ -35,7 +38,9 @@ func setup(t *testing.T) *httptest.Server {
 	if err := jobs.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	s := &api.Server{DB: db, Token: token,
+	box, _ := auth.NewBox(strings.Repeat("k", 32))
+	testDB = db
+	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true,
 		Validate: func(u string) error {
 			if strings.HasPrefix(u, "bad://") {
 				return errors.New("unsupported scheme")

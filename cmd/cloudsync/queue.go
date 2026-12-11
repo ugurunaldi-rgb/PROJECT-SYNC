@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/api"
+	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -26,6 +29,13 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		cmd, args = "pair "+args[1], args[1:]
 	}
+	if cmd == "user" {
+		if len(args) < 2 || (args[1] != "add" && args[1] != "list" && args[1] != "reset-mfa") {
+			fmt.Fprintln(stderr, "usage: cloudsync user add EMAIL --role admin|operator|viewer | user list | user reset-mfa EMAIL")
+			return 2
+		}
+		cmd, args = "user "+args[1], args[1:]
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	stateURL := fs.String("state", os.Getenv("CLOUDSYNC_STATE_URL"), "Postgres URL of the state DB")
@@ -39,11 +49,13 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	workers := fs.Int("workers", 4, "worker: concurrent pair runs in this process")
 	transfers := fs.Int("transfers", 4, "worker: parallel transfers inside one run")
 	addr := fs.String("addr", ":8080", "serve: listen address")
+	insecure := fs.Bool("insecure-http", false, "serve: allow session cookies over plain HTTP (local development only)")
+	role := fs.String("role", "viewer", "user add: admin, operator or viewer")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
 	}
-	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0}[cmd]
+	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1}[cmd]
 	if len(pos) != want {
 		fmt.Fprintf(stderr, "%s: expected %d arguments, got %d\n", cmd, want, len(pos))
 		return 2
@@ -120,18 +132,80 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		} else {
 			fmt.Fprintf(stdout, "pair %q queued\n", pos[0])
 		}
+	case "user add":
+		r, err := auth.ParseRole(*role)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		pw := os.Getenv("CLOUDSYNC_NEW_PASSWORD")
+		if pw == "" {
+			fmt.Fprint(stderr, "password (input is visible; or set CLOUDSYNC_NEW_PASSWORD): ")
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			pw = strings.TrimRight(line, "\r\n")
+		}
+		hash, err := auth.HashPassword(pw)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		u, err := db.CreateUser(ctx, pos[0], hash, string(r))
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		_ = db.Audit(ctx, "cli", "user.create", u.Email+" ("+u.Role+")", "")
+		fmt.Fprintf(stdout, "user %s created as %s; they set up MFA at first login\n", u.Email, u.Role)
+	case "user list":
+		us, err := db.Users(ctx)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "EMAIL\tROLE\tMFA\tSTATUS")
+		for _, u := range us {
+			mfa, st := "pending", "active"
+			if u.MFAEnrolled {
+				mfa = "on"
+			}
+			if u.Disabled {
+				st = "disabled"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", u.Email, u.Role, mfa, st)
+		}
+		tw.Flush()
+	case "user reset-mfa":
+		u, err := db.UserByEmail(ctx, pos[0])
+		if err == nil {
+			err = db.ResetTOTP(ctx, u.ID)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		_ = db.Audit(ctx, "cli", "user.reset_mfa", u.Email, "")
+		fmt.Fprintf(stdout, "MFA reset for %s; they enroll again at next login\n", u.Email)
 	case "serve":
 		token := os.Getenv("CLOUDSYNC_API_TOKEN")
-		if len(token) < 16 {
-			fmt.Fprintln(stderr, "error: set CLOUDSYNC_API_TOKEN (at least 16 characters)")
+		if token != "" && len(token) < 16 {
+			fmt.Fprintln(stderr, "error: CLOUDSYNC_API_TOKEN must be at least 16 characters")
 			return 2
+		}
+		box, err := auth.NewBox(os.Getenv("CLOUDSYNC_SECRET_KEY"))
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err, "(it encrypts users' MFA secrets; keep it stable)")
+			return 2
+		}
+		if us, err := db.Users(ctx); err == nil && len(us) == 0 && token == "" {
+			fmt.Fprintln(stderr, "no users yet: create the first admin with `cloudsync user add EMAIL --role admin`")
 		}
 		if err := jobs.Migrate(ctx, db); err != nil {
 			fmt.Fprintln(stderr, "error: queue schema:", err)
 			return 1
 		}
 		panel := web.Panel()
-		srv := &api.Server{DB: db, Token: token, Validate: registry.Validate, Panel: panel}
+		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure}
 		note := ""
 		if panel == nil {
 			note = " (panel not built: run npm run build in web/)"
