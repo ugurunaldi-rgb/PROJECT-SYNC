@@ -1,0 +1,43 @@
+# Trial / single-host deployment: Postgres + panel/API + worker.
+#   cp .env.example .env   # fill in values
+#   docker compose up -d --build
+#   docker compose run --rm -it serve user add admin@example.com --role admin
+# Put the panel behind a TLS reverse proxy: session cookies are Secure-only.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cloudsync
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: cloudsync
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudsync -d cloudsync"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  serve:
+    build: .
+    image: cloudsync:latest
+    command: ["serve", "--addr", ":8080"]
+    env_file: .env
+    environment:
+      CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: { db: { condition: service_healthy } }
+    read_only: true
+    restart: unless-stopped
+
+  worker:
+    image: cloudsync:latest
+    command: ["worker", "--workers", "4"]
+    env_file: .env
+    environment:
+      CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
+    depends_on: { db: { condition: service_healthy }, serve: { condition: service_started } }
+    read_only: true
+    restart: unless-stopped
+
+volumes:
+  pgdata:

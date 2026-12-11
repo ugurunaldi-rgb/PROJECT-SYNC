@@ -1,0 +1,8 @@
+.git
+.github
+**/node_modules
+web/dist
+*.test
+coverage.out
+.env
+/cloudsync
