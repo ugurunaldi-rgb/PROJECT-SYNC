@@ -160,6 +160,20 @@ func TestEnqueueIsUniquePerPair(t *testing.T) {
 	if dup, err := jobs.Enqueue(ctx, db, id, true); err != nil || !dup {
 		t.Fatalf("second enqueue should be a duplicate: dup=%v %v", dup, err)
 	}
+	// A run waiting out a retry backoff is started now by another enqueue.
+	if _, err := db.Pool().Exec(ctx, `UPDATE river_job SET state = 'retryable', attempt = 3, max_attempts = 3,
+		scheduled_at = now() + interval '1 hour' WHERE kind = 'sync_pair' AND (args->>'pair_id')::bigint = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if dup, err := jobs.Enqueue(ctx, db, id, false); err != nil || dup {
+		t.Fatalf("enqueue over a retry wait: dup=%v %v", dup, err)
+	}
+	var state string
+	var due bool
+	if err := db.Pool().QueryRow(ctx, `SELECT state, scheduled_at <= now() FROM river_job
+		WHERE kind = 'sync_pair' AND (args->>'pair_id')::bigint = $1`, id).Scan(&state, &due); err != nil || state != "available" || !due {
+		t.Fatalf("job after run-now: %s due=%v %v", state, due, err)
+	}
 	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1})
 	if err != nil {
 		t.Fatal(err)
