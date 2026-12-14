@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -66,6 +67,11 @@ type Server struct {
 	Transfers *transfer.Manager
 	// DisableSignup closes public self-service sign-up (CLOUDSYNC_DISABLE_SIGNUP).
 	DisableSignup bool
+	// TrustProxy takes the client address from the last X-Forwarded-For
+	// entry, which the reverse proxy in front (Caddy) appends. Only set it
+	// when the server is reachable through that proxy alone
+	// (CLOUDSYNC_TRUST_PROXY=1).
+	TrustProxy bool
 
 	limiter limiter
 }
@@ -267,6 +273,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
+	}
+	if s.TrustProxy {
+		return forwardedFor(secureHeaders(mux))
 	}
 	return secureHeaders(mux)
 }
@@ -572,4 +581,24 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 		defer cancel()
 		return srv.Shutdown(sctx)
 	}
+}
+
+// forwardedFor replaces RemoteAddr with the address the proxy saw, so rate
+// limits and the audit log see real clients instead of the proxy.
+func forwardedFor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		xff := r.Header.Values("X-Forwarded-For")
+		if len(xff) > 0 {
+			last := xff[len(xff)-1]
+			if i := strings.LastIndexByte(last, ','); i >= 0 {
+				last = last[i+1:]
+			}
+			if ip := net.ParseIP(strings.TrimSpace(last)); ip != nil {
+				r2 := *r
+				r2.RemoteAddr = net.JoinHostPort(ip.String(), "0")
+				r = &r2
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

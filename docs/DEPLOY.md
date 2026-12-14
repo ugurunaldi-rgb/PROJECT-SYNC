@@ -1,0 +1,34 @@
+# Yayına alma (herkese açık web sitesi)
+
+PROJECT SYNC tek bir sunucuda Docker Compose ile yayınlanır. Caddy, alan adı için
+Let's Encrypt sertifikasını kendisi alır ve yeniler.
+
+## Gerekenler
+
+- Linux sunucu (2 vCPU, 4 GB RAM yeterli), Docker ve Docker Compose kurulu.
+- Bir alan adı; DNS'te `A` (ve varsa `AAAA`) kaydı sunucunun IP'sine yönlenmiş.
+- Sunucuda 80 ve 443 portları dışarıya açık.
+
+## Adımlar
+
+1. Depoyu sunucuya klonlayın ve `cp .env.example .env` yapın.
+2. `.env` içinde şunları doldurun:
+   - `POSTGRES_PASSWORD`, `CLOUDSYNC_SECRET_KEY` (`openssl rand -base64 32`)
+   - `CLOUDSYNC_DOMAIN=ornek.com`, `ACME_EMAIL=...`
+   - `CLOUDSYNC_PUBLIC_URL=https://ornek.com`
+   - `CLOUDSYNC_TRUST_PROXY=1`
+   - Microsoft ve Google OAuth istemci bilgileri. Yönlendirme adresi:
+     `https://ornek.com/api/v1/connections/oauth/callback`
+3. `docker compose --profile public up -d --build`
+4. İlk yöneticiyi oluşturun:
+   `docker compose run --rm -it serve user add admin@ornek.com --role admin`
+
+Site `https://ornek.com` adresinde açılır: `/` tanıtım sayfası, `/kayit` kayıt,
+`/app` müşteri uygulaması, `/yonetim` yönetim paneli.
+
+## Notlar
+
+- Müşteri dosyaları sunucuda saklanmaz; aktarımlar akış hâlinde geçer.
+  Yedeklenmesi gereken tek veri Postgres (`pgdata` birimi) ve `.env` dosyasıdır.
+- Kayıtları kapatmak için `CLOUDSYNC_DISABLE_SIGNUP=1`.
+- Güncelleme: `git pull --ff-only && docker compose --profile public up -d --build`.
