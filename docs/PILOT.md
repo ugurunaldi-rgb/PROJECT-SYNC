@@ -100,6 +100,9 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   Mattermost ya da herhangi bir JSON uç noktası) yazıp worker'ı yeniden başlatın. Bir çift
   hata verdiğinde bir kez `run_failed`, düzeldiğinde `run_recovered` gönderilir; tekrar
   denemeler sessizdir. Gövde: `event, pair_id, pair_name, src, dst, error, time, text`.
+  Telefona anlık bildirim için hesap gerektirmeyen **ntfy**: tahmin edilemez bir konu adı seçip
+  `CLOUDSYNC_WEBHOOK_URL=ntfy+https://ntfy.sh/KONU` yazın, telefondaki ntfy uygulamasında aynı
+  konuya abone olun. Deneme: `docker compose run --rm worker notify-test`.
 
 ## Bilinen sınırlar
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.
