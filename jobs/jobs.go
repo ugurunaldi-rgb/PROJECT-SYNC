@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -105,6 +106,9 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 		err = serr
 	}
 	w.announce(ctx, cfg, status, msg)
+	if res != nil && len(res.Plan.Conflicts) > 0 {
+		w.send(ctx, conflictEvent(cfg, res.Plan.Conflicts))
+	}
 	if errors.Is(err, syncer.ErrTooManyDeletes) {
 		return river.JobCancel(err) // needs a person: retrying will not help
 	}
@@ -118,10 +122,29 @@ func (w *syncWorker) announce(ctx context.Context, cfg pgstate.PairConfig, statu
 	if w.notify == nil || ev == "" {
 		return
 	}
-	e := Event{Event: ev, PairID: cfg.ID, PairName: cfg.Name, Src: cfg.Src, Dst: cfg.Dst, Error: msg, Time: time.Now().UTC()}
-	if err := w.notify.Notify(ctx, e); err != nil && w.logf != nil {
-		w.logf("notify pair %d: %v", cfg.ID, err)
+	w.send(ctx, Event{Event: ev, PairID: cfg.ID, PairName: cfg.Name, Src: cfg.Src, Dst: cfg.Dst, Error: msg, Time: time.Now().UTC()})
+}
+
+func (w *syncWorker) send(ctx context.Context, e Event) {
+	if w.notify == nil {
+		return
 	}
+	if err := w.notify.Notify(ctx, e); err != nil && w.logf != nil {
+		w.logf("notify pair %d: %v", e.PairID, err)
+	}
+}
+
+func conflictEvent(cfg pgstate.PairConfig, cs []syncer.Conflict) Event {
+	keys := make([]string, 0, 5)
+	for i, c := range cs {
+		if i == 5 {
+			keys = append(keys, "…")
+			break
+		}
+		keys = append(keys, c.Key)
+	}
+	return Event{Event: "conflict", PairID: cfg.ID, PairName: cfg.Name, Src: cfg.Src, Dst: cfg.Dst, Time: time.Now().UTC(),
+		Error: fmt.Sprintf("%d çakışma çözüldü, kaybeden sürümler %s altında: %s", len(cs), syncer.ConflictDir, strings.Join(keys, ", "))}
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) (*syncer.Result, error) {
@@ -134,7 +157,13 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	if args.AllowDeletes {
 		opts.MaxDelete, opts.MaxDeletePercent = -1, 0
 	}
-	res, err := syncer.Run(ctx, src, dst, opts)
+	var res *syncer.Result
+	if cfg.Mode == pgstate.ModeBisync {
+		opts.Cursors, opts.ConflictPolicy = nil, cfg.ConflictPolicy
+		res, err = syncer.RunBidirectional(ctx, src, dst, opts)
+	} else {
+		res, err = syncer.Run(ctx, src, dst, opts)
+	}
 	if uerr := pair.Meter(ctx, res); uerr != nil && err == nil {
 		err = fmt.Errorf("record usage: %w", uerr)
 	}

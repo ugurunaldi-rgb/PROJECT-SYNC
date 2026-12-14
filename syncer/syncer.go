@@ -37,14 +37,18 @@ const (
 )
 
 type Copy struct {
-	Object provider.Object
-	Reason Reason
+	Object  provider.Object
+	Reason  Reason
+	Reverse bool // bidirectional runs: destination -> source
 }
 
 type Plan struct {
 	Copy   []Copy
 	Delete []string
 	Skip   []string
+	// Bidirectional runs only: deletes on the source side, and conflicts.
+	DeleteSrc []string
+	Conflicts []Conflict
 	// tokens of skipped keys, adopted into the manifest after the run
 	adopt map[string]Record
 }
@@ -71,6 +75,8 @@ type Options struct {
 	// changes since the stored token are planned instead of listing everything.
 	Cursors Cursors
 	Full    bool // force a full listing (reconcile) even if a delta token exists
+	// ConflictPolicy resolves keys changed on both sides (RunBidirectional only).
+	ConflictPolicy string
 }
 
 // Cursors stores delta tokens per side ("src"/"dst"); state/pgstate implements it.
@@ -125,7 +131,7 @@ var ErrTooManyDeletes = errors.New("too many deletes planned")
 const MinDeleteGuard = 5
 
 func excluded(key string, patterns []string) bool {
-	if strings.HasPrefix(key, ".cloudsync/") {
+	if strings.HasPrefix(key, ".cloudsync/") || strings.HasPrefix(key, ConflictDir) {
 		return true
 	}
 	for _, p := range patterns {
@@ -212,18 +218,18 @@ func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]R
 	rec, known := manifest[k]
 	switch {
 	case !inDst:
-		plan.Copy = append(plan.Copy, Copy{s, ReasonNew})
+		plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonNew})
 	case !known:
 		if provider.SameContent(s, d) { // never synced by us, but provably identical
 			plan.Skip = append(plan.Skip, k)
 			plan.adopt[k] = Record{Src: s.ETag, Dst: d.ETag, SrcID: s.ID}
 		} else {
-			plan.Copy = append(plan.Copy, Copy{s, ReasonUnknown})
+			plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonUnknown})
 		}
 	case rec.Src != s.ETag:
-		plan.Copy = append(plan.Copy, Copy{s, ReasonChanged})
+		plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonChanged})
 	case rec.Dst != d.ETag || s.Size >= 0 && d.Size != s.Size: // -1: size known only after export
-		plan.Copy = append(plan.Copy, Copy{s, ReasonDestModified})
+		plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonDestModified})
 	default:
 		plan.Skip = append(plan.Skip, k)
 	}
@@ -376,7 +382,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	if opts.MaxDelete >= 0 && len(plan.Delete) > opts.MaxDelete {
 		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, len(plan.Delete), opts.MaxDelete)
 	}
-	if n, total := len(plan.Delete), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
+	if n, total := len(plan.Delete)+len(plan.DeleteSrc), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
 		float64(n)*100 > opts.MaxDeletePercent*float64(max(total, 1)) {
 		return res, fmt.Errorf("%w: %d of %d synced objects (%.0f%%) > %.0f%%", ErrTooManyDeletes, n, total,
 			float64(n)*100/float64(max(total, 1)), opts.MaxDeletePercent)

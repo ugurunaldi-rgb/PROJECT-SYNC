@@ -138,3 +138,8 @@ CREATE TABLE IF NOT EXISTS run_log (
     failed_objects  jsonb NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS run_log_pair ON run_log(pair_id, id DESC);
+
+-- v9: sync direction and conflict policy. mode: 'mirror' (one way) or 'bisync'.
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'mirror';
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS conflict_policy text NOT NULL DEFAULT '';
+ALTER TABLE run_log ADD COLUMN IF NOT EXISTS conflicts jsonb NOT NULL DEFAULT '[]';

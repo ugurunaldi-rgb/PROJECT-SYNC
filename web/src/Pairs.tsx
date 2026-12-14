@@ -11,12 +11,15 @@ function fmtEvery(sec: number) {
 }
 
 type Form = { name: string; source: string; destination: string; every_minutes: number; delete_missing: boolean; max_delete: number;
-  source_connection: string; destination_connection: string };
+  source_connection: string; destination_connection: string; mode: "mirror" | "bisync"; conflict_policy: string };
 const EMPTY: Form = { name: "", source: "", destination: "", every_minutes: 0, delete_missing: false, max_delete: -1,
-  source_connection: "", destination_connection: "" };
+  source_connection: "", destination_connection: "", mode: "mirror", conflict_policy: "" };
+const policies: Record<string, string> = { "": "Son yazan kazanır", source_wins: "Kaynak kazanır", target_wins: "Hedef kazanır",
+  keep_both: "İkisini de sakla" };
 const toForm = (p: Pair): Form => ({ name: p.name, source: p.source, destination: p.destination,
   every_minutes: Math.round(p.every_seconds / 60), delete_missing: p.delete_missing, max_delete: p.max_delete,
-  source_connection: p.source_connection ?? "", destination_connection: p.destination_connection ?? "" });
+  source_connection: p.source_connection ?? "", destination_connection: p.destination_connection ?? "",
+  mode: p.mode ?? "mirror", conflict_policy: p.conflict_policy === "last_writer_wins" ? "" : p.conflict_policy ?? "" });
 
 // ConnSelect offers the stored connections that can serve uri.
 function ConnSelect({ label, uri, conns, value, onChange }: {
@@ -58,6 +61,8 @@ function PairForm({ editing, conns, onDone, onCancel }: {
       max_delete: form.max_delete,
       source_connection: form.source_connection || undefined,
       destination_connection: form.destination_connection || undefined,
+      mode: form.mode,
+      conflict_policy: form.mode === "bisync" ? form.conflict_policy || undefined : undefined,
     };
     try {
       if (editing) {
@@ -95,15 +100,31 @@ function PairForm({ editing, conns, onDone, onCancel }: {
           Sıklık (dk, 0 = elle)
           <input type="number" min={0} value={form.every_minutes} onChange={(e) => set("every_minutes", Number(e.target.value))} />
         </label>
-        <label className="check">
+        <label>
+          Yön
+          <select value={form.mode} onChange={(e) => set("mode", e.target.value as Form["mode"])}>
+            <option value="mirror">Tek yönlü (kaynak → hedef)</option>
+            <option value="bisync">Çift yönlü (kaynak ↔ hedef)</option>
+          </select>
+        </label>
+        {form.mode === "bisync" && (
+          <label>
+            Çakışmada
+            <select value={form.conflict_policy} onChange={(e) => set("conflict_policy", e.target.value)}>
+              {Object.entries(policies).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+        )}
+        {form.mode === "mirror" && <label className="check">
           <input type="checkbox" checked={form.delete_missing} onChange={(e) => set("delete_missing", e.target.checked)} />
           Kaynakta silineni hedefte de sil
-        </label>
+        </label>}
         <label>
           Silme sınırı (-1 = yok)
           <input type="number" min={-1} value={form.max_delete} onChange={(e) => set("max_delete", Number(e.target.value))} />
         </label>
       </div>
+      {form.mode === "bisync" && <p className="hint">Çift yönlü: iki taraftaki yeni, değişen ve silinen dosyalar karşıya aktarılır. Aynı dosya iki tarafta da değiştiyse seçilen kural uygulanır; kaybeden sürüm silinmez, .conflict/ klasörüne kopyalanır.</p>}
       <p className="hint">
         {editing
           ? "Kaynak veya hedef değişirse bir sonraki çalıştırma klasörleri baştan karşılaştırır; bulutlardaki dosyalar silinmez (silme açık değilse)."
@@ -151,6 +172,11 @@ function Runs({ name }: { name: string }) {
             <td>{r.objects_skipped}</td>
             <td className="err">
               {r.error}
+              {!!r.conflicts?.length && (
+                <details><summary>{r.conflicts.length} çakışma</summary>
+                  <ul className="keys">{r.conflicts.map((c) => <li key={c.key}><b>{c.key}</b>: {c.winner === "source" ? "kaynak" : "hedef"} kazandı{c.saved && `, kaybeden: ${c.saved}`}</li>)}</ul>
+                </details>
+              )}
               {r.failed_objects && Object.keys(r.failed_objects).length > 0 && (
                 <details><summary>{r.objects_failed} dosya başarısız</summary>
                   <ul className="keys">{Object.entries(r.failed_objects).map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}</ul>
@@ -188,6 +214,9 @@ function PreviewView({ name, canApprove, onApprove, onClose }: {
         </p>
       )}
       {pv.copy.length > 0 && <details><summary>Kopyalanacaklar</summary><ul className="keys">{pv.copy.map((k) => <li key={k}>{k}</li>)}</ul></details>}
+      {!!pv.copy_back?.length && <details><summary>Hedeften kaynağa kopyalanacaklar</summary><ul className="keys">{pv.copy_back.map((k) => <li key={k}>{k}</li>)}</ul></details>}
+      {!!pv.delete_src?.length && <details open><summary>Kaynakta silinecekler</summary><ul className="keys">{pv.delete_src.map((k) => <li key={k}>{k}</li>)}</ul></details>}
+      {!!pv.conflicts?.length && <details open><summary>Çakışmalar (iki tarafta da değişmiş)</summary><ul className="keys">{pv.conflicts.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       {pv.delete.length > 0 && <details open><summary>Silinecekler</summary><ul className="keys">{pv.delete.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       <button className="secondary" onClick={onClose}>Kapat</button>
     </div>
@@ -274,7 +303,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                 <Fragment key={p.name}>
                   <tr className={p.enabled ? "" : "paused"}>
                     <td><button className="link" onClick={() => setOpen(open === p.name ? null : p.name)} title="Çalıştırma geçmişi">{p.name}</button></td>
-                    <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} → {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}</td>
+                    <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} {p.mode === "bisync" ? "↔" : "→"} {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}</td>
                     <td>{fmtEvery(p.every_seconds)}</td>
                     <td>{fmtTime(p.last_synced_at)}</td>
                     <td><Transfer p={p} /></td>
