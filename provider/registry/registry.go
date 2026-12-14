@@ -4,6 +4,7 @@
 //	onedrive://me/folder, onedrive://users/UPN/folder, onedrive://sites/SITE_ID/folder
 //	or onedrive://DRIVE_ID/folder,
 //	gdrive://root/folder or gdrive://FOLDER_OR_SHARED_DRIVE_ID/folder,
+//	dropbox://root/folder,
 //	file:///path or a plain local path.
 package registry
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/dropbox"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/local"
@@ -50,6 +52,8 @@ func Open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 		return gdrive.Open(ctx, u.Host, u.Path)
 	case "onedrive":
 		return onedrive.Open(u.Host, u.Path, endpoint)
+	case "dropbox":
+		return dropbox.Open(u.Host, u.Path, endpoint)
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 }
@@ -64,6 +68,11 @@ func Validate(uri string) error {
 	case "onedrive":
 		_, _, err := onedrive.Target(u.Host, u.Path)
 		return err
+	case "dropbox":
+		if u.Host != "root" {
+			return fmt.Errorf("dropbox URIs start with dropbox://root/")
+		}
+		return nil
 	case "s3", "gs", "az", "gdrive":
 		if u.Host == "" {
 			return fmt.Errorf("missing bucket in %q", uri)

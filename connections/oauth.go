@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/provider/dropbox"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -20,6 +22,11 @@ func (m *Manager) OAuthEnabled() bool { return m.MS.ClientID != "" && m.MS.Redir
 
 // GoogleEnabled reports whether Google Drive sign-in is configured.
 func (m *Manager) GoogleEnabled() bool { return m.Google.ClientID != "" && m.Google.RedirectURL != "" }
+
+// DropboxEnabled reports whether Dropbox sign-in is configured.
+func (m *Manager) DropboxEnabled() bool {
+	return m.Dropbox.ClientID != "" && m.Dropbox.RedirectURL != ""
+}
 
 // GoogleScopes are requested for a Google Drive sign-in (full Drive access:
 // the pair may read or write anywhere the user chooses).
@@ -44,6 +51,10 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 	case GDriveOAuth:
 		if !m.GoogleEnabled() {
 			return "", errors.New("Google sign-in is not configured (CLOUDSYNC_GOOGLE_CLIENT_ID, CLOUDSYNC_GOOGLE_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
+		}
+	case DropboxOAuth:
+		if !m.DropboxEnabled() {
+			return "", errors.New("Dropbox sign-in is not configured (CLOUDSYNC_DROPBOX_APP_KEY, CLOUDSYNC_DROPBOX_APP_SECRET, CLOUDSYNC_PUBLIC_URL)")
 		}
 	default:
 		return "", fmt.Errorf("kind %q has no sign-in", kind)
@@ -71,6 +82,10 @@ func (m *Manager) StartReconnect(ctx context.Context, name, actor string) (strin
 		if !m.GoogleEnabled() {
 			return "", errors.New("Google sign-in is not configured on the server")
 		}
+	case DropboxOAuth:
+		if !m.DropboxEnabled() {
+			return "", errors.New("Dropbox sign-in is not configured on the server")
+		}
 	default:
 		return "", fmt.Errorf("%s connections are not renewed by signing in", c.Kind)
 	}
@@ -87,6 +102,16 @@ func (m *Manager) startSignIn(ctx context.Context, kind, name, actor string, met
 	}
 	state, hash := auth.NewToken()
 	verifier := oauth2.GenerateVerifier()
+	if kind == DropboxOAuth {
+		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: DropboxOAuth, Actor: actor,
+			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
+		if err != nil {
+			return "", err
+		}
+		// token_access_type=offline: Dropbox returns a refresh token.
+		return m.dropboxConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
+			oauth2.SetAuthURLParam("token_access_type", "offline"), oauth2.SetAuthURLParam("force_reapprove", "true")), nil
+	}
 	if kind == GDriveOAuth {
 		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: GDriveOAuth, Actor: actor,
 			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
@@ -131,8 +156,13 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 		return pgstate.Connection{}, st.Actor, err
 	}
 	cfg, idp, lookup := m.oauthConfig(st.Meta["tenant_id"]), "Microsoft", m.account
-	if st.Kind == GDriveOAuth {
+	switch st.Kind {
+	case GDriveOAuth:
 		cfg, idp, lookup = m.googleConfig(), "Google", m.googleAccount
+	case DropboxOAuth:
+		cfg, idp, lookup = m.dropboxConfig(), "Dropbox", func(ctx context.Context, hc *http.Client) string {
+			return dropbox.Account(ctx, hc, m.DropboxAPI)
+		}
 	}
 	tok, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
@@ -210,6 +240,12 @@ func (m *Manager) googleConfig() *oauth2.Config {
 	}
 	return &oauth2.Config{ClientID: m.Google.ClientID, ClientSecret: m.Google.ClientSecret, RedirectURL: m.Google.RedirectURL,
 		Scopes: GoogleScopes, Endpoint: oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL, AuthStyle: oauth2.AuthStyleInParams}}
+}
+
+func (m *Manager) dropboxConfig() *oauth2.Config {
+	return &oauth2.Config{ClientID: m.Dropbox.ClientID, ClientSecret: m.Dropbox.ClientSecret, RedirectURL: m.Dropbox.RedirectURL,
+		Endpoint: oauth2.Endpoint{AuthURL: cmp.Or(m.DropboxAuthURL, "https://www.dropbox.com/oauth2/authorize"),
+			TokenURL: cmp.Or(m.DropboxTokenURL, "https://api.dropboxapi.com/oauth2/token"), AuthStyle: oauth2.AuthStyleInParams}}
 }
 
 // googleAccount returns the signed-in Google user's e-mail, or "" (display only).

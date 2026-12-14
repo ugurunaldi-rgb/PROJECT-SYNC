@@ -7,6 +7,7 @@
 package connections
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -27,6 +28,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
+	"github.com/ugurunaldi-rgb/project-sync/provider/dropbox"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
@@ -44,6 +46,7 @@ const (
 	GDriveOAuth   = "gdrive_oauth"        // a user's Google sign-in (refresh token)
 	EncKey        = "encryption_key"      // customer key for client-side encryption (32 bytes, base64)
 	GCSAccount    = "gcs_service_account" // Google Cloud service account key and/or impersonation (MVP-SPEC §6)
+	DropboxOAuth  = "dropbox_oauth"       // a user's Dropbox sign-in (refresh token)
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -57,6 +60,8 @@ func Scheme(kind string) string {
 		return "az"
 	case GDriveOAuth:
 		return "gdrive"
+	case DropboxOAuth:
+		return "dropbox"
 	case GCSAccount:
 		return "gs"
 	}
@@ -127,20 +132,29 @@ type GoogleApp struct {
 	RedirectURL            string // same callback as Microsoft
 }
 
+// DropboxApp is the platform's Dropbox app (scoped access, full Dropbox).
+type DropboxApp struct {
+	ClientID, ClientSecret string // app key and secret
+	RedirectURL            string // same callback as Microsoft
+}
+
 // Manager seals, stores and opens connections.
 type Manager struct {
 	DB        *pgstate.DB
 	Box       *auth.Box    // auth.NewBoxFor(key, "connections")
 	MS        MicrosoftApp // delegated sign-in; empty ClientID disables it
 	Google    GoogleApp    // Google Drive sign-in; empty ClientID disables it
+	Dropbox   DropboxApp   // Dropbox sign-in; empty ClientID disables it
 	Authority string       // default https://login.microsoftonline.com
 	GraphURL  string       // default onedrive.DefaultEndpoint
 
-	GoogleAuthURL, GoogleTokenURL string // defaults: Google's OAuth endpoints (overridden in tests)
-	DriveURL                      string // default https://www.googleapis.com/drive/v3 (account lookup)
-	S3Endpoint                    string // file browser's S3 service URL ("" = AWS; tests use a fake)
-	GCSEndpoint                   string // file browser's Cloud Storage URL ("" = Google)
-	KMSEndpoint                   string // AWS KMS URL for tests ("" = AWS)
+	GoogleAuthURL, GoogleTokenURL   string // defaults: Google's OAuth endpoints (overridden in tests)
+	DriveURL                        string // default https://www.googleapis.com/drive/v3 (account lookup)
+	DropboxAuthURL, DropboxTokenURL string // defaults: Dropbox's OAuth endpoints (overridden in tests)
+	DropboxAPI                      string // default dropbox.DefaultAPI and DefaultContent (tests: one fake)
+	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
+	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
+	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -263,7 +277,7 @@ func Validate(in Input) error {
 		if _, err := parseServiceAccount(in.Secret.ServiceAccountJSON); err != nil {
 			return err
 		}
-	case OneDriveOAuth, GDriveOAuth:
+	case OneDriveOAuth, GDriveOAuth, DropboxOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
 		return fmt.Errorf("unknown kind %q", in.Kind)
@@ -369,6 +383,17 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 			opts = append(opts, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/"))
 		}
 		return gdrive.Open(ctx, u.Host, u.Path, opts...)
+	case DropboxOAuth:
+		if m.Dropbox.ClientID == "" {
+			return nil, errors.New("Dropbox connections need CLOUDSYNC_DROPBOX_APP_KEY/SECRET on the worker")
+		}
+		if u.Host != "root" {
+			return nil, errors.New("dropbox URIs start with dropbox://root/")
+		}
+		ts := m.refreshing(ctx, c, sec, m.dropboxConfig())
+		st := dropbox.New(oauth2.NewClient(ctx, ts), u.Path)
+		st.SetEndpoint(cmp.Or(endpoint, m.DropboxAPI))
+		return st, nil
 	}
 	drivePath, prefix, err := onedrive.Target(u.Host, u.Path)
 	if err != nil {
@@ -551,6 +576,11 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 			return c, errors.New("Google sign-in is not configured on the server")
 		}
 		ts = m.refreshing(ctx, c, sec, m.googleConfig())
+	case DropboxOAuth:
+		if m.Dropbox.ClientID == "" {
+			return c, errors.New("Dropbox sign-in is not configured on the server")
+		}
+		ts = m.refreshing(ctx, c, sec, m.dropboxConfig())
 	default:
 		return c, ErrNotCheckable
 	}

@@ -17,8 +17,14 @@ Let's Encrypt sertifikasını kendisi alır ve yeniler.
    - `CLOUDSYNC_DOMAIN=ornek.com`, `ACME_EMAIL=...`
    - `CLOUDSYNC_PUBLIC_URL=https://ornek.com`
    - `CLOUDSYNC_TRUST_PROXY=1`
-   - Microsoft ve Google OAuth istemci bilgileri. Yönlendirme adresi:
+   - Microsoft, Google ve Dropbox uygulama bilgileri. Hepsinde yönlendirme adresi:
      `https://ornek.com/api/v1/connections/oauth/callback`
+   - Dropbox: https://www.dropbox.com/developers/apps adresinde "Scoped access",
+     "Full Dropbox" uygulaması oluşturun; Permissions sekmesinde
+     `files.metadata.read/write`, `files.content.read/write`, `account_info.read`
+     seçin; App key/secret değerlerini `CLOUDSYNC_DROPBOX_APP_KEY` ve
+     `CLOUDSYNC_DROPBOX_APP_SECRET` olarak yazın. 500'den fazla kullanıcı için
+     Dropbox'tan "production" onayı istenir.
 3. `docker compose --profile public up -d --build`
 4. İlk yöneticiyi oluşturun:
    `docker compose run --rm -it serve user add admin@ornek.com --role admin`
