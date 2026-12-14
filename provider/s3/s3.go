@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
+	tmtypes "github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
@@ -25,6 +27,38 @@ type Store struct {
 	tm     *transfermanager.Client
 	bucket string
 	prefix string // "" or "dir/"
+
+	// Server-side encryption of new objects (MVP-SPEC §6): "" (bucket
+	// default), "AES256" (SSE-S3) or "aws:kms" (SSE-KMS, optional KMSKeyID).
+	SSE      string
+	KMSKeyID string
+}
+
+// ApplyQuery sets options from a URI query: ?sse=AES256 or ?sse=aws:kms&kms_key=ARN.
+func (s *Store) ApplyQuery(q url.Values) error {
+	for k := range q {
+		if k != "sse" && k != "kms_key" {
+			return fmt.Errorf("s3: unknown option %q (use sse, kms_key)", k)
+		}
+	}
+	switch sse := q.Get("sse"); sse {
+	case "", "AES256", "aws:kms":
+		s.SSE = sse
+	default:
+		return fmt.Errorf("s3: sse must be AES256 or aws:kms, got %q", sse)
+	}
+	if s.KMSKeyID = q.Get("kms_key"); s.KMSKeyID != "" && s.SSE != "aws:kms" {
+		return errors.New("s3: kms_key needs sse=aws:kms")
+	}
+	return nil
+}
+
+// kmsHashes drops MD5s taken from ETags: under SSE-KMS the ETag is not the MD5.
+func (s *Store) kmsHashes(o provider.Object) provider.Object {
+	if s.SSE == "aws:kms" {
+		o.Hashes = nil
+	}
+	return o
 }
 
 // New wraps an existing client. prefix scopes the store to a "folder" of the bucket.
@@ -118,7 +152,7 @@ func (s *Store) List(ctx context.Context, path, cursor string) (provider.Page, e
 		if key == "" || strings.HasSuffix(key, "/") { // folder markers
 			continue
 		}
-		page.Objects = append(page.Objects, toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified))
+		page.Objects = append(page.Objects, s.kmsHashes(toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified)))
 	}
 	if aws.ToBool(out.IsTruncated) {
 		page.NextCursor = aws.ToString(out.NextContinuationToken)
@@ -131,7 +165,7 @@ func (s *Store) Stat(ctx context.Context, path string) (provider.Object, error) 
 	if err != nil {
 		return provider.Object{}, mapErr(err)
 	}
-	return toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified), nil
+	return s.kmsHashes(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
 }
 
 func (s *Store) Get(ctx context.Context, path string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
@@ -147,7 +181,7 @@ func (s *Store) Get(ctx context.Context, path string, rng *provider.Range) (io.R
 	if err != nil {
 		return nil, provider.Object{}, mapErr(err)
 	}
-	return out.Body, toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified), nil
+	return out.Body, s.kmsHashes(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
 }
 
 // Put streams r; the transfer manager switches to multipart for large bodies.
@@ -161,6 +195,12 @@ func (s *Store) Put(ctx context.Context, path string, r io.Reader, meta provider
 	}
 	if meta.IfMatch != "" {
 		in.IfMatch = aws.String(`"` + meta.IfMatch + `"`)
+	}
+	if s.SSE != "" {
+		in.ServerSideEncryption = tmtypes.ServerSideEncryption(s.SSE)
+	}
+	if s.KMSKeyID != "" {
+		in.SSEKMSKeyID = aws.String(s.KMSKeyID)
 	}
 	if _, err := s.tm.UploadObject(ctx, in); err != nil {
 		return provider.Object{}, mapErr(err)
