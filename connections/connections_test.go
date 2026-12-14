@@ -22,6 +22,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/internal/boxfake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/dropboxfake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
@@ -624,5 +625,60 @@ func TestDropboxOAuthConnection(t *testing.T) {
 	}
 	if f, ok := connections.FolderOf(c.Kind, "dropbox://root/a/b"); !ok || f != "a/b" {
 		t.Fatalf("FolderOf = %q %v", f, ok)
+	}
+}
+
+func TestBoxOAuthConnection(t *testing.T) {
+	m, _ := setup(t)
+	var refreshes int
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		f := r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case f.Get("client_id") != "box-id" || f.Get("client_secret") != "box-secret" || f.Has("code_verifier"):
+			w.WriteHeader(401)
+		case f.Get("grant_type") == "authorization_code" && f.Get("code") == "box-code":
+			fmt.Fprint(w, `{"access_token":"box-access","token_type":"bearer","expires_in":1,"refresh_token":"box-rt-0"}`)
+		case f.Get("grant_type") == "refresh_token" && f.Get("refresh_token") == fmt.Sprintf("box-rt-%d", refreshes):
+			refreshes++ // Box rotates the refresh token on every use
+			fmt.Fprintf(w, `{"access_token":"box-access","token_type":"bearer","expires_in":3600,"refresh_token":"box-rt-%d"}`, refreshes)
+		default:
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":"invalid_grant"}`)
+		}
+	}))
+	t.Cleanup(idp.Close)
+	fake := boxfake.New(t)
+	m.BoxCloud = connections.BoxApp{ClientID: "box-id", ClientSecret: "box-secret", RedirectURL: "https://panel.example/cb"}
+	m.BoxAuthURL, m.BoxTokenURL, m.BoxAPI = idp.URL+"/authorize", idp.URL+"/token", fake.URL
+	ctx := context.Background()
+	n := name(t)
+	authURL, err := m.StartSignIn(ctx, connections.BoxOAuth, n, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	q := u.Query()
+	if u.Path != "/authorize" || q.Get("client_id") != "box-id" || q.Get("response_type") != "code" {
+		t.Fatalf("authorize URL: %s", authURL)
+	}
+	c, _, err := m.FinishOAuth(ctx, q.Get("state"), "box-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if c.Kind != connections.BoxOAuth || c.Meta["account"] != "fake@box.test" || connections.Scheme(c.Kind) != "box" {
+		t.Fatalf("connection: %+v", c)
+	}
+	for i := 1; i <= 2; i++ { // each open refreshes with the rotated token persisted by the previous one
+		p, err := m.Open(ctx, c.ID, "box://root/yedek/", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip(t, p)
+		if refreshes != i+1 { // +1: the account lookup at sign-in already refreshed (expires_in 1)
+			t.Fatalf("open %d: %d refreshes", i, refreshes)
+		}
 	}
 }

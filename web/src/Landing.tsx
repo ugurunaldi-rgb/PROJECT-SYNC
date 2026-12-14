@@ -10,7 +10,7 @@ const clouds: { name: string; color: string; soon?: boolean }[] = [
   { name: "Azure Blob", color: "#0089d6" },
   { name: "Google Cloud Storage", color: "#4285f4" },
   { name: "Dropbox", color: "#0061ff" },
-  { name: "Box", color: "#0061d5", soon: true },
+  { name: "Box", color: "#0061d5" },
 ];
 
 const features = [

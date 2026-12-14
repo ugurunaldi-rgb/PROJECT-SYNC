@@ -13,6 +13,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/provider/box"
 	"github.com/ugurunaldi-rgb/project-sync/provider/dropbox"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -22,6 +23,9 @@ func (m *Manager) OAuthEnabled() bool { return m.MS.ClientID != "" && m.MS.Redir
 
 // GoogleEnabled reports whether Google Drive sign-in is configured.
 func (m *Manager) GoogleEnabled() bool { return m.Google.ClientID != "" && m.Google.RedirectURL != "" }
+
+// BoxEnabled reports whether Box sign-in is configured.
+func (m *Manager) BoxEnabled() bool { return m.BoxCloud.ClientID != "" && m.BoxCloud.RedirectURL != "" }
 
 // DropboxEnabled reports whether Dropbox sign-in is configured.
 func (m *Manager) DropboxEnabled() bool {
@@ -56,6 +60,10 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 		if !m.DropboxEnabled() {
 			return "", errors.New("Dropbox sign-in is not configured (CLOUDSYNC_DROPBOX_APP_KEY, CLOUDSYNC_DROPBOX_APP_SECRET, CLOUDSYNC_PUBLIC_URL)")
 		}
+	case BoxOAuth:
+		if !m.BoxEnabled() {
+			return "", errors.New("Box sign-in is not configured (CLOUDSYNC_BOX_CLIENT_ID, CLOUDSYNC_BOX_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
+		}
 	default:
 		return "", fmt.Errorf("kind %q has no sign-in", kind)
 	}
@@ -86,6 +94,10 @@ func (m *Manager) StartReconnect(ctx context.Context, name, actor string) (strin
 		if !m.DropboxEnabled() {
 			return "", errors.New("Dropbox sign-in is not configured on the server")
 		}
+	case BoxOAuth:
+		if !m.BoxEnabled() {
+			return "", errors.New("Box sign-in is not configured on the server")
+		}
 	default:
 		return "", fmt.Errorf("%s connections are not renewed by signing in", c.Kind)
 	}
@@ -102,6 +114,14 @@ func (m *Manager) startSignIn(ctx context.Context, kind, name, actor string, met
 	}
 	state, hash := auth.NewToken()
 	verifier := oauth2.GenerateVerifier()
+	if kind == BoxOAuth {
+		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: BoxOAuth, Actor: actor,
+			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
+		if err != nil {
+			return "", err
+		}
+		return m.boxConfig().AuthCodeURL(state), nil
+	}
 	if kind == DropboxOAuth {
 		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: DropboxOAuth, Actor: actor,
 			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
@@ -159,12 +179,20 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	switch st.Kind {
 	case GDriveOAuth:
 		cfg, idp, lookup = m.googleConfig(), "Google", m.googleAccount
+	case BoxOAuth:
+		cfg, idp, lookup = m.boxConfig(), "Box", func(ctx context.Context, hc *http.Client) string {
+			return box.Account(ctx, hc, boxAPI(m.BoxAPI))
+		}
 	case DropboxOAuth:
 		cfg, idp, lookup = m.dropboxConfig(), "Dropbox", func(ctx context.Context, hc *http.Client) string {
 			return dropbox.Account(ctx, hc, m.DropboxAPI)
 		}
 	}
-	tok, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	var opts []oauth2.AuthCodeOption
+	if st.Kind != BoxOAuth { // Box does not use PKCE; the client secret authenticates
+		opts = append(opts, oauth2.VerifierOption(verifier))
+	}
+	tok, err := cfg.Exchange(ctx, code, opts...)
 	if err != nil {
 		return pgstate.Connection{}, st.Actor, fmt.Errorf("%s sign-in failed: %w", idp, err)
 	}
@@ -177,8 +205,12 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	}
 	reconnect := meta["reconnect"] == "1"
 	delete(meta, "reconnect")
-	if acct := lookup(ctx, cfg.Client(ctx, tok)); acct != "" {
+	ts := cfg.TokenSource(ctx, tok)
+	if acct := lookup(ctx, oauth2.NewClient(ctx, ts)); acct != "" {
 		meta["account"] = acct
+	}
+	if t, err := ts.Token(); err == nil && t.RefreshToken != "" {
+		tok = t // the lookup may have refreshed, and Box rotates refresh tokens
 	}
 	sealed := m.seal(st.ConnName, Secret{RefreshToken: tok.RefreshToken})
 	if reconnect {
@@ -240,6 +272,19 @@ func (m *Manager) googleConfig() *oauth2.Config {
 	}
 	return &oauth2.Config{ClientID: m.Google.ClientID, ClientSecret: m.Google.ClientSecret, RedirectURL: m.Google.RedirectURL,
 		Scopes: GoogleScopes, Endpoint: oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL, AuthStyle: oauth2.AuthStyleInParams}}
+}
+
+func (m *Manager) boxConfig() *oauth2.Config {
+	return &oauth2.Config{ClientID: m.BoxCloud.ClientID, ClientSecret: m.BoxCloud.ClientSecret, RedirectURL: m.BoxCloud.RedirectURL,
+		Endpoint: oauth2.Endpoint{AuthURL: cmp.Or(m.BoxAuthURL, "https://account.box.com/api/oauth2/authorize"),
+			TokenURL: cmp.Or(m.BoxTokenURL, "https://api.box.com/oauth2/token"), AuthStyle: oauth2.AuthStyleInParams}}
+}
+
+func boxAPI(base string) string {
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/2.0"
 }
 
 func (m *Manager) dropboxConfig() *oauth2.Config {
