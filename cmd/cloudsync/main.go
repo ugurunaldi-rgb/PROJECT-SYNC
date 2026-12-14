@@ -18,7 +18,9 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -69,6 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
   cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_SECRET_KEY)
   cloudsync user add EMAIL --role admin          panel users (also: user list, user reset-mfa EMAIL)
   cloudsync usage [--month 2026-12]              transferred volume per pair for a month (billing)
+  cloudsync notify-test                          send a test run_failed event to CLOUDSYNC_WEBHOOK_URL
 pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -80,6 +83,20 @@ pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 		return 0
 	case "pair", "enqueue", "worker", "serve", "user", "usage":
 		return runQueue(ctx, args, stdout, stderr, openFn)
+	case "notify-test":
+		u := os.Getenv("CLOUDSYNC_WEBHOOK_URL")
+		if u == "" {
+			fmt.Fprintln(stderr, "error: CLOUDSYNC_WEBHOOK_URL is not set")
+			return 2
+		}
+		e := jobs.Event{Event: "run_failed", PairName: "test", Src: "file:///test", Dst: "file:///test",
+			Error: "test notification (cloudsync notify-test)", Time: time.Now().UTC()}
+		if err := jobs.NewNotifier(u).Notify(ctx, e); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "sent")
+		return 0
 	case "sync":
 	default:
 		fmt.Fprintln(stderr, usage)

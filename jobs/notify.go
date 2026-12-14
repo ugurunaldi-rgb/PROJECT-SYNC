@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -38,6 +40,45 @@ func transition(prev, cur string) string {
 	return ""
 }
 
+// NewNotifier picks the format from the URL: "ntfy+https://ntfy.sh/TOPIC" sends
+// a push notification through ntfy (phone/desktop app, no account needed);
+// any other URL gets the JSON webhook.
+func NewNotifier(url string) Notifier {
+	if u, ok := strings.CutPrefix(url, "ntfy+"); ok {
+		return Ntfy{URL: u}
+	}
+	return Webhook{URL: url}
+}
+
+func message(e Event) (title, body string) {
+	if e.Event == "run_failed" {
+		return fmt.Sprintf("PROJECT SYNC: %s başarısız", e.PairName), fmt.Sprintf("%s → %s\n%s", e.Src, e.Dst, e.Error)
+	}
+	return fmt.Sprintf("PROJECT SYNC: %s yeniden çalışıyor", e.PairName), fmt.Sprintf("%s → %s", e.Src, e.Dst)
+}
+
+// Ntfy publishes a plain-text message to an ntfy topic URL.
+type Ntfy struct {
+	URL    string
+	Client *http.Client
+}
+
+func (n Ntfy) Notify(ctx context.Context, e Event) error {
+	title, body := message(e)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.URL, strings.NewReader(truncate(body, 3500)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Title", mime.QEncoding.Encode("utf-8", title))
+	if e.Event == "run_failed" {
+		req.Header.Set("Priority", "high")
+		req.Header.Set("Tags", "x")
+	} else {
+		req.Header.Set("Tags", "white_check_mark")
+	}
+	return post(n.Client, req)
+}
+
 // Webhook POSTs each event as JSON. The body also carries "text" (Slack,
 // Mattermost, Google Chat) and "content" (Discord) so chat webhooks show a
 // readable line without any adapter in between.
@@ -47,10 +88,8 @@ type Webhook struct {
 }
 
 func (w Webhook) Notify(ctx context.Context, e Event) error {
-	msg := fmt.Sprintf("✅ PROJECT SYNC: %q yeniden çalışıyor (%s → %s)", e.PairName, e.Src, e.Dst)
-	if e.Event == "run_failed" {
-		msg = fmt.Sprintf("❌ PROJECT SYNC: %q başarısız (%s → %s): %s", e.PairName, e.Src, e.Dst, e.Error)
-	}
+	title, detail := message(e)
+	msg := title + "\n" + detail
 	body, err := json.Marshal(struct {
 		Event
 		Text    string `json:"text"`
@@ -64,7 +103,10 @@ func (w Webhook) Notify(ctx context.Context, e Event) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c := w.Client
+	return post(w.Client, req)
+}
+
+func post(c *http.Client, req *http.Request) error {
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Second}
 	}

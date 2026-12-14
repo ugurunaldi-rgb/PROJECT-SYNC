@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,5 +44,29 @@ func TestWebhook(t *testing.T) {
 	defer bad.Close()
 	if err := (Webhook{URL: bad.URL}).Notify(context.Background(), e); err == nil {
 		t.Fatal("want error on HTTP 500")
+	}
+}
+
+func TestNtfy(t *testing.T) {
+	var title, prio, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		title, prio = r.Header.Get("Title"), r.Header.Get("Priority")
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+	}))
+	defer srv.Close()
+	n := NewNotifier("ntfy+" + srv.URL + "/topic")
+	if _, ok := n.(Ntfy); !ok {
+		t.Fatalf("got %T", n)
+	}
+	if err := n.Notify(context.Background(), Event{Event: "run_failed", PairName: "yedek", Error: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	dec, _ := new(mime.WordDecoder).DecodeHeader(title)
+	if !strings.Contains(dec, "yedek") || prio != "high" || !strings.Contains(body, "boom") {
+		t.Fatalf("title %q prio %q body %q", dec, prio, body)
+	}
+	if _, ok := NewNotifier("https://hooks.slack.com/x").(Webhook); !ok {
+		t.Fatal("plain URL should be a webhook")
 	}
 }
