@@ -25,7 +25,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth";
 
 export interface Connection {
   name: string;
@@ -44,7 +44,7 @@ export interface Connection {
 export interface Access { connection: string; level: "read" | "write"; root: string }
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
-export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox" };
+export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
 export const checkable = (k: ConnKind) => k === "onedrive_app" || k in signInKind;
 
 export function fmtBytes(n: number) {
@@ -65,7 +65,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -185,7 +185,7 @@ export interface Transfer {
 }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(k);
 
 export class Unauthorized extends Error {}
 
@@ -282,11 +282,11 @@ export const api = {
   userAccess: (id: number) => call<{ user_id: number; admin: boolean; access: Access[] }>("GET", `/users/${id}/access`),
   setUserAccess: (id: number, access: Access[]) => call<{ access: Access[] }>("PUT", `/users/${id}/access`, access),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
-  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean }>("GET", "/connections"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox") =>
+  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),

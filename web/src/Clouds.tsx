@@ -11,16 +11,16 @@ const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string
   { id: "box", label: "Box", color: "#0061d5", base: "Box" },
 ];
 
-const color: Record<string, string> = { onedrive_oauth: "#0078d4", onedrive_app: "#038387", gdrive_oauth: "#1fa463", dropbox_oauth: "#0061ff", s3_keys: "#ff9900", s3_role: "#ff9900", azblob_connstr: "#0089d6" };
+const color: Record<string, string> = { onedrive_oauth: "#0078d4", onedrive_app: "#038387", gdrive_oauth: "#1fa463", dropbox_oauth: "#0061ff", box_oauth: "#0061d5", s3_keys: "#ff9900", s3_role: "#ff9900", azblob_connstr: "#0089d6" };
 
 export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [list, setList] = useState<Connection[] | null>(null);
-  const [enabled, setEnabled] = useState({ microsoft: false, google: false, dropbox: false });
+  const [enabled, setEnabled] = useState({ microsoft: false, google: false, dropbox: false, box: false });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => browsable(c.kind) || c.kind === "onedrive_app"));
-    setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in });
+    setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in, box: !!r.box_sign_in });
   }, onError), [onError]);
   useEffect(() => {
     load();
@@ -31,7 +31,6 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   }, [load, onError]);
 
   const connect = async (p: (typeof providers)[number]) => {
-    if (p.id === "box") return;
     const taken = new Set(list?.map((c) => c.name));
     let name = p.base;
     for (let i = 2; taken.has(name); i++) name = `${p.base} ${i}`;
@@ -101,12 +100,12 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
           <p className="muted">Hesabınızla oturum açın ve izin verin. Parolanız bize gelmez; izni istediğiniz an bulut hesabınızdan geri alabilirsiniz.</p>
           <div className="connect-grid">
             {providers.map((p) => {
-              const ready = p.id !== "box" && enabled[p.id];
+              const ready = enabled[p.id];
               return (
                 <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => connect(p)}>
                   <span className="cloud-dot" style={{ background: p.color }} />
                   <span>{p.label}</span>
-                  <small>{busy === p.id ? "yönlendiriliyor…" : ready ? "ile oturum aç" : p.id === "box" ? "yakında" : "sunucuda kapalı"}</small>
+                  <small>{busy === p.id ? "yönlendiriliyor…" : ready ? "ile oturum aç" : "sunucuda kapalı"}</small>
                 </button>
               );
             })}

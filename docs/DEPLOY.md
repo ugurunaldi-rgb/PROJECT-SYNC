@@ -25,6 +25,11 @@ Let's Encrypt sertifikasını kendisi alır ve yeniler.
      seçin; App key/secret değerlerini `CLOUDSYNC_DROPBOX_APP_KEY` ve
      `CLOUDSYNC_DROPBOX_APP_SECRET` olarak yazın. 500'den fazla kullanıcı için
      Dropbox'tan "production" onayı istenir.
+   - Box: https://app.box.com/developers/console adresinde "Custom App",
+     "User Authentication (OAuth 2.0)" seçin; Redirect URI'yi ekleyin, kapsam olarak
+     "Read all files and folders" ve "Write all files and folders" işaretleyin;
+     Client ID/Secret değerlerini `CLOUDSYNC_BOX_CLIENT_ID` ve
+     `CLOUDSYNC_BOX_CLIENT_SECRET` olarak yazın.
 3. `docker compose --profile public up -d --build`
 4. İlk yöneticiyi oluşturun:
    `docker compose run --rm -it serve user add admin@ornek.com --role admin`
