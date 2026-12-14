@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -84,7 +85,18 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	}
 	defer unlock()
 
-	err = w.run(ctx, cfg, pair, job.Args)
+	started := time.Now()
+	res, err := w.run(ctx, cfg, pair, job.Args)
+	rec := pgstate.NewRunRecord(started, res, err)
+	switch {
+	case job.Args.AllowDeletes:
+		rec.Trigger = "approved"
+	case job.Args.Full:
+		rec.Trigger = "full"
+	}
+	if rerr := pair.RecordRun(ctx, rec); rerr != nil && w.logf != nil {
+		w.logf("run history pair %d: %v", cfg.ID, rerr)
+	}
 	status, msg := "ok", ""
 	if err != nil {
 		status, msg = "error", err.Error()
@@ -112,10 +124,10 @@ func (w *syncWorker) announce(ctx context.Context, cfg pgstate.PairConfig, statu
 	}
 }
 
-func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) error {
+func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) (*syncer.Result, error) {
 	src, dst, err := openSides(ctx, cfg, w.open, w.openConn)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	opts := syncer.Options{State: pair, Cursors: pair, Full: args.Full,
 		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers}
@@ -127,16 +139,17 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 		err = fmt.Errorf("record usage: %w", uerr)
 	}
 	if err != nil {
-		return err
+		return res, err
 	}
 	if !res.OK() {
 		var keys []string
 		for k := range res.Errors {
 			keys = append(keys, k)
 		}
-		return fmt.Errorf("%d objects failed (first: %s: %v)", len(keys), keys[0], res.Errors[keys[0]])
+		sort.Strings(keys)
+		return res, fmt.Errorf("%d objects failed (first: %s: %v)", len(keys), keys[0], res.Errors[keys[0]])
 	}
-	return nil
+	return res, nil
 }
 
 // openSides opens both ends of a pair: each with its stored connection, or

@@ -93,7 +93,7 @@ için `onedrive://DRIVE_ID/` kullanın.
 aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırılabilir.
 
 ## 5. İzleme ve faturalama
-- Panel → **Senkron çiftleri**: son durum, hata, çalışma geçmişi.
+- Panel → **Senkron çiftleri** → çift adına tıklayın: kalıcı çalışma geçmişi (süre, tür, kopyalanan/silinen dosya ve bayt, başarısız dosyalar ve hataları; çift başına son 500 çalıştırma, `GET /api/v1/pairs/NAME/history`).
 - Panel → **Kullanım** / `GET /api/v1/usage?month=YYYY-MM` / `cloudsync usage --month 2026-12`:
   ay bazında çift başına aktarılan bayt, nesne ve çalışma sayısı.
 - **Hata bildirimi:** `.env` içine `CLOUDSYNC_WEBHOOK_URL=` (Slack, Discord, Google Chat,

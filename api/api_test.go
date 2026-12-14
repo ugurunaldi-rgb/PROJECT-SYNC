@@ -191,6 +191,9 @@ func TestPreviewAndApproval(t *testing.T) {
 	if code, _ := call(t, srv, "POST", "/api/v1/pairs/"+name+"/run?allow_deletes=true", token, nil); code != 202 {
 		t.Fatalf("admin approval: %d", code)
 	}
+	if code, body := call(t, srv, "GET", "/api/v1/pairs/"+name+"/history", token, nil); code != 200 || string(bytes.TrimSpace(body)) != "[]" {
+		t.Fatalf("history: %d %s", code, body)
+	}
 	if jobs.EgressPerGB("s3://b/x") != 0.09 || jobs.EgressPerGB("onedrive://me/") != 0 {
 		t.Fatal("egress table")
 	}
