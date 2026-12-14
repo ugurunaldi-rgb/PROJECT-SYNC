@@ -32,6 +32,8 @@ jobs:
         run: docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --inMemoryPersistence --disableTelemetry
       - run: go vet ./...
       - run: go test -race -p 1 ./... # packages share one Postgres: in parallel they deadlock
+      - name: acceptance (MVP-SPEC §9.1-2, 10,000 objects S3 -> GCS)
+        run: CLOUDSYNC_ACCEPTANCE=1 go test -run Acceptance -count=1 -timeout 15m ./provider/gcs
 
   docker:
     runs-on: ubuntu-latest
