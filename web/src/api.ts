@@ -13,6 +13,8 @@ export interface Pair {
   last_error?: string;
   source_connection?: string;
   destination_connection?: string;
+  source_folder?: string;
+  destination_folder?: string;
   mode?: "mirror" | "bisync";
   encryption_key?: string;
   encrypted_side?: "destination" | "source";

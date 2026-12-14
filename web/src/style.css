@@ -120,3 +120,12 @@ main.user nav button.tab.active { border-bottom-color: #4f46e5; }
 .connect-btn { display: flex; align-items: center; gap: 10px; padding: 14px; background: #fff; color: #1f2328; border: 1px solid #d0d7de; border-radius: 12px; font-size: 15px; font-weight: 600; text-align: left; }
 .connect-btn small { margin-left: auto; white-space: nowrap; color: #57606a; font-weight: 400; font-size: 12px; }
 .connect-btn:not(:disabled):hover { border-color: #4f46e5; box-shadow: 0 4px 14px rgba(79, 70, 229, .15); }
+
+/* Senkronlar */
+.picker{border:1px solid var(--line,#e3e6ee);border-radius:12px;padding:12px;background:#fff;min-width:0}
+.picker-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.picker-head select{flex:1}
+.picker-path{font-size:13px;color:#5b6475;margin:4px 0 8px;word-break:break-all}
+.small-list{max-height:240px;overflow:auto}
+.sync-list{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.sync-list li{border:1px solid var(--line,#e3e6ee);border-radius:12px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}

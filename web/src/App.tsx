@@ -10,8 +10,9 @@ import Audit from "./Audit";
 import UsageView from "./Usage";
 import Connections from "./Connections";
 import Files from "./Files";
+import Syncs from "./Syncs";
 
-type Tab = "files" | "clouds" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
+type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
 function Account({ onError }: { onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -119,7 +120,7 @@ export default function App() {
   const inAdmin = path.startsWith(adminPath) && adminOK;
   const tabs: [Tab, string][] = inAdmin
     ? [["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]]
-    : [["files", "Dosyalar"], ["clouds", "Bulutlarım"], ["account", "Hesabım"]];
+    : [["files", "Dosyalar"], ["clouds", "Bulutlarım"], ["syncs", "Senkronlar"], ["account", "Hesabım"]];
   if (inAdmin && can.manage(me.role)) tabs.push(["users", "Kullanıcılar ve yetkiler"], ["audit", "Denetim kaydı"], ["org", "Hesap ayarları"]);
   const shown = tabs.some(([t]) => t === tab) ? (tab as Tab) : tabs[0][0];
 
@@ -146,6 +147,7 @@ export default function App() {
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
         {shown === "files" && <Files role={me.role} onError={handle} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
+        {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
         {shown === "pairs" && <Pairs role={me.role} onError={handle} />}
         {shown === "connections" && <Connections role={me.role} onError={handle} />}
         {shown === "usage" && <UsageView onError={handle} />}
