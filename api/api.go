@@ -8,6 +8,8 @@
 //	POST   /api/v1/pairs/{name}/run       queue a run (?full=true for a full listing)
 //	GET    /api/v1/pairs/{name}/runs      latest runs
 //
+// File browser and transfers: see files.go.
+//
 // Connections (see connections.go): GET/POST /api/v1/connections,
 // DELETE /api/v1/connections/{name}, POST /api/v1/connections/{name}/check,
 // POST /api/v1/connections/oauth/start ({name, provider} or {name, reconnect: true}).
@@ -41,6 +43,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 // Validator checks that a URI names a supported store (syntax only).
@@ -59,6 +62,8 @@ type Server struct {
 	// Open opens pair URIs with this process's environment credentials, for
 	// previews; nil disables previews.
 	Open jobs.Opener
+	// Transfers runs drag-and-drop copies from the file browser; nil disables them.
+	Transfers *transfer.Manager
 
 	limiter limiter
 }
@@ -236,6 +241,10 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/connections", s.need(auth.Manage, s.createConn))
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
+	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
+	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
+	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
 	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Manage, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))

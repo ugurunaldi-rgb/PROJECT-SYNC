@@ -1,0 +1,152 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+)
+
+// ErrNeedFolder: the path is a connection's root of buckets or containers,
+// where files cannot be written.
+var ErrNeedFolder = errors.New("choose a bucket or folder first")
+
+// Browsable reports whether the file browser can open a connection kind.
+func Browsable(kind string) bool {
+	switch kind {
+	case OneDriveOAuth, GDriveOAuth, S3Keys, AzureConnStr:
+		return true
+	}
+	return false
+}
+
+// cleanPath normalises a browser path ("" = the connection's root) and
+// refuses ".." segments.
+func cleanPath(p string) (string, error) {
+	p = strings.Trim(p, "/")
+	if p == "" {
+		return "", nil
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid path %q", p)
+		}
+	}
+	return p, nil
+}
+
+// OpenAt opens connection name for browser path p and returns the adapter and
+// the path inside it. On S3 and Azure the first segment is the bucket or
+// container; at their root (p == "") it returns ErrNeedFolder.
+func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider, string, error) {
+	c, err := m.DB.ConnectionByName(ctx, name)
+	if err != nil {
+		return nil, "", err
+	}
+	if p, err = cleanPath(p); err != nil {
+		return nil, "", err
+	}
+	var uri, rel string
+	switch c.Kind {
+	case OneDriveOAuth:
+		uri, rel = "onedrive://me/", p
+	case GDriveOAuth:
+		uri, rel = "gdrive://root/", p
+	case S3Keys, AzureConnStr:
+		if p == "" {
+			return nil, "", ErrNeedFolder
+		}
+		bucket, rest, _ := strings.Cut(p, "/")
+		uri, rel = Scheme(c.Kind)+"://"+bucket+"/", rest
+	default:
+		return nil, "", fmt.Errorf("connection %q (%s) cannot be browsed", c.Name, c.Kind)
+	}
+	endpoint := ""
+	if c.Kind == S3Keys {
+		endpoint = m.S3Endpoint
+	}
+	pr, err := m.Open(ctx, c.ID, uri, endpoint)
+	return pr, rel, err
+}
+
+// Entry is one row of the file browser.
+type Entry struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"` // browser path, to pass back to Browse or a transfer
+	Dir      bool   `json:"dir"`
+	Size     int64  `json:"size"` // -1 = unknown (Google documents before export)
+	Modified string `json:"modified,omitempty"`
+}
+
+// Browse lists one folder of connection name. Folders come first, then files,
+// each by name.
+func (m *Manager) Browse(ctx context.Context, name, p string) ([]Entry, error) {
+	pr, rel, err := m.OpenAt(ctx, name, p)
+	if errors.Is(err, ErrNeedFolder) {
+		return m.roots(ctx, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	objs, err := provider.ListDir(ctx, pr, rel)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimSuffix(strings.TrimSuffix(strings.Trim(p, "/"), rel), "/") // bucket on S3/Azure
+	out := make([]Entry, 0, len(objs))
+	for _, o := range objs {
+		e := Entry{Name: path.Base(o.Path), Path: strings.Trim(base+"/"+o.Path, "/"), Dir: o.IsDir, Size: o.Size}
+		if strings.HasPrefix(e.Name, ".cloudsync") || strings.HasPrefix(o.Path, ".cloudsync/") {
+			continue // sync bookkeeping
+		}
+		if !o.ModTime.IsZero() {
+			e.Modified = o.ModTime.UTC().Format("2006-01-02T15:04:05Z")
+		}
+		out = append(out, e)
+	}
+	sortEntries(out)
+	return out, nil
+}
+
+func sortEntries(es []Entry) {
+	sort.SliceStable(es, func(i, j int) bool {
+		if es[i].Dir != es[j].Dir {
+			return es[i].Dir
+		}
+		return strings.ToLower(es[i].Name) < strings.ToLower(es[j].Name)
+	})
+}
+
+// roots lists the buckets (S3) or containers (Azure) of a connection.
+func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
+	c, err := m.DB.ConnectionByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	sec, err := m.unseal(c)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	switch c.Kind {
+	case S3Keys:
+		names, err = s3p.Buckets(ctx, m.S3Endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+	case AzureConnStr:
+		names, err = azblob.Containers(ctx, sec.ConnectionString)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(names))
+	for _, n := range names {
+		out = append(out, Entry{Name: n, Path: n, Dir: true})
+	}
+	sortEntries(out)
+	return out, nil
+}

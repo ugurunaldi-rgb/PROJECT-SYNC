@@ -234,3 +234,51 @@ func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, err
 func (s *Store) Changes(context.Context, string) (provider.ChangeSet, string, error) {
 	return provider.ChangeSet{}, "", provider.ErrUnsupported
 }
+
+// ListDir lists one "folder" level with the "/" delimiter (provider.DirLister).
+func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, error) {
+	prefix := s.prefix
+	if dir != "" {
+		prefix += dir + "/"
+	}
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: aws.String(prefix), Delimiter: aws.String("/")}
+	var out []provider.Object
+	for {
+		res, err := s.client.ListObjectsV2(ctx, in)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, cp := range res.CommonPrefixes {
+			key := strings.Trim(strings.TrimPrefix(aws.ToString(cp.Prefix), s.prefix), "/")
+			out = append(out, provider.Object{Path: key, IsDir: true})
+		}
+		for _, o := range res.Contents {
+			key := strings.TrimPrefix(aws.ToString(o.Key), s.prefix)
+			if key == "" || strings.HasSuffix(key, "/") {
+				continue
+			}
+			out = append(out, toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified))
+		}
+		if !aws.ToBool(res.IsTruncated) {
+			return out, nil
+		}
+		in.ContinuationToken = res.NextContinuationToken
+	}
+}
+
+// Buckets lists the buckets an access key can see (file browser root).
+func Buckets(ctx context.Context, endpoint, region, keyID, secret string) ([]string, error) {
+	st, err := OpenStatic(ctx, "", "", endpoint, region, keyID, secret)
+	if err != nil {
+		return nil, err
+	}
+	res, err := st.client.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	var out []string
+	for _, b := range res.Buckets {
+		out = append(out, aws.ToString(b.Name))
+	}
+	return out, nil
+}

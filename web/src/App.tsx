@@ -6,8 +6,9 @@ import Users, { roleLabel } from "./Users";
 import Audit from "./Audit";
 import UsageView from "./Usage";
 import Connections from "./Connections";
+import Files from "./Files";
 
-type Tab = "pairs" | "connections" | "usage" | "users" | "audit" | "account";
+type Tab = "files" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
 function Account({ onError }: { onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -41,7 +42,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
   // Microsoft sign-in returns to /?tab=connections.
   const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(window.location.search).get("tab") === "connections" ? "connections" : "pairs");
+    new URLSearchParams(window.location.search).get("tab") === "connections" ? "connections" : "files");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -56,14 +57,14 @@ export default function App() {
   const logout = async () => {
     await api.logout().catch(() => undefined);
     setMe(null);
-    setTab("pairs");
+    setTab("files");
   };
 
   if (me === undefined) return <p className="muted center">Yükleniyor…</p>;
   if (me === null) return <Login onDone={setMe} />;
   if (!me.mfa_ok) return <MFA me={me} onDone={setMe} onCancel={logout} />;
 
-  const tabs: [Tab, string][] = [["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]];
+  const tabs: [Tab, string][] = [["files", "Dosyalar"], ["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]];
   if (can.manage(me.role)) tabs.push(["users", "Kullanıcılar"], ["audit", "Denetim kaydı"]);
   tabs.push(["account", "Hesabım"]);
 
@@ -82,6 +83,7 @@ export default function App() {
         ))}
       </nav>
       {error && <p className="error" onClick={() => setError("")}>{error}</p>}
+      {tab === "files" && <Files role={me.role} onError={handle} />}
       {tab === "pairs" && <Pairs role={me.role} onError={handle} />}
       {tab === "connections" && <Connections role={me.role} onError={handle} />}
       {tab === "usage" && <UsageView onError={handle} />}

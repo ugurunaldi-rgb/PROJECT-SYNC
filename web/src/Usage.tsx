@@ -12,6 +12,25 @@ export function formatBytes(n: number): string {
   return `${v.toLocaleString("tr-TR", { maximumFractionDigits: i ? 2 : 0 })} ${units[i]}`;
 }
 
+// Usage rows of drag-and-drop transfers (pgstate.TransferUsageName).
+export const transferRow = "Sürükle-bırak aktarımları";
+
+// Bars: each row's share of the largest, so the biggest consumer is obvious at a glance.
+function Bars({ rows }: { rows: { label: string; value: number; transfer?: boolean }[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return (
+    <ul className="hbars" aria-label="Aktarılan veri grafiği">
+      {rows.map((r) => (
+        <li key={r.label} className={r.transfer ? "transfer" : ""}>
+          <span className="ellipsis" title={r.label}>{r.label}</span>
+          <span className="track"><span className="fill" style={{ display: "block", width: `${(r.value / max) * 100}%` }} /></span>
+          <span className="val">{formatBytes(r.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const gb = (n: number) => (n / 1e9).toLocaleString("tr-TR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 export default function UsageView({ onError }: { onError: (e: unknown) => void }) {
@@ -38,12 +57,15 @@ export default function UsageView({ onError }: { onError: (e: unknown) => void }
             <div><strong>{usage.total.runs.toLocaleString("tr-TR")}</strong><span>çalışma</span></div>
           </div>
           {usage.pairs.length === 0 ? <p className="muted">Bu ay aktarım yok.</p> : (
+            <>
+            <h3 className="small muted">En çok veri aktaranlar</h3>
+            <Bars rows={usage.pairs.slice(0, 10).map((u) => ({ label: u.pair_name ?? "—", value: u.bytes, transfer: u.pair_id == null && u.pair_name === transferRow }))} />
             <table>
               <thead><tr><th>Çift</th><th className="num">Çalışma</th><th className="num">Aktarılan</th><th className="num">GB</th><th className="num">Kopyalanan</th><th className="num">Silinen</th></tr></thead>
               <tbody>
                 {usage.pairs.map((u) => (
                   <tr key={`${u.pair_id ?? "x"}-${u.pair_name}`}>
-                    <td>{u.pair_name}{u.pair_id == null && <span className="muted"> (silinmiş)</span>}</td>
+                    <td>{u.pair_name}{u.pair_id == null && u.pair_name !== transferRow && <span className="muted"> (silinmiş)</span>}</td>
                     <td className="num">{u.runs.toLocaleString("tr-TR")}</td>
                     <td className="num">{formatBytes(u.bytes)}</td>
                     <td className="num">{gb(u.bytes)}</td>
@@ -56,6 +78,7 @@ export default function UsageView({ onError }: { onError: (e: unknown) => void }
                 <tr><th>Toplam</th><th className="num">{usage.total.runs.toLocaleString("tr-TR")}</th><th className="num">{formatBytes(usage.total.bytes)}</th><th className="num">{gb(usage.total.bytes)}</th><th className="num">{usage.total.objects_copied.toLocaleString("tr-TR")}</th><th className="num">{usage.total.objects_deleted.toLocaleString("tr-TR")}</th></tr>
               </tfoot>
             </table>
+            </>
           )}
         </>
       )}

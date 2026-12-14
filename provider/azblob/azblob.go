@@ -21,6 +21,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/service"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
@@ -261,4 +262,24 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+// Containers lists the containers a connection string can see (file browser root).
+func Containers(ctx context.Context, connString string) ([]string, error) {
+	sc, err := service.NewClientFromConnectionString(connString, nil)
+	if err != nil {
+		return nil, errors.New("azure: invalid connection string")
+	}
+	var out []string
+	pager := sc.NewListContainersPager(nil)
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, c := range page.ContainerItems {
+			out = append(out, deref(c.Name))
+		}
+	}
+	return out, nil
 }

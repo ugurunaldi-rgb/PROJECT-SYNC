@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -130,4 +131,52 @@ func SameContent(a, b Object) bool {
 		}
 	}
 	return false
+}
+
+// DirLister is optionally implemented by adapters that can list one folder
+// level natively (file browsers). Paths are folder paths without a trailing
+// slash ("" = root); entries carry IsDir for sub-folders.
+type DirLister interface {
+	ListDir(ctx context.Context, dir string) ([]Object, error)
+}
+
+// ListDir returns the direct children of dir: files, and sub-folders with
+// IsDir set (Size 0 unless the adapter reports a folder size). Adapters
+// without DirLister are listed recursively and folded into one level.
+func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
+	dir = strings.Trim(dir, "/")
+	if dl, ok := p.(DirLister); ok {
+		return dl.ListDir(ctx, dir)
+	}
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	all, err := ListAll(ctx, p, prefix)
+	if err != nil {
+		return nil, err
+	}
+	var out []Object
+	seen := map[string]int{}
+	for _, o := range all {
+		rest, ok := strings.CutPrefix(o.Path, prefix)
+		if !ok || rest == "" {
+			continue
+		}
+		name, _, sub := strings.Cut(rest, "/")
+		if !sub {
+			out = append(out, o)
+			continue
+		}
+		if i, ok := seen[name]; ok {
+			out[i].Size += o.Size
+			if o.ModTime.After(out[i].ModTime) {
+				out[i].ModTime = o.ModTime
+			}
+			continue
+		}
+		seen[name] = len(out)
+		out = append(out, Object{Path: prefix + name, IsDir: true, Size: o.Size, ModTime: o.ModTime})
+	}
+	return out, nil
 }

@@ -106,3 +106,15 @@ func (db *DB) LastTransfers(ctx context.Context) (map[int64]LastTransfer, error)
 	}
 	return out, rows.Err()
 }
+
+// TransferUsageName is the usage row name of panel drag-and-drop transfers.
+const TransferUsageName = "Sürükle-bırak aktarımları"
+
+// RecordTransfer meters a one-shot transfer from the panel's file browser
+// (no pair: pair_id is NULL, mode "transfer").
+func (db *DB) RecordTransfer(ctx context.Context, bytes, files int64) error {
+	_, err := db.pool.Exec(ctx, `
+		INSERT INTO usage (pair_id, pair_name, bytes_copied, objects_copied, objects_deleted, mode)
+		VALUES (NULL, $1, $2, $3, 0, 'transfer')`, TransferUsageName, bytes, files)
+	return err
+}

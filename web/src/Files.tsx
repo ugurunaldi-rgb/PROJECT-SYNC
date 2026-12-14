@@ -1,0 +1,285 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { api, browsable, can, type Connection, type Entry, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
+import { formatBytes } from "./Usage";
+import { kindLabel } from "./Connections";
+
+type Side = "left" | "right";
+
+// What is being dragged: items of one pane's connection.
+interface Drag { side: Side; conn: string; items: TransferItem[] }
+
+// A drop waiting for the user's "Başlat".
+interface Pending { from: Drag; conn: string; path: string }
+
+const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", s3_keys: "🪣", azblob_connstr: "🔷" };
+
+const crumbs = (path: string) => {
+  const segs = path ? path.split("/") : [];
+  return segs.map((name, i) => ({ name, path: segs.slice(0, i + 1).join("/") }));
+};
+
+const where = (conn: string, path: string) => `${conn}${path ? " / " + path.split("/").join(" / ") : ""}`;
+
+interface Loc { conn: string; path: string }
+
+function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload, onError }: {
+  side: Side;
+  conns: Connection[];
+  loc: Loc;
+  setLoc: (l: Loc) => void;
+  operate: boolean;
+  drag: Drag | null;
+  setDrag: (d: Drag | null) => void;
+  onDrop: (d: Drag, target: Loc | null) => void; // null = the other pane's open folder
+  reload: number;
+  onError: (e: unknown) => void;
+}) {
+  const { conn, path } = loc;
+  const setPath = (p: string) => setLoc({ conn, path: p });
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [error, setError] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [over, setOver] = useState<string | null>(null); // drop highlight: folder path, or "" for this folder
+
+  const load = useCallback(() => {
+    if (!conn) return;
+    setEntries(null);
+    setError("");
+    api.browse(conn, path).then((r) => setEntries(r.entries), (e) => {
+      if (e instanceof Unauthorized) onError(e);
+      setError((e as Error).message);
+      setEntries([]);
+    });
+  }, [conn, path, onError]);
+  useEffect(() => { load(); setSel(new Set()); }, [load, reload]);
+
+  const open = (p: string) => setPath(p);
+  const toggle = (p: string) => {
+    const s = new Set(sel);
+    if (s.has(p)) s.delete(p); else s.add(p);
+    setSel(s);
+  };
+
+  const dragStart = (e: DragEvent, en: Entry) => {
+    const picked = sel.has(en.path) && entries ? entries.filter((x) => sel.has(x.path)) : [en];
+    const d = { side, conn, items: picked.map((x) => ({ path: x.path, dir: x.dir })) };
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("text/plain", picked.map((x) => x.name).join(", "));
+    setDrag(d);
+  };
+  // Drops are accepted from the other pane, or between connections.
+  const accepts = drag !== null && (drag.side !== side || drag.conn !== conn);
+  const dragOver = (e: DragEvent, target: string) => {
+    if (!accepts) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    setOver(target);
+  };
+  const drop = (e: DragEvent, target: string) => {
+    if (!accepts) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOver(null);
+    if (drag) onDrop(drag, { conn, path: target });
+    setDrag(null);
+  };
+
+  const kind = conns.find((c) => c.name === conn)?.kind;
+  return (
+    <div className={"pane" + (over === "" ? " over" : "")}
+      onDragOver={(e) => dragOver(e, "")} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, path)}>
+      <div className="pane-head">
+        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: "" })} aria-label="Bulut">
+          {conns.map((c) => <option key={c.name} value={c.name}>{kindIcon[c.kind] ?? "☁️"} {c.name}</option>)}
+        </select>
+        <button className="secondary" onClick={load} title="Yenile">⟳</button>
+      </div>
+      {kind && <div className="muted small">{kindLabel[kind]}</div>}
+      <div className="crumbs">
+        <button className="link" onClick={() => open("")}>Ana klasör</button>
+        {crumbs(path).map((c) => <span key={c.path}> / <button className="link" onClick={() => open(c.path)}>{c.name}</button></span>)}
+      </div>
+      <ul className="files">
+        {path && (
+          <li className="file up" onClick={() => open(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")}>⬆ Üst klasör</li>
+        )}
+        {entries === null && <li className="muted">Yükleniyor…</li>}
+        {error && <li className="error">{error}</li>}
+        {entries?.length === 0 && !error && <li className="muted empty">Bu klasör boş. Dosyaları buraya sürükleyip bırakabilirsiniz.</li>}
+        {entries?.map((en) => (
+          <li key={en.path} className={"file" + (sel.has(en.path) ? " sel" : "") + (over === en.path ? " over" : "")}
+            draggable={operate} onDragStart={(e) => dragStart(e, en)} onDragEnd={() => setDrag(null)}
+            onDragOver={en.dir ? (e) => dragOver(e, en.path) : undefined}
+            onDragLeave={en.dir ? () => setOver(null) : undefined}
+            onDrop={en.dir ? (e) => drop(e, en.path) : undefined}
+            onDoubleClick={() => en.dir && open(en.path)}>
+            {operate && <input type="checkbox" checked={sel.has(en.path)} onChange={() => toggle(en.path)} aria-label="Seç" />}
+            <span className="icon">{en.dir ? "📁" : "📄"}</span>
+            {en.dir ? <button className="link name" onClick={() => open(en.path)}>{en.name}</button> : <span className="name">{en.name}</span>}
+            <span className="size">{en.size > 0 ? formatBytes(en.size) : ""}</span>
+          </li>
+        ))}
+      </ul>
+      {operate && sel.size > 0 && entries && (
+        <div className="pane-foot">
+          <span>{sel.size} öğe seçili</span>
+          <button onClick={() => {
+            onDrop({ side, conn, items: entries.filter((x) => sel.has(x.path)).map((x) => ({ path: x.path, dir: x.dir })) }, null);
+          }}>{side === "left" ? "Karşıya kopyala →" : "← Karşıya kopyala"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const stateLabel: Record<Transfer["state"], string> = {
+  listing: "hazırlanıyor", copying: "kopyalanıyor", done: "tamamlandı", partial: "kısmen tamamlandı", failed: "başarısız", canceled: "durduruldu",
+};
+const stateClass: Record<Transfer["state"], string> = {
+  listing: "queued", copying: "running", done: "ok", partial: "reauth", failed: "error", canceled: "",
+};
+
+function Progress({ t }: { t: Transfer }) {
+  const pct = t.bytes > 0 ? Math.min(100, (t.bytes_done / t.bytes) * 100)
+    : t.files > 0 ? ((t.files_done + t.skipped) / t.files) * 100 : t.finished ? 100 : 0;
+  return (
+    <div className="bar" title={`%${pct.toFixed(0)}`}><div style={{ width: `${t.finished && t.state === "done" ? 100 : pct}%` }} className={t.state} /></div>
+  );
+}
+
+function Transfers({ list, operate, onError }: { list: Transfer[]; operate: boolean; onError: (e: unknown) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <section className="card">
+      <h2>Aktarımlar</h2>
+      <ul className="transfers">
+        {list.map((t) => {
+          const r = t.request;
+          const names = r.items.map((i) => i.path.split("/").pop()).join(", ");
+          return (
+            <li key={t.id}>
+              <div className="row">
+                <strong className="ellipsis" title={names}>{names}</strong>
+                <span className={"badge " + stateClass[t.state]}>{stateLabel[t.state]}</span>
+              </div>
+              <div className="muted small">{r.source_connection} → {where(r.destination_connection, r.destination_path)}</div>
+              <Progress t={t} />
+              <div className="row small">
+                <span>
+                  {(t.files_done + t.skipped).toLocaleString("tr-TR")} / {t.files.toLocaleString("tr-TR")} dosya · {formatBytes(t.bytes_done)}
+                  {t.bytes > 0 && ` / ${formatBytes(t.bytes)}`}
+                  {t.skipped > 0 && ` · ${t.skipped} zaten vardı`}
+                </span>
+                {!t.finished && operate && (
+                  <button className="danger" onClick={() => api.cancelTransfer(t.id).catch(onError)}>Durdur</button>
+                )}
+              </div>
+              {t.current && !t.finished && <div className="muted small ellipsis">{t.current}</div>}
+              {t.errors?.length ? (
+                <details className="error small"><summary>{t.errors.length} hata</summary><ul>{t.errors.map((e) => <li key={e}>{e}</li>)}</ul></details>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export default function Files({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
+  const operate = can.operate(role);
+  const [conns, setConns] = useState<Connection[] | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [reload, setReload] = useState({ left: 0, right: 0 });
+  const [loc, setLoc] = useState<Record<Side, Loc>>({ left: { conn: "", path: "" }, right: { conn: "", path: "" } });
+  const locRef = useRef(loc);
+  locRef.current = loc;
+  const seen = useRef<Set<string> | null>(null); // finished transfers already handled
+
+  useEffect(() => {
+    api.connections().then((r) => {
+      const cs = r.connections.filter((c) => browsable(c.kind));
+      setConns(cs);
+      if (cs.length) setLoc({ left: { conn: cs[0].name, path: "" }, right: { conn: cs[Math.min(1, cs.length - 1)].name, path: "" } });
+    }, onError);
+  }, [onError]);
+
+  const poll = useCallback(() => api.transfers().then((r) => {
+    setTransfers(r.transfers);
+    // When a transfer ends, refresh the pane showing its destination.
+    const first = seen.current === null;
+    seen.current ??= new Set();
+    for (const t of r.transfers) {
+      if (!t.finished || seen.current.has(t.id)) continue;
+      seen.current.add(t.id);
+      if (first) continue;
+      for (const side of ["left", "right"] as Side[]) {
+        if (locRef.current[side].conn === t.request.destination_connection) setReload((x) => ({ ...x, [side]: x[side] + 1 }));
+      }
+    }
+  }, onError), [onError]);
+  const active = transfers.some((t) => !t.finished);
+  useEffect(() => {
+    poll();
+    const id = setInterval(poll, active ? 1500 : 10000);
+    return () => clearInterval(id);
+  }, [poll, active]);
+
+  const onDrop = (side: Side) => (d: Drag, target: Loc | null) => {
+    const t = target ?? loc[side === "left" ? "right" : "left"];
+    setPending({ from: d, conn: t.conn, path: t.path });
+  };
+
+  const start = async () => {
+    if (!pending) return;
+    const p = pending;
+    setPending(null);
+    try {
+      await api.startTransfer(p.from.conn, p.from.items, p.conn, p.path);
+      poll();
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  if (conns === null) return <p className="muted">Yükleniyor…</p>;
+  if (conns.length === 0) {
+    return (
+      <section className="card">
+        <h2>Dosyalar</h2>
+        <p>Henüz bir bulut bağlantınız yok. <strong>Bağlantılar</strong> sekmesinden OneDrive, Google Drive, S3 veya Azure ekleyin.</p>
+      </section>
+    );
+  }
+  const names = pending?.from.items.map((i) => i.path.split("/").pop()).join(", ");
+  return (
+    <>
+      <section className="card">
+        <h2>Dosyalar</h2>
+        <p className="muted">
+          {operate ? "Bir buluttaki dosya veya klasörü sürükleyip diğer buluttaki klasöre bırakın. Dosyalar doğrudan buluttan buluta aktarılır, bizde kopyası tutulmaz."
+            : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
+        </p>
+        {pending && (
+          <div className="confirm">
+            <span><strong>{names}</strong> → <strong>{where(pending.conn, pending.path)}</strong> klasörüne kopyalansın mı?</span>
+            <span className="form-actions">
+              <button onClick={start}>Başlat</button>
+              <button className="secondary" onClick={() => setPending(null)}>Vazgeç</button>
+            </span>
+          </div>
+        )}
+        <div className="panes">
+          {(["left", "right"] as Side[]).map((side) => (
+            <Pane key={side} side={side} conns={conns} loc={loc[side]} setLoc={(l) => setLoc((x) => ({ ...x, [side]: l }))} operate={operate} drag={drag} setDrag={setDrag} onDrop={onDrop(side)}
+              reload={reload[side]} onError={onError} />
+          ))}
+        </div>
+      </section>
+      <Transfers list={transfers} operate={operate} onError={onError} />
+    </>
+  );
+}

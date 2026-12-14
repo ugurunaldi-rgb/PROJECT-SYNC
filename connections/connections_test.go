@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -486,5 +487,56 @@ func TestEncryptionKeyValidate(t *testing.T) {
 	}
 	if connections.KeyFingerprint(make([]byte, 32)) == "" {
 		t.Fatal("fingerprint")
+	}
+}
+
+func TestBrowseS3(t *testing.T) {
+	m, _ := setup(t)
+	ctx := context.Background()
+	m.S3Endpoint = aws.ToString(s3fake.Client(t, "bkt").Options().BaseEndpoint)
+	c, err := m.Create(ctx, connections.Input{Name: name(t), Kind: connections.S3Keys, Meta: map[string]string{"region": "us-east-1"},
+		Secret: connections.Secret{AccessKeyID: "AKIAEXAMPLEKEY1234", SecretAccessKey: "s3-secret"}}, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	p, rel, err := m.OpenAt(ctx, c.Name, "bkt/Docs")
+	if err != nil || rel != "Docs" {
+		t.Fatalf("open at: %q %v", rel, err)
+	}
+	for _, k := range []string{"Docs/a.txt", "Docs/Sub/b.txt", "top.txt"} {
+		if _, err := p.Put(ctx, k, strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(path string) string {
+		es, err := m.Browse(ctx, c.Name, path)
+		if err != nil {
+			t.Fatalf("browse %q: %v", path, err)
+		}
+		var out []string
+		for _, e := range es {
+			s := e.Path
+			if e.Dir {
+				s += "/"
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := list(""); !strings.Contains(got, "bkt/") {
+		t.Fatalf("root = %s", got)
+	}
+	if got := list("bkt"); got != "bkt/Docs/,bkt/top.txt" {
+		t.Fatalf("bucket = %s", got)
+	}
+	if got := list("bkt/Docs"); got != "bkt/Docs/Sub/,bkt/Docs/a.txt" {
+		t.Fatalf("Docs = %s", got)
+	}
+	if _, err := m.Browse(ctx, c.Name, "bkt/../x"); err == nil {
+		t.Fatal("dot-dot accepted")
+	}
+	if _, _, err := m.OpenAt(ctx, c.Name, ""); !errors.Is(err, connections.ErrNeedFolder) {
+		t.Fatalf("root open: %v", err)
 	}
 }

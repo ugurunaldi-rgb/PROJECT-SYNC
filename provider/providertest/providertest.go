@@ -81,6 +81,38 @@ func Run(t *testing.T, newProvider Factory) {
 		}
 	})
 
+	t.Run("ListDir", func(t *testing.T) {
+		p := newProvider(t)
+		for _, k := range []string{"top.txt", "d/a.txt", "d/sub/b.txt", "d/sub/c.txt"} {
+			put(t, p, k, k)
+		}
+		level := func(dir string) string {
+			objs, err := provider.ListDir(ctx, p, dir)
+			if err != nil {
+				t.Fatalf("listdir %q: %v", dir, err)
+			}
+			var ks []string
+			for _, o := range objs {
+				k := o.Path
+				if o.IsDir {
+					k += "/"
+				}
+				ks = append(ks, k)
+			}
+			sort.Strings(ks)
+			return strings.Join(ks, ",")
+		}
+		if got := level(""); got != "d/,top.txt" {
+			t.Fatalf("root = %s", got)
+		}
+		if got := level("d"); got != "d/a.txt,d/sub/" {
+			t.Fatalf("d = %s", got)
+		}
+		if got := level("d/sub"); got != "d/sub/b.txt,d/sub/c.txt" {
+			t.Fatalf("d/sub = %s", got)
+		}
+	})
+
 	t.Run("Range", func(t *testing.T) {
 		p := newProvider(t)
 		put(t, p, "r", "0123456789")
