@@ -120,3 +120,13 @@ func TestUsageMetering(t *testing.T) {
 		t.Fatalf("bad month accepted: %d", code)
 	}
 }
+
+func TestHelpHidesStateURL(t *testing.T) {
+	t.Setenv("CLOUDSYNC_STATE_URL", "postgres://u:s3cret-pw@db/x")
+	for _, args := range [][]string{{"sync", "-h"}, {"pair", "list", "-h"}, {"worker", "-h"}} {
+		_, out, errOut := cli(args...)
+		if strings.Contains(out+errOut, "s3cret-pw") {
+			t.Fatalf("%v help leaks the DB password: %s", args, errOut)
+		}
+	}
+}

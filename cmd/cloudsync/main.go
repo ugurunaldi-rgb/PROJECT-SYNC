@@ -113,12 +113,16 @@ pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 	srcEP := fs.String("src-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the source")
 	dstEP := fs.String("dst-endpoint", "", "S3-compatible or Azure Blob endpoint URL for the destination")
 	quiet := fs.Bool("q", false, "only print the summary and errors")
-	stateURL := fs.String("state", os.Getenv("CLOUDSYNC_STATE_URL"), "Postgres URL for sync state (default: manifest in the destination)")
+	stateURL := fs.String("state", "", "Postgres URL for sync state (default: $CLOUDSYNC_STATE_URL, else a manifest in the destination)")
 	full := fs.Bool("full", false, "with --state: list everything instead of using the source delta token")
 	pairName := fs.String("pair", "", "sync pair name in the state DB (default: \"SRC -> DST\")")
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
+	}
+	if *stateURL == "" {
+		// Read the env after parsing so --help never prints the DB password.
+		*stateURL = os.Getenv("CLOUDSYNC_STATE_URL")
 	}
 	if len(pos) != 2 {
 		fmt.Fprintln(stderr, usage)
