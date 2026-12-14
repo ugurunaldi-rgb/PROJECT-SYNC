@@ -58,9 +58,9 @@ type Pair struct {
 func (db *DB) Pair(ctx context.Context, name, srcURI, dstURI string) (*Pair, error) {
 	p := &Pair{db: db}
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri) VALUES ($1, $2, $3)
-		ON CONFLICT (name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri
-		RETURNING id`, name, srcURI, dstURI).Scan(&p.ID)
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, org_id) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (org_id, name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri
+		RETURNING id`, name, srcURI, dstURI, OrgOf(ctx)).Scan(&p.ID)
 	return p, err
 }
 

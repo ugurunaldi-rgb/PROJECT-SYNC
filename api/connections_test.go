@@ -115,7 +115,7 @@ func TestOAuthStartAndCallback(t *testing.T) {
 		}
 		return resp.Header.Get("Location")
 	}
-	if loc := get("state=forged&code=x"); !strings.HasPrefix(loc, "/?tab=connections&conn_error=") {
+	if loc := get("state=forged&code=x"); !strings.HasPrefix(loc, "/app?tab=clouds&conn_error=") {
 		t.Fatalf("forged state: %s", loc)
 	}
 	// The user declined at Microsoft: the state is consumed and cannot be used later.

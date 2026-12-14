@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -195,6 +196,9 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Reconnect {
+		if _, ok := s.allowed(w, r, in.Name, "", pgstate.AccessWrite); !ok && !isAdmin(r) {
+			return
+		}
 		u, err := s.Conns.StartReconnect(r.Context(), in.Name, actorOf(r))
 		switch {
 		case errors.Is(err, pgstate.ErrConnNotFound):
@@ -241,7 +245,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 // single-use, expiring state (bound to the admin who started) authenticates it.
 func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	back := func(param, value string) {
-		http.Redirect(w, r, "/?tab=connections&"+param+"="+url.QueryEscape(value), http.StatusSeeOther)
+		http.Redirect(w, r, "/app?tab=clouds&"+param+"="+url.QueryEscape(value), http.StatusSeeOther)
 	}
 	if s.Conns == nil {
 		back("conn_error", "stored connections are disabled")
@@ -257,13 +261,15 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	c, actor, err := s.Conns.FinishOAuth(r.Context(), q.Get("state"), q.Get("code"))
 	if err != nil {
-		if actor != "" {
-			_ = s.DB.Audit(r.Context(), actor, "connection.oauth_fail", "", clientIP(r))
-		}
 		back("conn_error", err.Error())
 		return
 	}
-	_ = s.DB.Audit(r.Context(), actor, "connection.create", c.Name, clientIP(r))
+	ctx := pgstate.WithOrg(r.Context(), c.OrgID)
+	_ = s.DB.Audit(ctx, actor, "connection.create", c.Name, clientIP(r))
+	// A non-admin who connects their own cloud may use it right away.
+	if u, err := s.DB.UserByEmail(ctx, actor); err == nil && u.OrgID == c.OrgID && u.Role != string(auth.Admin) {
+		_ = s.DB.GrantAccess(ctx, u.ID, c.ID, pgstate.AccessWrite)
+	}
 	back("connected", c.Name)
 }
 

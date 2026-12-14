@@ -24,6 +24,7 @@ type Connection struct {
 	Health      string
 	HealthError string
 	HealthAt    *time.Time
+	OrgID       int64
 }
 
 var (
@@ -32,12 +33,12 @@ var (
 	ErrConnInUse    = errors.New("connection is used by a pair")
 )
 
-const connCols = "id, name, kind, meta, sealed, created_by, created_at, updated_at, health, health_error, health_at"
+const connCols = "id, name, kind, meta, sealed, created_by, created_at, updated_at, health, health_error, health_at, org_id"
 
 func scanConn(row pgx.Row) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Meta, &c.Sealed, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt,
-		&c.Health, &c.HealthError, &c.HealthAt)
+		&c.Health, &c.HealthError, &c.HealthAt, &c.OrgID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrConnNotFound
 	}
@@ -58,8 +59,8 @@ func (db *DB) CreateConnection(ctx context.Context, c Connection) (int64, error)
 		c.Meta = map[string]string{}
 	}
 	var id int64
-	err := db.pool.QueryRow(ctx, `INSERT INTO connections (name, kind, meta, sealed, created_by)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, c.Name, c.Kind, c.Meta, c.Sealed, c.CreatedBy).Scan(&id)
+	err := db.pool.QueryRow(ctx, `INSERT INTO connections (name, kind, meta, sealed, created_by, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, c.Name, c.Kind, c.Meta, c.Sealed, c.CreatedBy, OrgOf(ctx)).Scan(&id)
 	if pgCode(err) == "23505" {
 		return 0, ErrConnExists
 	}
@@ -101,11 +102,11 @@ func (db *DB) Connection(ctx context.Context, id int64) (Connection, error) {
 }
 
 func (db *DB) ConnectionByName(ctx context.Context, name string) (Connection, error) {
-	return scanConn(db.pool.QueryRow(ctx, "SELECT "+connCols+" FROM connections WHERE name = $1", name))
+	return scanConn(db.pool.QueryRow(ctx, "SELECT "+connCols+" FROM connections WHERE org_id = $2 AND name = $1", name, OrgOf(ctx)))
 }
 
 func (db *DB) Connections(ctx context.Context) ([]Connection, error) {
-	rows, err := db.pool.Query(ctx, "SELECT "+connCols+" FROM connections ORDER BY name")
+	rows, err := db.pool.Query(ctx, "SELECT "+connCols+" FROM connections WHERE org_id = $1 ORDER BY name", OrgOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +138,7 @@ func (db *DB) DeleteConnection(ctx context.Context, id int64) error {
 type OAuthState struct {
 	ConnName, Kind, Verifier, Actor string
 	Meta                            map[string]string
+	Org                             int64 // tenant that started the sign-in (set on Take)
 }
 
 // PutOAuthState stores a pending sign-in under the hash of its state value.
@@ -148,9 +150,9 @@ func (db *DB) PutOAuthState(ctx context.Context, stateHash string, s OAuthState,
 	if err != nil {
 		return err
 	}
-	_, err = db.pool.Exec(ctx, `INSERT INTO oauth_states (state_hash, conn_name, kind, meta, verifier, actor, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
-		stateHash, s.ConnName, s.Kind, s.Meta, s.Verifier, s.Actor, ttl.Seconds())
+	_, err = db.pool.Exec(ctx, `INSERT INTO oauth_states (state_hash, conn_name, kind, meta, verifier, actor, expires_at, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7), $8)`,
+		stateHash, s.ConnName, s.Kind, s.Meta, s.Verifier, s.Actor, ttl.Seconds(), OrgOf(ctx))
 	return err
 }
 
@@ -158,7 +160,7 @@ func (db *DB) PutOAuthState(ctx context.Context, stateHash string, s OAuthState,
 func (db *DB) TakeOAuthState(ctx context.Context, stateHash string) (OAuthState, error) {
 	var s OAuthState
 	err := db.pool.QueryRow(ctx, `DELETE FROM oauth_states WHERE state_hash = $1 AND expires_at > now()
-		RETURNING conn_name, kind, meta, verifier, actor`, stateHash).Scan(&s.ConnName, &s.Kind, &s.Meta, &s.Verifier, &s.Actor)
+		RETURNING conn_name, kind, meta, verifier, actor, org_id`, stateHash).Scan(&s.ConnName, &s.Kind, &s.Meta, &s.Verifier, &s.Actor, &s.Org)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, errors.New("sign-in expired or already used")
 	}

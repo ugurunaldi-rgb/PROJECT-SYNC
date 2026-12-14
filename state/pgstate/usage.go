@@ -16,8 +16,8 @@ type Usage struct {
 // RecordUsage appends a usage row for this pair.
 func (p *Pair) RecordUsage(ctx context.Context, u Usage) error {
 	_, err := p.db.pool.Exec(ctx, `
-		INSERT INTO usage (pair_id, pair_name, bytes_copied, objects_copied, objects_deleted, mode)
-		SELECT id, name, $2, $3, $4, $5 FROM sync_pairs WHERE id = $1`,
+		INSERT INTO usage (pair_id, pair_name, bytes_copied, objects_copied, objects_deleted, mode, org_id)
+		SELECT id, name, $2, $3, $4, $5, org_id FROM sync_pairs WHERE id = $1`,
 		p.ID, u.Bytes, u.Copied, u.Deleted, u.Mode)
 	return err
 }
@@ -56,8 +56,8 @@ func (db *DB) MonthlyUsage(ctx context.Context, month time.Time) (UsageTotal, []
 	to := from.AddDate(0, 1, 0)
 	rows, err := db.pool.Query(ctx, `
 		SELECT pair_id, pair_name, count(*), sum(bytes_copied)::bigint, sum(objects_copied)::bigint, sum(objects_deleted)::bigint
-		FROM usage WHERE run_at >= $1 AND run_at < $2
-		GROUP BY pair_id, pair_name ORDER BY sum(bytes_copied) DESC, pair_name`, from, to)
+		FROM usage WHERE run_at >= $1 AND run_at < $2 AND org_id = $3
+		GROUP BY pair_id, pair_name ORDER BY sum(bytes_copied) DESC, pair_name`, from, to, OrgOf(ctx))
 	if err != nil {
 		return UsageTotal{}, nil, err
 	}
@@ -114,7 +114,7 @@ const TransferUsageName = "Sürükle-bırak aktarımları"
 // (no pair: pair_id is NULL, mode "transfer").
 func (db *DB) RecordTransfer(ctx context.Context, bytes, files int64) error {
 	_, err := db.pool.Exec(ctx, `
-		INSERT INTO usage (pair_id, pair_name, bytes_copied, objects_copied, objects_deleted, mode)
-		VALUES (NULL, $1, $2, $3, 0, 'transfer')`, TransferUsageName, bytes, files)
+		INSERT INTO usage (pair_id, pair_name, bytes_copied, objects_copied, objects_deleted, mode, org_id)
+		VALUES (NULL, $1, $2, $3, 0, 'transfer', $4)`, TransferUsageName, bytes, files, OrgOf(ctx))
 	return err
 }

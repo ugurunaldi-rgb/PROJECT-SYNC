@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -64,6 +65,13 @@ type Server struct {
 	Open jobs.Opener
 	// Transfers runs drag-and-drop copies from the file browser; nil disables them.
 	Transfers *transfer.Manager
+	// DisableSignup closes public self-service sign-up (CLOUDSYNC_DISABLE_SIGNUP).
+	DisableSignup bool
+	// TrustProxy takes the client address from the last X-Forwarded-For
+	// entry, which the reverse proxy in front (Caddy) appends. Only set it
+	// when the server is reachable through that proxy alone
+	// (CLOUDSYNC_TRUST_PROXY=1).
+	TrustProxy bool
 
 	limiter limiter
 }
@@ -95,8 +103,12 @@ type Pair struct {
 	EncryptedSide string `json:"encrypted_side,omitempty"`
 	// Read-only, ignored on input: the latest run that moved data, and the
 	// state of a run in progress ("queued" or "running").
-	LastTransfer *pgstate.LastTransfer `json:"last_transfer,omitempty"`
-	Active       string                `json:"active,omitempty"`
+	// Input only (customer app): folders picked in the file browser. With a
+	// connection and no source/destination URI, the URI is built from them.
+	SourceFolder      *string               `json:"source_folder,omitempty"`
+	DestinationFolder *string               `json:"destination_folder,omitempty"`
+	LastTransfer      *pgstate.LastTransfer `json:"last_transfer,omitempty"`
+	Active            string                `json:"active,omitempty"`
 }
 
 func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
@@ -220,6 +232,9 @@ func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
+	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.Handle("GET /api/v1/org", s.need(auth.Read, s.getOrg))
+	api.Handle("PUT /api/v1/org", s.need(auth.Manage, s.putOrg))
 	// password-authenticated session, MFA pending allowed
 	api.Handle("GET /api/v1/auth/me", s.need(preMFA, s.me))
 	api.Handle("POST /api/v1/auth/logout", s.need(preMFA, s.logout))
@@ -245,7 +260,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
-	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Manage, s.oauthStart))
+	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Operate, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
 	api.Handle("POST /api/v1/users", s.need(auth.Manage, s.createUser))
@@ -258,6 +273,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
+	}
+	if s.TrustProxy {
+		return forwardedFor(secureHeaders(mux))
 	}
 	return secureHeaders(mux)
 }
@@ -373,6 +391,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.pairFolders(w, r, &p) {
+		return
+	}
 	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -399,6 +420,9 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Name != r.PathValue("name") {
 		fail(w, http.StatusBadRequest, "renaming is not supported")
+		return
+	}
+	if !s.pairFolders(w, r, &p) {
 		return
 	}
 	c, err := s.toConfig(r.Context(), p)
@@ -557,4 +581,24 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 		defer cancel()
 		return srv.Shutdown(sctx)
 	}
+}
+
+// forwardedFor replaces RemoteAddr with the address the proxy saw, so rate
+// limits and the audit log see real clients instead of the proxy.
+func forwardedFor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		xff := r.Header.Values("X-Forwarded-For")
+		if len(xff) > 0 {
+			last := xff[len(xff)-1]
+			if i := strings.LastIndexByte(last, ','); i >= 0 {
+				last = last[i+1:]
+			}
+			if ip := net.ParseIP(strings.TrimSpace(last)); ip != nil {
+				r2 := *r
+				r2.RemoteAddr = net.JoinHostPort(ip.String(), "0")
+				r = &r2
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

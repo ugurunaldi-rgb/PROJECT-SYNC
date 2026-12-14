@@ -164,3 +164,35 @@ CREATE TABLE IF NOT EXISTS connection_access (
     root    text NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, conn_id)
 );
+
+-- v13: tenancy. Every customer (a company or a person) is an org; users,
+-- connections, pairs, usage and audit rows belong to one. Rows that existed
+-- before stay in org 1. Names are unique per org.
+CREATE TABLE IF NOT EXISTS orgs (
+    id          bigserial PRIMARY KEY,
+    name        text NOT NULL,
+    kind        text NOT NULL DEFAULT 'company' CHECK (kind IN ('company', 'personal')),
+    require_mfa boolean NOT NULL DEFAULT false,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO orgs (id, name, kind, require_mfa) VALUES (1, 'Varsayılan', 'company', true) ON CONFLICT (id) DO NOTHING;
+SELECT setval('orgs_id_seq', GREATEST((SELECT max(id) FROM orgs), 1));
+ALTER TABLE users        ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE connections  ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE sync_pairs   ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE usage        ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE audit_log    ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS org_id bigint NOT NULL DEFAULT 1 REFERENCES orgs(id) ON DELETE CASCADE;
+ALTER TABLE users        ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE connections  ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE sync_pairs   ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE usage        ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE audit_log    ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE oauth_states ALTER COLUMN org_id DROP DEFAULT;
+ALTER TABLE sync_pairs  DROP CONSTRAINT IF EXISTS sync_pairs_name_key;
+ALTER TABLE connections DROP CONSTRAINT IF EXISTS connections_name_key;
+CREATE UNIQUE INDEX IF NOT EXISTS sync_pairs_org_name  ON sync_pairs(org_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS connections_org_name ON connections(org_id, name);
+CREATE INDEX IF NOT EXISTS usage_org_run ON usage(org_id, run_at);
+CREATE INDEX IF NOT EXISTS audit_org ON audit_log(org_id, id DESC);
+CREATE INDEX IF NOT EXISTS users_org ON users(org_id);

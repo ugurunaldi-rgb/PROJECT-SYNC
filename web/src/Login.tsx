@@ -1,10 +1,16 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { link } from "./nav";
+import "./landing.css";
 import QRCode from "qrcode";
 import { api, type Me } from "./api";
 
-export function Login({ onDone }: { onDone: (me: Me) => void }) {
+// AuthPage is the public sign-in and sign-up screen.
+export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (me: Me) => void }) {
+  const signup = mode === "signup";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [type, setType] = useState<"personal" | "company">("personal");
+  const [company, setCompany] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -12,7 +18,7 @@ export function Login({ onDone }: { onDone: (me: Me) => void }) {
     setBusy(true);
     setError("");
     try {
-      onDone(await api.login(email, password));
+      onDone(signup ? await api.signup(email, password, type, company) : await api.login(email, password));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -20,19 +26,47 @@ export function Login({ onDone }: { onDone: (me: Me) => void }) {
     }
   };
   return (
-    <form className="card login" onSubmit={submit}>
-      <h1>PROJECT SYNC</h1>
-      <label>
-        E-posta
-        <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
-      </label>
-      <label>
-        Parola
-        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>Giriş</button>
-    </form>
+    <AuthShell>
+      <form className="auth-card" onSubmit={submit}>
+        <h1>{signup ? "Ücretsiz hesap açın" : "Tekrar hoş geldiniz"}</h1>
+        <p className="muted">{signup ? "Bir dakikada başlayın; kredi kartı gerekmez." : "Bulutlarınıza erişmek için giriş yapın."}</p>
+        {signup && (
+          <div className="seg" role="radiogroup" aria-label="Hesap türü">
+            <button type="button" className={type === "personal" ? "on" : ""} onClick={() => setType("personal")}>Kişisel</button>
+            <button type="button" className={type === "company" ? "on" : ""} onClick={() => setType("company")}>Şirket</button>
+          </div>
+        )}
+        {signup && type === "company" && (
+          <label>Şirket adı<input value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="organization" required /></label>
+        )}
+        <label>E-posta<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
+        <label>Parola{signup && " (en az 12 karakter)"}
+          <input type="password" autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 12 : undefined}
+            value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button type="submit" className="btn primary" disabled={busy}>{signup ? "Hesap oluştur" : "Giriş yap"}</button>
+        <p className="switch">
+          {signup ? <>Hesabınız var mı? <a {...link("/giris")}>Giriş yapın</a></> : <>Hesabınız yok mu? <a {...link("/kayit")}>Ücretsiz kaydolun</a></>}
+        </p>
+      </form>
+    </AuthShell>
+  );
+}
+
+export function AuthShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth-page">
+      <aside className="auth-side">
+        <a className="brand" {...link("/")}><span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC</a>
+        <div>
+          <h2>Tüm bulutlarınız tek ekranda.</h2>
+          <p>OneDrive, Google Drive, Amazon S3 ve daha fazlası arasında dosyalarınızı sürükleyip bırakın. Dosyalarınız bizde saklanmaz.</p>
+        </div>
+        <p className="small">Güvenli bağlantı · İsteğe bağlı iki adımlı doğrulama</p>
+      </aside>
+      <main className="auth-main">{children}</main>
+    </div>
   );
 }
 
@@ -65,7 +99,8 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
     }
   };
   return (
-    <form className="card login" onSubmit={submit}>
+    <AuthShell>
+    <form className="auth-card" onSubmit={submit}>
       <h1>İki adımlı doğrulama</h1>
       {!me.mfa_enrolled && (
         <>
@@ -89,8 +124,9 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
           onChange={(e) => setCode(e.target.value)} autoFocus required />
       </label>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>Doğrula</button>
+      <button type="submit" className="btn primary" disabled={busy}>Doğrula</button>
       <button type="button" className="link" onClick={onCancel}>Farklı hesapla giriş</button>
     </form>
+    </AuthShell>
   );
 }

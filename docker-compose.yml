@@ -3,6 +3,10 @@
 #   docker compose up -d --build
 #   docker compose run --rm -it serve user add admin@example.com --role admin
 # Put the panel behind a TLS reverse proxy: session cookies are Secure-only.
+# Public website with automatic HTTPS (see docs/DEPLOY.md):
+#   set CLOUDSYNC_DOMAIN, ACME_EMAIL, CLOUDSYNC_PUBLIC_URL=https://DOMAIN and
+#   CLOUDSYNC_TRUST_PROXY=1 in .env, then
+#   docker compose --profile public up -d --build
 services:
   db:
     image: postgres:16-alpine
@@ -41,5 +45,21 @@ services:
     read_only: true
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2-alpine
+    profiles: [public]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      CLOUDSYNC_DOMAIN: ${CLOUDSYNC_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [serve]
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

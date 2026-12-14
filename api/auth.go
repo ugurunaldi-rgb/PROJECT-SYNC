@@ -77,7 +77,12 @@ func (s *Server) need(action auth.Action, h http.HandlerFunc) http.Handler {
 				return
 			}
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
+		ctx := context.WithValue(r.Context(), ctxKey{}, p)
+		org := pgstate.DefaultOrg // API token: the operator's own org
+		if p.user != nil {
+			org = p.user.OrgID
+		}
+		h(w, r.WithContext(pgstate.WithOrg(ctx, org)))
 	})
 }
 
@@ -185,10 +190,11 @@ func decodeInto(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 type meResponse struct {
-	Email       string `json:"email"`
-	Role        string `json:"role"`
-	MFAEnrolled bool   `json:"mfa_enrolled"`
-	MFAOK       bool   `json:"mfa_ok"`
+	Email       string       `json:"email"`
+	Role        string       `json:"role"`
+	MFAEnrolled bool         `json:"mfa_enrolled"`
+	MFAOK       bool         `json:"mfa_ok"`
+	Org         *pgstate.Org `json:"org,omitempty"`
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -216,19 +222,40 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !auth.CheckPassword(u.PasswordHash, in.Password) || u.Disabled {
 		s.limiter.fail(keys...)
-		_ = s.DB.Audit(r.Context(), email, "login.fail", "", clientIP(r))
+		if u.ID != 0 {
+			_ = s.DB.Audit(pgstate.WithOrg(r.Context(), u.OrgID), email, "login.fail", "", clientIP(r))
+		}
 		fail(w, http.StatusUnauthorized, "wrong email or password")
 		return
 	}
 	s.limiter.reset(keys[0])
-	token, hash := auth.NewToken()
-	if err := s.DB.CreateSession(r.Context(), hash, u.ID, sessionTTL); err != nil {
+	s.startSession(w, r, u, "login.password")
+}
+
+// startSession signs u in. MFA is asked when the user enrolled it or their
+// account requires it; otherwise the session is complete at once.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u pgstate.User, event string) {
+	ctx := pgstate.WithOrg(r.Context(), u.OrgID)
+	org, err := s.DB.Org(ctx, u.OrgID)
+	if err != nil {
 		s.internal(w, err)
 		return
 	}
+	token, hash := auth.NewToken()
+	if err := s.DB.CreateSession(ctx, hash, u.ID, sessionTTL); err != nil {
+		s.internal(w, err)
+		return
+	}
+	mfaOK := !u.MFAEnrolled && !org.RequireMFA
+	if mfaOK {
+		if err := s.DB.MarkSessionMFA(ctx, hash); err != nil {
+			s.internal(w, err)
+			return
+		}
+	}
 	s.setCookie(w, token)
-	_ = s.DB.Audit(r.Context(), u.Email, "login.password", "", clientIP(r))
-	writeJSON(w, 200, meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled})
+	_ = s.DB.Audit(ctx, u.Email, event, "", clientIP(r))
+	writeJSON(w, 200, meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, Org: &org})
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +264,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, meResponse{Email: p.actor, Role: string(p.role), MFAEnrolled: true, MFAOK: true})
 		return
 	}
-	writeJSON(w, 200, meResponse{Email: p.user.Email, Role: p.user.Role, MFAEnrolled: p.user.MFAEnrolled, MFAOK: p.mfaOK})
+	org, err := s.DB.Org(r.Context(), p.user.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, meResponse{Email: p.user.Email, Role: p.user.Role, MFAEnrolled: p.user.MFAEnrolled, MFAOK: p.mfaOK, Org: &org})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -414,6 +446,9 @@ func (s *Server) targetUser(w http.ResponseWriter, r *http.Request) (pgstate.Use
 		return pgstate.User{}, false
 	}
 	u, err := s.DB.UserByID(r.Context(), id)
+	if err == nil && u.OrgID != pgstate.OrgOf(r.Context()) {
+		err = pgstate.ErrUserNotFound // another customer's user
+	}
 	if errors.Is(err, pgstate.ErrUserNotFound) {
 		fail(w, http.StatusNotFound, "user not found")
 		return u, false

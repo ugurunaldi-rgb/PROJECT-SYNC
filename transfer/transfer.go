@@ -36,6 +36,7 @@ type Request struct {
 	Items   []Item `json:"items"`
 	DstConn string `json:"destination_connection"`
 	DstPath string `json:"destination_path"` // folder to drop into
+	Org     int64  `json:"-"`                // tenant that started it (set by the API)
 }
 
 // States of a transfer.

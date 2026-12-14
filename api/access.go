@@ -2,10 +2,12 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -114,4 +116,46 @@ func cleanRoot(p string) (string, error) {
 		}
 	}
 	return p, nil
+}
+
+// pairFolders fills a pair's URIs from folders picked in the file browser,
+// keeps customers off the server's own credentials, and for non-admins checks
+// they may read the source and write the destination.
+func (s *Server) pairFolders(w http.ResponseWriter, r *http.Request, p *Pair) bool {
+	side := func(conn string, folder *string, uri *string, level string) bool {
+		if conn == "" {
+			// The server's own credentials and disks belong to the platform
+			// operator (org 1); customers always use their own connections.
+			if pgstate.OrgOf(r.Context()) != pgstate.DefaultOrg {
+				fail(w, http.StatusForbidden, "choose one of your clouds for both sides")
+				return false
+			}
+			return true
+		}
+		c, err := s.DB.ConnectionByName(r.Context(), conn)
+		if err != nil {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("connection %q: %v", conn, err))
+			return false
+		}
+		if folder != nil && *uri == "" {
+			u, err := connections.URIFor(c.Kind, *folder)
+			if err != nil {
+				fail(w, http.StatusBadRequest, err.Error())
+				return false
+			}
+			*uri = u
+		}
+		if isAdmin(r) {
+			return true
+		}
+		f, ok := connections.FolderOf(c.Kind, *uri)
+		if !ok {
+			fail(w, http.StatusForbidden, errNoAccess.Error())
+			return false
+		}
+		_, ok = s.allowed(w, r, conn, f, level)
+		return ok
+	}
+	return side(p.SrcConnection, p.SourceFolder, &p.Source, pgstate.AccessRead) &&
+		side(p.DstConnection, p.DestinationFolder, &p.Destination, pgstate.AccessWrite)
 }

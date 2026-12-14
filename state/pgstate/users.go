@@ -22,13 +22,14 @@ type User struct {
 	Disabled     bool      `json:"disabled"`
 	CreatedAt    time.Time `json:"created_at"`
 	MFAEnrolled  bool      `json:"mfa_enrolled"`
+	OrgID        int64     `json:"-"`
 }
 
-const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at"
+const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id"
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt, &u.OrgID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
@@ -39,8 +40,8 @@ func scanUser(row pgx.Row) (User, error) {
 func NormalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
 func (db *DB) CreateUser(ctx context.Context, email, passwordHash, role string) (User, error) {
-	return scanUser(db.pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING `+userCols,
-		NormalizeEmail(email), passwordHash, role))
+	return scanUser(db.pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, role, org_id) VALUES ($1, $2, $3, $4) RETURNING `+userCols,
+		NormalizeEmail(email), passwordHash, role, OrgOf(ctx)))
 }
 
 func (db *DB) UserByEmail(ctx context.Context, email string) (User, error) {
@@ -52,7 +53,7 @@ func (db *DB) UserByID(ctx context.Context, id int64) (User, error) {
 }
 
 func (db *DB) Users(ctx context.Context) ([]User, error) {
-	rows, err := db.pool.Query(ctx, "SELECT "+userCols+" FROM users ORDER BY email")
+	rows, err := db.pool.Query(ctx, "SELECT "+userCols+" FROM users WHERE org_id = $1 ORDER BY email", OrgOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func (db *DB) Users(ctx context.Context) ([]User, error) {
 
 func (db *DB) CountAdmins(ctx context.Context) (int, error) {
 	var n int
-	err := db.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled").Scan(&n)
+	err := db.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled AND org_id = $1", OrgOf(ctx)).Scan(&n)
 	return n, err
 }
 
@@ -147,7 +148,7 @@ func (db *DB) Session(ctx context.Context, tokenHash string) (Session, User, err
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`, tokenHash)
 	var u User
-	err := row.Scan(&s.MFAOK, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt)
+	err := row.Scan(&s.MFAOK, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt, &u.OrgID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, u, ErrUserNotFound
 	}
@@ -191,12 +192,12 @@ type AuditEntry struct {
 }
 
 func (db *DB) Audit(ctx context.Context, actor, action, target, ip string) error {
-	_, err := db.pool.Exec(ctx, "INSERT INTO audit_log (actor, action, target, ip) VALUES ($1, $2, $3, $4)", actor, action, target, ip)
+	_, err := db.pool.Exec(ctx, "INSERT INTO audit_log (actor, action, target, ip, org_id) VALUES ($1, $2, $3, $4, $5)", actor, action, target, ip, OrgOf(ctx))
 	return err
 }
 
 func (db *DB) AuditLog(ctx context.Context, limit int) ([]AuditEntry, error) {
-	rows, err := db.pool.Query(ctx, "SELECT id, at, actor, action, target, ip FROM audit_log ORDER BY id DESC LIMIT $1", limit)
+	rows, err := db.pool.Query(ctx, "SELECT id, at, actor, action, target, ip FROM audit_log WHERE org_id = $2 ORDER BY id DESC LIMIT $1", limit, OrgOf(ctx))
 	if err != nil {
 		return nil, err
 	}
