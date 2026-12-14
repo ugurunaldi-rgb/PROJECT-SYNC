@@ -15,7 +15,9 @@ type orgKey struct{}
 
 // WithOrg scopes ctx to a tenant: every name lookup, list and insert in this
 // package then uses org id. The API sets it from the signed-in user.
-func WithOrg(ctx context.Context, id int64) context.Context { return context.WithValue(ctx, orgKey{}, id) }
+func WithOrg(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, orgKey{}, id)
+}
 
 // OrgOf returns ctx's tenant (DefaultOrg when unset: CLI and workers).
 func OrgOf(ctx context.Context) int64 {
