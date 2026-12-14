@@ -79,7 +79,7 @@ would exceed `--max-delete` is cancelled for a person to look at; other failures
 Set `CLOUDSYNC_WEBHOOK_URL` on workers to get a JSON POST when a pair starts failing (`run_failed`) and
 when it recovers (`run_recovered`); retries of a failing pair stay quiet. The body includes `text`/`content`,
 so Slack, Discord, Google Chat and Mattermost incoming webhooks work directly. `ntfy+https://ntfy.sh/TOPIC`
-sends ntfy push notifications instead. `cloudsync notify-test` sends a sample event.
+sends ntfy push notifications instead. `cloudsync notify-test` sends a test notification.
 
 ### REST API, web panel and users
 

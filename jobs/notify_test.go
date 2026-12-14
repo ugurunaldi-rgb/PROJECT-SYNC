@@ -70,3 +70,10 @@ func TestNtfy(t *testing.T) {
 		t.Fatal("plain URL should be a webhook")
 	}
 }
+
+func TestTestMessage(t *testing.T) {
+	title, body := message(Event{Event: "test"})
+	if strings.Contains(title+body, "başarısız") || !strings.Contains(title, "deneme") {
+		t.Fatalf("%q %q", title, body)
+	}
+}
