@@ -26,6 +26,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
@@ -34,13 +35,14 @@ import (
 
 // Kinds of connection.
 const (
-	OneDriveApp   = "onedrive_app"   // Entra app registration, application permissions (client credentials)
-	OneDriveOAuth = "onedrive_oauth" // a user's delegated sign-in (refresh token)
-	S3Keys        = "s3_keys"        // AWS access key
-	S3Role        = "s3_role"        // AWS IAM role assumed with an external ID (preferred, MVP-SPEC §6)
-	AzureConnStr  = "azblob_connstr" // Azure Storage connection string / SAS
-	GDriveOAuth   = "gdrive_oauth"   // a user's Google sign-in (refresh token)
-	EncKey        = "encryption_key" // customer key for client-side encryption (32 bytes, base64)
+	OneDriveApp   = "onedrive_app"        // Entra app registration, application permissions (client credentials)
+	OneDriveOAuth = "onedrive_oauth"      // a user's delegated sign-in (refresh token)
+	S3Keys        = "s3_keys"             // AWS access key
+	S3Role        = "s3_role"             // AWS IAM role assumed with an external ID (preferred, MVP-SPEC §6)
+	AzureConnStr  = "azblob_connstr"      // Azure Storage connection string / SAS
+	GDriveOAuth   = "gdrive_oauth"        // a user's Google sign-in (refresh token)
+	EncKey        = "encryption_key"      // customer key for client-side encryption (32 bytes, base64)
+	GCSAccount    = "gcs_service_account" // Google Cloud service account key and/or impersonation (MVP-SPEC §6)
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -54,18 +56,21 @@ func Scheme(kind string) string {
 		return "az"
 	case GDriveOAuth:
 		return "gdrive"
+	case GCSAccount:
+		return "gs"
 	}
 	return ""
 }
 
 // Secret is the sealed part of a connection.
 type Secret struct {
-	ClientSecret     string `json:"client_secret,omitempty"`
-	RefreshToken     string `json:"refresh_token,omitempty"`
-	AccessKeyID      string `json:"access_key_id,omitempty"`
-	SecretAccessKey  string `json:"secret_access_key,omitempty"`
-	ConnectionString string `json:"connection_string,omitempty"`
-	EncryptionKey    string `json:"encryption_key,omitempty"` // base64, 32 bytes
+	ClientSecret       string `json:"client_secret,omitempty"`
+	RefreshToken       string `json:"refresh_token,omitempty"`
+	AccessKeyID        string `json:"access_key_id,omitempty"`
+	SecretAccessKey    string `json:"secret_access_key,omitempty"`
+	ConnectionString   string `json:"connection_string,omitempty"`
+	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
+	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
 }
 
 // decodeKey parses an encryption key (standard or URL base64, 32 bytes).
@@ -127,6 +132,7 @@ type Manager struct {
 	GoogleAuthURL, GoogleTokenURL string // defaults: Google's OAuth endpoints (overridden in tests)
 	DriveURL                      string // default https://www.googleapis.com/drive/v3 (account lookup)
 	S3Endpoint                    string // file browser's S3 service URL ("" = AWS; tests use a fake)
+	GCSEndpoint                   string // file browser's Cloud Storage URL ("" = Google)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -185,7 +191,7 @@ func Validate(in Input) error {
 	}
 	for k := range in.Meta {
 		switch k {
-		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id":
+		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id":
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -220,6 +226,23 @@ func Validate(in Input) error {
 		if _, err := decodeKey(in.Secret.EncryptionKey); err != nil {
 			return err
 		}
+	case GCSAccount:
+		imp := strings.TrimSpace(in.Meta["impersonate"])
+		if imp != "" && !strings.HasSuffix(imp, ".iam.gserviceaccount.com") {
+			return errors.New("impersonate must be a service account email (NAME@PROJECT.iam.gserviceaccount.com)")
+		}
+		if in.Secret.ServiceAccountJSON == "" {
+			if imp == "" {
+				return errors.New("give a service account key (JSON), a service account to impersonate, or both")
+			}
+			if strings.TrimSpace(in.Meta["project_id"]) == "" {
+				return errors.New("project_id is required when no key file is given")
+			}
+			return nil
+		}
+		if _, err := parseServiceAccount(in.Secret.ServiceAccountJSON); err != nil {
+			return err
+		}
 	case OneDriveOAuth, GDriveOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
@@ -247,6 +270,19 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 		c.Meta["account"] = mask(in.Secret.AccessKeyID)
 		if k, err := decodeKey(in.Secret.EncryptionKey); err == nil {
 			c.Meta["account"] = "anahtar " + KeyFingerprint(k)
+		}
+	}
+	if in.Kind == GCSAccount {
+		if c.Meta == nil {
+			c.Meta = map[string]string{}
+		}
+		sa, _ := parseServiceAccount(in.Secret.ServiceAccountJSON)
+		c.Meta["account"] = sa.ClientEmail
+		if c.Meta["project_id"] == "" {
+			c.Meta["project_id"] = sa.ProjectID
+		}
+		if imp := c.Meta["impersonate"]; imp != "" {
+			c.Meta["account"] = imp
 		}
 	}
 	id, err := m.DB.CreateConnection(ctx, c)
@@ -294,6 +330,12 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 		return st, err
 	case AzureConnStr:
 		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
+	case GCSAccount:
+		cl, err := m.gcsClient(ctx, c, sec, endpoint)
+		if err != nil {
+			return nil, err
+		}
+		return gcs.New(cl, u.Host, u.Path), nil
 	case GDriveOAuth:
 		if m.Google.ClientID == "" {
 			return nil, errors.New("Google Drive connections need CLOUDSYNC_GOOGLE_CLIENT_ID/SECRET on the worker")

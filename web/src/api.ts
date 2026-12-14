@@ -21,7 +21,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account";
 
 export interface Connection {
   name: string;
@@ -56,11 +56,12 @@ export interface ConnSecret {
   secret_access_key?: string;
   connection_string?: string;
   encryption_key?: string;
+  service_account_json?: string;
 }
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -177,7 +178,7 @@ export interface Transfer {
 }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "s3_keys", "s3_role", "azblob_connstr"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(k);
 
 export class Unauthorized extends Error {}
 

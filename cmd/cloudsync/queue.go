@@ -320,7 +320,7 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY"),
 		Google: connections.GoogleApp{ClientID: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_ID"),
 			ClientSecret: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_SECRET")},
-		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT")}
+		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT")}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
 		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
 		m.Google.RedirectURL = m.MS.RedirectURL
