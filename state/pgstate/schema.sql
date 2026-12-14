@@ -143,3 +143,9 @@ CREATE INDEX IF NOT EXISTS run_log_pair ON run_log(pair_id, id DESC);
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'mirror';
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS conflict_policy text NOT NULL DEFAULT '';
 ALTER TABLE run_log ADD COLUMN IF NOT EXISTS conflicts jsonb NOT NULL DEFAULT '[]';
+
+-- v10: client-side encryption. crypt_conn_id is an encryption_key connection;
+-- crypt_side: '' (none), 'dst' (encrypt what is written to the destination)
+-- or 'src' (the source holds encrypted objects: decrypt them, e.g. a restore).
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS crypt_conn_id bigint REFERENCES connections(id) ON DELETE RESTRICT;
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS crypt_side text NOT NULL DEFAULT '';

@@ -14,12 +14,14 @@ export interface Pair {
   source_connection?: string;
   destination_connection?: string;
   mode?: "mirror" | "bisync";
+  encryption_key?: string;
+  encrypted_side?: "destination" | "source";
   conflict_policy?: string;
   last_transfer?: { at: string; bytes: number; objects_copied: number; objects_deleted: number };
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key";
 
 export interface Connection {
   name: string;
@@ -49,11 +51,12 @@ export interface ConnSecret {
   access_key_id?: string;
   secret_access_key?: string;
   connection_string?: string;
+  encryption_key?: string;
 }
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -201,10 +204,10 @@ export const api = {
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
     const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
-      source_connection, destination_connection, mode, conflict_policy } = pair;
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
     return call<Pair>("PUT", p(name), {
       name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
-      source_connection, destination_connection, mode, conflict_policy,
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side,
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),

@@ -7,7 +7,11 @@ export const kindLabel: Record<ConnKind, string> = {
   s3_keys: "Amazon S3 (erişim anahtarı)",
   azblob_connstr: "Azure Blob (bağlantı dizesi)",
   gdrive_oauth: "Google Drive (Google oturumu)",
+  encryption_key: "Şifreleme anahtarı (uçtan uca)",
 };
+
+// newKey makes a random 256-bit key in the browser (base64).
+const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth"> | "microsoft_sign_in" | "google_sign_in";
 const signInLabel = { microsoft_sign_in: "Microsoft ile oturum aç", google_sign_in: "Google ile oturum aç" };
@@ -63,6 +67,8 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         if (f.region?.trim()) meta.region = f.region.trim();
         secret.access_key_id = f.access_key_id?.trim();
         secret.secret_access_key = f.secret_access_key;
+      } else if (kind === "encryption_key") {
+        secret.encryption_key = f.encryption_key?.trim();
       } else {
         secret.connection_string = f.connection_string;
       }
@@ -88,6 +94,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
             <option value="onedrive_app">{kindLabel.onedrive_app}</option>
             <option value="s3_keys">{kindLabel.s3_keys}</option>
             <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
+            <option value="encryption_key">{kindLabel.encryption_key}</option>
           </select>
         </label>
         <label>
@@ -105,7 +112,16 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
           field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
         ]}
         {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
+        {kind === "encryption_key" && (
+          <label>
+            Anahtar (base64, 32 bayt)
+            <input type="text" autoComplete="off" value={f.encryption_key ?? ""} required className="mono"
+              onChange={(e) => setF({ ...f, encryption_key: e.target.value })} />
+            <button type="button" className="secondary" onClick={() => setF({ ...f, encryption_key: newKey() })}>Rastgele anahtar oluştur</button>
+          </label>
+        )}
       </div>
+      {kind === "encryption_key" && <p className="warn">Bu anahtarı kaydetmeden önce kopyalayıp güvenli bir yere (parola yöneticisi, kasadaki çıktı) saklayın. Anahtar olmadan şifreli yedekler hiçbir şekilde açılamaz; kaydedildikten sonra panelde bir daha gösterilmez.</p>}
       <p className="hint">
         {redirect
           ? `${kind === "google_sign_in" ? "Google" : "Microsoft"} oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez.`

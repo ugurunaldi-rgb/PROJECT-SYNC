@@ -25,6 +25,8 @@ type PairConfig struct {
 	SrcConn, DstConn         *int64 // stored connections; nil = worker environment
 	Mode                     string // ModeMirror (default) or ModeBisync
 	ConflictPolicy           string // bisync only; "" = last_writer_wins
+	CryptConn                *int64 // encryption_key connection; nil = no client-side encryption
+	CryptSide                string // "dst" (encrypt on write) or "src" (decrypt on read)
 }
 
 // Pair modes.
@@ -34,13 +36,13 @@ const (
 )
 
 const pairCols = `id, name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete,
-	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy`
+	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side`
 
 func scanPair(row pgx.Row) (PairConfig, error) {
 	var c PairConfig
 	var secs int
 	err := row.Scan(&c.ID, &c.Name, &c.Src, &c.Dst, &c.SrcEndpoint, &c.DstEndpoint, &c.Delete, &c.MaxDelete,
-		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy)
+		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrPairNotFound
@@ -55,17 +57,18 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 	var id int64
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
 			src_endpoint = EXCLUDED.src_endpoint, dst_endpoint = EXCLUDED.dst_endpoint,
 			delete_missing = EXCLUDED.delete_missing, max_delete = EXCLUDED.max_delete,
 			interval_seconds = EXCLUDED.interval_seconds, enabled = EXCLUDED.enabled,
 			src_conn_id = EXCLUDED.src_conn_id, dst_conn_id = EXCLUDED.dst_conn_id,
-			mode = EXCLUDED.mode, conflict_policy = EXCLUDED.conflict_policy
+			mode = EXCLUDED.mode, conflict_policy = EXCLUDED.conflict_policy,
+			crypt_conn_id = EXCLUDED.crypt_conn_id, crypt_side = EXCLUDED.crypt_side
 		RETURNING id`,
 		c.Name, c.Src, c.Dst, c.SrcEndpoint, c.DstEndpoint, c.Delete, c.MaxDelete, int(c.Interval/time.Second), c.Enabled,
-		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy).Scan(&id)
+		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide).Scan(&id)
 	return id, err
 }
 

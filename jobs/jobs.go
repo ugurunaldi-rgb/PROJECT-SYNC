@@ -19,12 +19,16 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
 
 // Opener resolves a pair URI to an adapter (provider/registry.Open in production).
 type Opener func(ctx context.Context, uri, endpoint string) (provider.Provider, error)
+
+// KeyFunc returns the customer key of an encryption_key connection (connections.Manager.Key).
+type KeyFunc func(ctx context.Context, connID int64) ([]byte, error)
 
 // ConnOpener opens uri with a stored connection's credentials (connections.Manager.Open).
 type ConnOpener func(ctx context.Context, connID int64, uri, endpoint string) (provider.Provider, error)
@@ -60,6 +64,7 @@ type syncWorker struct {
 	db        *pgstate.DB
 	open      Opener
 	openConn  ConnOpener
+	key       KeyFunc
 	transfers int
 	notify    Notifier
 	logf      func(format string, args ...any)
@@ -148,7 +153,7 @@ func conflictEvent(cfg pgstate.PairConfig, cs []syncer.Conflict) Event {
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) (*syncer.Result, error) {
-	src, dst, err := openSides(ctx, cfg, w.open, w.openConn)
+	src, dst, err := openSides(ctx, cfg, w.open, w.openConn, w.key)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +188,7 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 
 // openSides opens both ends of a pair: each with its stored connection, or
 // else with this process's own environment credentials.
-func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openConn ConnOpener) (src, dst provider.Provider, err error) {
+func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openConn ConnOpener, key KeyFunc) (src, dst provider.Provider, err error) {
 	side := func(conn *int64, uri, endpoint string) (provider.Provider, error) {
 		if conn == nil {
 			return open(ctx, uri, endpoint)
@@ -199,7 +204,25 @@ func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openCon
 	if dst, err = side(cfg.DstConn, cfg.Dst, cfg.DstEndpoint); err != nil {
 		return nil, nil, fmt.Errorf("open destination: %w", err)
 	}
-	return src, dst, nil
+	if cfg.CryptConn == nil || cfg.CryptSide == "" {
+		return src, dst, nil
+	}
+	if key == nil {
+		return nil, nil, errors.New("pair uses client-side encryption: set CLOUDSYNC_SECRET_KEY")
+	}
+	k, err := key(ctx, *cfg.CryptConn)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encryption key: %w", err)
+	}
+	switch cfg.CryptSide {
+	case "dst":
+		dst, err = crypt.New(dst, k)
+	case "src":
+		src, err = crypt.New(src, k)
+	default:
+		err = fmt.Errorf("unknown crypt side %q", cfg.CryptSide)
+	}
+	return src, dst, err
 }
 
 type scheduleWorker struct {
@@ -252,6 +275,7 @@ type Config struct {
 	Transfers     int           // parallel transfers inside one run (default 4)
 	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
 	OpenConn      ConnOpener    // stored connections; nil = environment credentials only
+	Key           KeyFunc       // encryption keys of pairs with client-side encryption
 	Notify        Notifier      // status-change events (failed / recovered); nil = none
 	Logf          func(format string, args ...any)
 }
@@ -262,7 +286,7 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 		cfg.Workers = 4
 	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, transfers: cfg.Transfers,
+	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, key: cfg.Key, transfers: cfg.Transfers,
 		notify: cfg.Notify, logf: cfg.Logf})
 	river.AddWorker(workers, &scheduleWorker{db: db})
 	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers}

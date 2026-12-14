@@ -52,12 +52,12 @@ func EgressPerGB(uri string) float64 {
 }
 
 // PreviewPair plans the pair's next run as a dry run.
-func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener, openConn ConnOpener) (*Preview, error) {
+func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener, openConn ConnOpener, key KeyFunc) (*Preview, error) {
 	cfg, err := db.PairConfig(ctx, pairID)
 	if err != nil {
 		return nil, err
 	}
-	src, dst, err := openSides(ctx, cfg, open, openConn)
+	src, dst, err := openSides(ctx, cfg, open, openConn, key)
 	if err != nil {
 		return nil, err
 	}

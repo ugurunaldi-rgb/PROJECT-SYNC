@@ -8,6 +8,9 @@ package connections
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +39,7 @@ const (
 	S3Keys        = "s3_keys"        // AWS access key
 	AzureConnStr  = "azblob_connstr" // Azure Storage connection string / SAS
 	GDriveOAuth   = "gdrive_oauth"   // a user's Google sign-in (refresh token)
+	EncKey        = "encryption_key" // customer key for client-side encryption (32 bytes, base64)
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -60,6 +64,40 @@ type Secret struct {
 	AccessKeyID      string `json:"access_key_id,omitempty"`
 	SecretAccessKey  string `json:"secret_access_key,omitempty"`
 	ConnectionString string `json:"connection_string,omitempty"`
+	EncryptionKey    string `json:"encryption_key,omitempty"` // base64, 32 bytes
+}
+
+// decodeKey parses an encryption key (standard or URL base64, 32 bytes).
+func decodeKey(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding} {
+		if k, err := enc.DecodeString(s); err == nil && len(k) == 32 {
+			return k, nil
+		}
+	}
+	return nil, errors.New("encryption_key must be 32 bytes in base64 (openssl rand -base64 32)")
+}
+
+// KeyFingerprint identifies a key without revealing it (first 8 hex of SHA-256).
+func KeyFingerprint(k []byte) string {
+	sum := sha256.Sum256(k)
+	return hex.EncodeToString(sum[:4])
+}
+
+// Key returns the customer encryption key of connection id.
+func (m *Manager) Key(ctx context.Context, id int64) ([]byte, error) {
+	c, err := m.DB.Connection(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != EncKey {
+		return nil, fmt.Errorf("connection %q is not an encryption key", c.Name)
+	}
+	sec, err := m.unseal(c)
+	if err != nil {
+		return nil, err
+	}
+	return decodeKey(sec.EncryptionKey)
 }
 
 // MicrosoftApp is the platform's own Entra app used for delegated sign-in.
@@ -166,6 +204,10 @@ func Validate(in Input) error {
 		if !strings.Contains(in.Secret.ConnectionString, "=") {
 			return errors.New("connection_string is required")
 		}
+	case EncKey:
+		if _, err := decodeKey(in.Secret.EncryptionKey); err != nil {
+			return err
+		}
 	case OneDriveOAuth, GDriveOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
@@ -180,11 +222,14 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 		return pgstate.Connection{}, err
 	}
 	c := pgstate.Connection{Name: in.Name, Kind: in.Kind, Meta: in.Meta, Sealed: m.seal(in.Name, in.Secret), CreatedBy: actor}
-	if in.Kind == S3Keys {
+	if in.Kind == S3Keys || in.Kind == EncKey {
 		if c.Meta == nil {
 			c.Meta = map[string]string{}
 		}
 		c.Meta["account"] = mask(in.Secret.AccessKeyID)
+		if k, err := decodeKey(in.Secret.EncryptionKey); err == nil {
+			c.Meta["account"] = "anahtar " + KeyFingerprint(k)
+		}
 	}
 	id, err := m.DB.CreateConnection(ctx, c)
 	if err != nil {

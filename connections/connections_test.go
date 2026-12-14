@@ -473,3 +473,18 @@ func TestClassify(t *testing.T) {
 		t.Fatal("classify")
 	}
 }
+
+func TestEncryptionKeyValidate(t *testing.T) {
+	good := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := connections.Validate(connections.Input{Name: "k", Kind: connections.EncKey, Secret: connections.Secret{EncryptionKey: good}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "short", base64.StdEncoding.EncodeToString(make([]byte, 16))} {
+		if connections.Validate(connections.Input{Name: "k", Kind: connections.EncKey, Secret: connections.Secret{EncryptionKey: bad}}) == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	if connections.KeyFingerprint(make([]byte, 32)) == "" {
+		t.Fatal("fingerprint")
+	}
+}

@@ -92,6 +92,12 @@ pair's `conflict_policy` (`last_writer_wins` default, `source_wins`, `target_win
 version is first copied to `.conflict/<UTC time>/<key>` (never synced), the conflict is recorded in the run
 history and announced through the webhook. Bisync runs list both sides every time (no delta).
 
+Client-side encryption (`provider/crypt`): a pair can encrypt everything it writes to the destination
+(`encrypted_side: destination`) or decrypt an encrypted source for a restore (`encrypted_side: source`) with an
+`encryption_key` connection (32 random bytes, base64; sealed with CLOUDSYNC_SECRET_KEY). Each object gets a random
+data key wrapped with the customer key (AES-256-GCM) and is sealed in 64 KiB AES-256-GCM segments (STREAM
+nonces: reordering or truncation fails). Streaming only; listings report plaintext sizes.
+
 ### REST API, web panel and users
 
 ```bash
