@@ -105,4 +105,5 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   konuya abone olun. Deneme: `docker compose run --rm worker notify-test`.
 
 ## Bilinen sınırlar
+- Google Docs/E-Tablolar/Slaytlar/Çizimler kaynak olduğunda .docx/.xlsx/.pptx/.pdf olarak aktarılır; Google'ın dışa aktarma sınırı dosya başına 10 MB'dir. Formlar atlanır. Dışa aktarılan dosyanın boyutu önceden bilinmediği için OneDrive hedefinde 4 MB'tan büyükleri reddedilir.
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.

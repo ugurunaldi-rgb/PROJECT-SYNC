@@ -31,7 +31,7 @@ jobs:
       - name: start Azurite (Azure Blob emulator)
         run: docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --inMemoryPersistence --disableTelemetry
       - run: go vet ./...
-      - run: go test -race ./...
+      - run: go test -race -p 1 ./... # packages share one Postgres: in parallel they deadlock
 
   docker:
     runs-on: ubuntu-latest

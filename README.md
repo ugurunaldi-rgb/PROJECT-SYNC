@@ -43,7 +43,7 @@ Credentials:
 - **S3**: standard AWS chain (env vars, `~/.aws`, IAM role).
 - **GCS** (`gs://`): Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, workload identity).
 - **OneDrive / SharePoint** (`onedrive://users/UPN/folder`, `onedrive://sites/SITE_ID/folder`, `onedrive://DRIVE_ID/folder`, or `onedrive://me/folder` with delegated sign-in): `MS_GRAPH_TOKEN`, or DefaultAzureCredential for an app registration (Files.Read.All + Sites.Read.All as a source; Files.ReadWrite.All as a destination). Pilot setup: [docs/PILOT.md](docs/PILOT.md).
-- **Google Drive** (`gdrive://root/folder`, or a folder / shared drive id instead of `root`): Application Default Credentials with the Drive scope. Google Docs/Sheets are skipped for now (export comes later); deletes go to the Drive trash.
+- **Google Drive** (`gdrive://root/folder`, or a folder / shared drive id instead of `root`): Application Default Credentials with the Drive scope. As a sync source, Google Docs, Sheets, Slides and Drawings are exported as .docx, .xlsx, .pptx and .pdf (re-exported when edited; Drive's export API caps a file at 10 MB); Forms and other native types are skipped. A Drive destination never lists or touches native documents. Deletes go to the Drive trash.
 - **Azure** (`az://container/prefix`): `AZURE_STORAGE_CONNECTION_STRING`, or `AZURE_STORAGE_ACCOUNT` + DefaultAzureCredential (env, managed identity, `az login`).
 
 ## Broker model (no customer data at rest)
