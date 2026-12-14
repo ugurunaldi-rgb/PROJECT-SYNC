@@ -35,6 +35,10 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
   onError: (e: unknown) => void;
 }) {
   const { conn, path } = loc;
+  const cur = conns.find((c) => c.name === conn);
+  const kind = cur?.kind;
+  const root = cur?.root ?? ""; // a limited user's home folder
+  const writable = cur?.access !== "read";
   const setPath = (p: string) => setLoc({ conn, path: p });
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
@@ -68,7 +72,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
     setDrag(d);
   };
   // Drops are accepted from the other pane, or between connections.
-  const accepts = drag !== null && (drag.side !== side || drag.conn !== conn);
+  const accepts = drag !== null && writable && (drag.side !== side || drag.conn !== conn);
   const dragOver = (e: DragEvent, target: string) => {
     if (!accepts) return;
     e.preventDefault();
@@ -85,23 +89,22 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
     setDrag(null);
   };
 
-  const kind = conns.find((c) => c.name === conn)?.kind;
   return (
     <div className={"pane" + (over === "" ? " over" : "")}
       onDragOver={(e) => dragOver(e, "")} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, path)}>
       <div className="pane-head">
-        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: "" })} aria-label="Bulut">
+        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: conns.find((c) => c.name === e.target.value)?.root ?? "" })} aria-label="Bulut">
           {conns.map((c) => <option key={c.name} value={c.name}>{kindIcon[c.kind] ?? "☁️"} {c.name}</option>)}
         </select>
         <button className="secondary" onClick={load} title="Yenile">⟳</button>
       </div>
-      {kind && <div className="muted small">{kindLabel[kind]}</div>}
+      {kind && <div className="muted small">{kindLabel[kind]}{!writable && " · yalnızca görüntüleme"}</div>}
       <div className="crumbs">
-        <button className="link" onClick={() => open("")}>Ana klasör</button>
-        {crumbs(path).map((c) => <span key={c.path}> / <button className="link" onClick={() => open(c.path)}>{c.name}</button></span>)}
+        <button className="link" onClick={() => open(root)}>{root ? root.split("/").pop() : "Ana klasör"}</button>
+        {crumbs(path).filter((c) => c.path.length > root.length).map((c) => <span key={c.path}> / <button className="link" onClick={() => open(c.path)}>{c.name}</button></span>)}
       </div>
       <ul className="files">
-        {path && (
+        {path && path !== root && (
           <li className="file up" onClick={() => open(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")}>⬆ Üst klasör</li>
         )}
         {entries === null && <li className="muted">Yükleniyor…</li>}
@@ -203,7 +206,8 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     api.connections().then((r) => {
       const cs = r.connections.filter((c) => browsable(c.kind));
       setConns(cs);
-      if (cs.length) setLoc({ left: { conn: cs[0].name, path: "" }, right: { conn: cs[Math.min(1, cs.length - 1)].name, path: "" } });
+      const home = (c: Connection) => ({ conn: c.name, path: c.root ?? "" });
+      if (cs.length) setLoc({ left: home(cs[0]), right: home(cs[Math.min(1, cs.length - 1)]) });
     }, onError);
   }, [onError]);
 
@@ -250,7 +254,8 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     return (
       <section className="card">
         <h2>Dosyalar</h2>
-        <p>Henüz bir bulut bağlantınız yok. <strong>Bağlantılar</strong> sekmesinden OneDrive, Google Drive, S3 veya Azure ekleyin.</p>
+        <p>{can.manage(role) ? <>Henüz bir bulut bağlantısı yok. <strong>Yönetim paneli → Bağlantılar</strong> sekmesinden OneDrive, Google Drive, S3 veya Azure ekleyin.</>
+          : "Size henüz bir bulut tanımlanmadı. Yöneticinizden yetki isteyin."}</p>
       </section>
     );
   }

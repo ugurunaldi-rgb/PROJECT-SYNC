@@ -38,11 +38,18 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
+// Two panels: the user panel (/) is the simple file transfer screen; the
+// admin panel (/yonetim) holds pairs, connections, usage, users and rights.
+type Panel = "user" | "admin";
+const adminPath = "/yonetim";
+
 export default function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
-  // Microsoft sign-in returns to /?tab=connections.
-  const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(window.location.search).get("tab") === "connections" ? "connections" : "files");
+  const params = new URLSearchParams(window.location.search);
+  // Microsoft/Google sign-in returns to /?tab=connections (admin panel).
+  const [panel, setPanelState] = useState<Panel>(() =>
+    window.location.pathname.startsWith(adminPath) || params.get("tab") === "connections" ? "admin" : "user");
+  const [tab, setTab] = useState<Tab>(() => params.get("tab") === "connections" ? "connections" : panel === "admin" ? "pairs" : "files");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -54,42 +61,57 @@ export default function App() {
     else setError((e as Error).message);
   }, []);
 
+  const setPanel = (p: Panel) => {
+    window.history.pushState(null, "", p === "admin" ? adminPath : "/");
+    setPanelState(p);
+    setTab(p === "admin" ? "pairs" : "files");
+    setError("");
+  };
+
   const logout = async () => {
     await api.logout().catch(() => undefined);
     setMe(null);
-    setTab("files");
+    setPanel("user");
   };
 
   if (me === undefined) return <p className="muted center">Yükleniyor…</p>;
   if (me === null) return <Login onDone={setMe} />;
   if (!me.mfa_ok) return <MFA me={me} onDone={setMe} onCancel={logout} />;
 
-  const tabs: [Tab, string][] = [["files", "Dosyalar"], ["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]];
-  if (can.manage(me.role)) tabs.push(["users", "Kullanıcılar"], ["audit", "Denetim kaydı"]);
-  tabs.push(["account", "Hesabım"]);
+  // The admin panel is for admins and operators; everyone uses the user panel.
+  const adminOK = can.operate(me.role);
+  const inAdmin = panel === "admin" && adminOK;
+  const tabs: [Tab, string][] = inAdmin
+    ? [["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]]
+    : [["files", "Dosyalar"], ["account", "Hesabım"]];
+  if (inAdmin && can.manage(me.role)) tabs.push(["users", "Kullanıcılar ve yetkiler"], ["audit", "Denetim kaydı"]);
+  const shown = tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
 
   return (
-    <main>
+    <main className={inAdmin ? "admin" : "user"}>
       <header>
-        <h1>PROJECT SYNC</h1>
+        <h1>PROJECT SYNC{inAdmin && <span className="panel-tag">Yönetim paneli</span>}</h1>
         <div className="who">
+          {adminOK && (inAdmin
+            ? <button className="secondary" onClick={() => setPanel("user")}>Kullanıcı paneline geç</button>
+            : <button className="secondary" onClick={() => setPanel("admin")}>Yönetim paneli</button>)}
           <span>{me.email} · {roleLabel(me.role)}</span>
           <button className="link" onClick={logout}>Çıkış</button>
         </div>
       </header>
       <nav>
         {tabs.map(([t, label]) => (
-          <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => { setTab(t); setError(""); }}>{label}</button>
+          <button key={t} className={shown === t ? "tab active" : "tab"} onClick={() => { setTab(t); setError(""); }}>{label}</button>
         ))}
       </nav>
       {error && <p className="error" onClick={() => setError("")}>{error}</p>}
-      {tab === "files" && <Files role={me.role} onError={handle} />}
-      {tab === "pairs" && <Pairs role={me.role} onError={handle} />}
-      {tab === "connections" && <Connections role={me.role} onError={handle} />}
-      {tab === "usage" && <UsageView onError={handle} />}
-      {tab === "users" && <Users myEmail={me.email} onError={handle} />}
-      {tab === "audit" && <Audit onError={handle} />}
-      {tab === "account" && <Account onError={handle} />}
+      {shown === "files" && <Files role={me.role} onError={handle} />}
+      {shown === "pairs" && <Pairs role={me.role} onError={handle} />}
+      {shown === "connections" && <Connections role={me.role} onError={handle} />}
+      {shown === "usage" && <UsageView onError={handle} />}
+      {shown === "users" && <Users myEmail={me.email} onError={handle} />}
+      {shown === "audit" && <Audit onError={handle} />}
+      {shown === "account" && <Account onError={handle} />}
     </main>
   );
 }

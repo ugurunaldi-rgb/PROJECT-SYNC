@@ -152,3 +152,15 @@ ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS crypt_side text NOT NULL DEFAULT
 
 -- v11: SHA-256 of each object's content, computed by us during the transfer.
 ALTER TABLE objects_state ADD COLUMN IF NOT EXISTS sha256 text NOT NULL DEFAULT '';
+
+-- v12: per-user connection rights, set by admins in the admin panel. Admins
+-- reach every connection; other users only those listed here. level: 'read'
+-- (browse, copy from) or 'write' (also copy into). root: folder the user is
+-- limited to inside the connection ('' = all of it).
+CREATE TABLE IF NOT EXISTS connection_access (
+    user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conn_id bigint NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+    level   text NOT NULL CHECK (level IN ('read', 'write')),
+    root    text NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, conn_id)
+);

@@ -24,6 +24,10 @@ type Connection struct {
 	Health      string     `json:"health,omitempty"`
 	HealthError string     `json:"health_error,omitempty"`
 	HealthAt    *time.Time `json:"health_at,omitempty"`
+	// The caller's right: "read" or "write" (admins: write), and the folder
+	// they are limited to ("" = whole connection).
+	Access string `json:"access,omitempty"`
+	Root   string `json:"root,omitempty"`
 }
 
 func view(c pgstate.Connection, usedBy []string) Connection {
@@ -66,8 +70,30 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := make([]Connection, 0, len(cs))
+	admin := isAdmin(r)
+	var rights map[int64]pgstate.Access
+	if !admin {
+		list, err := s.DB.UserAccess(r.Context(), who(r).user.ID)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		rights = map[int64]pgstate.Access{}
+		for _, a := range list {
+			rights[a.ConnID] = a
+		}
+	}
 	for _, c := range cs {
-		out = append(out, view(c, used[c.ID]))
+		v := view(c, used[c.ID])
+		v.Access = pgstate.AccessWrite
+		if !admin {
+			a, ok := rights[c.ID]
+			if !ok {
+				continue // users see only connections an admin gave them
+			}
+			v.Access, v.Root, v.UsedBy = a.Level, a.Root, []string{}
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
 		"google_sign_in": s.Conns.GoogleEnabled()})
