@@ -8,6 +8,7 @@ export const kindLabel: Record<ConnKind, string> = {
   azblob_connstr: "Azure Blob (bağlantı dizesi)",
   gdrive_oauth: "Google Drive (Google oturumu)",
   encryption_key: "Şifreleme anahtarı (uçtan uca)",
+  s3_role: "Amazon S3 (IAM rolü, önerilen)",
 };
 
 // leastPrivilege: the minimum permissions to grant, shown while adding a connection (docs/PERMISSIONS.md).
@@ -17,6 +18,10 @@ const leastPrivilege: Partial<Record<string, string>> = {
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::BUCKET","Condition":{"StringLike":{"s3:prefix":["ONEK/*"]}}},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::BUCKET/ONEK/*"}]}
 SSE-KMS için (s3://BUCKET/ONEK?sse=aws:kms&kms_key=ARN) anahtara kms:GenerateDataKey ve kms:Decrypt ekleyin.`,
+  s3_role: `Müşteri hesabında bir IAM rolü oluşturun. Güven ilişkisi (PLATFORM_HESABI = bu sunucunun AWS hesabı, EXTERNAL_ID = yukarıdaki değer):
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::PLATFORM_HESABI:root"},
+ "Action":"sts:AssumeRole","Condition":{"StringEquals":{"sts:ExternalId":"EXTERNAL_ID"}}}]}
+Role izin olarak S3 erişim anahtarı şablonundaki politikayı ekleyin. Sunucu rolü kendi AWS kimliğiyle üstlenir.`,
   azblob_connstr: "Hesap anahtarı yerine kapsayıcıya özel SAS kullanın: kaynak için r,l; hedef için r,l,w,c,d.",
   onedrive_app: "Graph Application izinleri (yönetici onayı): yedek kaynağı için Files.Read.All (+ Sites.Read.All); hedefse Files.ReadWrite.All. Mümkünse Sites.Selected.",
 };
@@ -78,6 +83,10 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         if (f.region?.trim()) meta.region = f.region.trim();
         secret.access_key_id = f.access_key_id?.trim();
         secret.secret_access_key = f.secret_access_key;
+      } else if (kind === "s3_role") {
+        meta.role_arn = f.role_arn?.trim() ?? "";
+        meta.external_id = f.external_id?.trim() ?? "";
+        if (f.region?.trim()) meta.region = f.region.trim();
       } else if (kind === "encryption_key") {
         secret.encryption_key = f.encryption_key?.trim();
       } else {
@@ -103,6 +112,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
             {signIn && <option value="microsoft_sign_in">{kindLabel.onedrive_oauth}</option>}
             {google && <option value="google_sign_in">{kindLabel.gdrive_oauth}</option>}
             <option value="onedrive_app">{kindLabel.onedrive_app}</option>
+            <option value="s3_role">{kindLabel.s3_role}</option>
             <option value="s3_keys">{kindLabel.s3_keys}</option>
             <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
             <option value="encryption_key">{kindLabel.encryption_key}</option>
@@ -120,6 +130,15 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         {kind === "s3_keys" && [
           field("access_key_id", "Erişim anahtarı ID", false, "AKIA…"),
           field("secret_access_key", "Gizli erişim anahtarı", true),
+          field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
+        ]}
+        {kind === "s3_role" && [
+          field("role_arn", "Rol ARN", false, "arn:aws:iam::123456789012:role/project-sync"),
+          <label key="external_id">
+            Harici kimlik (external ID)
+            <input value={f.external_id ?? ""} required onChange={(e) => setF({ ...f, external_id: e.target.value })} />
+            <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>Oluştur</button>
+          </label>,
           field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
         ]}
         {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}

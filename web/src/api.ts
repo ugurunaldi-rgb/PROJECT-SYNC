@@ -21,7 +21,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role";
 
 export interface Connection {
   name: string;
@@ -56,7 +56,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", encryption_key: "\u0000",
 };
 
 export interface Run {

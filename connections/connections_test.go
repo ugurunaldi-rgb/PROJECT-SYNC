@@ -488,3 +488,27 @@ func TestEncryptionKeyValidate(t *testing.T) {
 		t.Fatal("fingerprint")
 	}
 }
+
+func TestS3RoleValidate(t *testing.T) {
+	ok := connections.Input{Name: "r", Kind: connections.S3Role,
+		Meta: map[string]string{"role_arn": "arn:aws:iam::123456789012:role/project-sync", "external_id": "ps-1234567890"}}
+	if err := connections.Validate(ok); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []map[string]string{
+		{"role_arn": "nope", "external_id": "ps-1234567890"},
+		{"role_arn": "arn:aws:iam::1:role/x", "external_id": ""},
+	} {
+		if connections.Validate(connections.Input{Name: "r", Kind: connections.S3Role, Meta: bad}) == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	half := ok
+	half.Secret = connections.Secret{AccessKeyID: "AKIA"}
+	if connections.Validate(half) == nil {
+		t.Fatal("half a base key accepted")
+	}
+	if connections.Scheme(connections.S3Role) != "s3" {
+		t.Fatal("scheme")
+	}
+}

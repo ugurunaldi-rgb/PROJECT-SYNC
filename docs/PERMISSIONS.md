@@ -23,6 +23,19 @@ SSE-KMS kullanılıyorsa (`s3://BUCKET/ONEK?sse=aws:kms&kms_key=ANAHTAR_ARN`) an
 `kms:GenerateDataKey` ve `kms:Decrypt` izni ekleyin. Sağlayıcı tarafı şifreleme seçenekleri:
 `?sse=AES256` (SSE-S3) veya `?sse=aws:kms` (SSE-KMS, isteğe bağlı `kms_key`).
 
+## Amazon S3 (IAM rolü, önerilen)
+Uzun ömürlü anahtar yerine müşteri hesabında bir rol oluşturulur; platform bu rolü harici kimlikle
+(external ID) üstlenir ve geçici kimlik bilgileri kullanır. Güven ilişkisi:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+  "Principal": {"AWS": "arn:aws:iam::PLATFORM_HESABI:root"}, "Action": "sts:AssumeRole",
+  "Condition": {"StringEquals": {"sts:ExternalId": "EXTERNAL_ID"}}}]}
+```
+
+Role yukarıdaki S3 politikasını ekleyin. Panelde *Amazon S3 (IAM rolü)* bağlantısı: rol ARN + harici kimlik
+(**Oluştur** ile rastgele). Sunucu rolü kendi AWS kimliğiyle (ortam değişkenleri / örnek rolü) üstlenir.
+
 ## Azure Blob
 Depolama hesabı anahtarı yerine **kapsayıcıya özel SAS** kullanın: izinler `r` (okuma), `l` (listeleme),
 hedefse ayrıca `w` (yazma), `c` (oluşturma), `d` (silme). Hesap genelinde SAS veya hesap anahtarı vermeyin.

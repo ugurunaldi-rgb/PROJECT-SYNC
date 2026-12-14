@@ -14,9 +14,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	tmtypes "github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
@@ -85,6 +87,30 @@ func OpenStatic(ctx context.Context, bucket, prefix, endpoint, region, keyID, se
 		opts = append(opts, config.WithRegion(region))
 	}
 	return open(ctx, bucket, prefix, endpoint, opts...)
+}
+
+// OpenRole assumes roleARN (with the customer's external ID) from base
+// credentials: the given access key, or the platform's default chain when
+// keyID is "". Temporary credentials are refreshed automatically.
+func OpenRole(ctx context.Context, bucket, prefix, endpoint, region, roleARN, externalID, keyID, secret string) (*Store, error) {
+	var opts []func(*config.LoadOptions) error
+	if keyID != "" {
+		opts = append(opts, config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(keyID, secret, "")))
+	}
+	if region != "" {
+		opts = append(opts, config.WithRegion(region))
+	}
+	base, err := config.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	role := stscreds.NewAssumeRoleProvider(sts.NewFromConfig(base), roleARN, func(o *stscreds.AssumeRoleOptions) {
+		if externalID != "" {
+			o.ExternalID = aws.String(externalID)
+		}
+		o.RoleSessionName = "project-sync"
+	})
+	return open(ctx, bucket, prefix, endpoint, append(opts, config.WithCredentialsProvider(aws.NewCredentialsCache(role)))...)
 }
 
 func open(ctx context.Context, bucket, prefix, endpoint string, opts ...func(*config.LoadOptions) error) (*Store, error) {
