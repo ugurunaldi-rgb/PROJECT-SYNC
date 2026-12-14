@@ -550,3 +550,25 @@ func (s *Store) LatestCursor(ctx context.Context) (string, error) {
 	}
 	return col.DeltaLink, nil
 }
+
+// ListDir lists one folder level (provider.DirLister). Folder sizes are the
+// totals OneDrive reports for their contents.
+func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, error) {
+	full := s.full(dir)
+	u := s.childrenURL(full) + "?$top=" + strconv.Itoa(listPageSize)
+	var out []provider.Object
+	for u != "" {
+		var col collection
+		if err := s.call(ctx, http.MethodGet, u, nil, nil, &col); err != nil {
+			return nil, err
+		}
+		for _, it := range col.Value {
+			if it.Folder == nil && it.File == nil {
+				continue // OneNote packages and other non-file items
+			}
+			out = append(out, s.toObject(it, s.rel(strings.Trim(full+"/"+it.Name, "/"))))
+		}
+		u = col.NextLink
+	}
+	return out, nil
+}

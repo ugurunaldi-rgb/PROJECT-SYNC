@@ -126,6 +126,7 @@ type Manager struct {
 
 	GoogleAuthURL, GoogleTokenURL string // defaults: Google's OAuth endpoints (overridden in tests)
 	DriveURL                      string // default https://www.googleapis.com/drive/v3 (account lookup)
+	S3Endpoint                    string // file browser's S3 service URL ("" = AWS; tests use a fake)
 }
 
 // DelegatedScopes are requested for a user's sign-in.

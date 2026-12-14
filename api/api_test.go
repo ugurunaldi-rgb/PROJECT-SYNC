@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/ugurunaldi-rgb/project-sync/internal/s3fake"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,7 +49,9 @@ func setup(t *testing.T) *httptest.Server {
 	cbox, _ := auth.NewBoxFor(strings.Repeat("k", 32), "connections")
 	conns := &connections.Manager{DB: db, Box: cbox, Authority: "http://127.0.0.1:1",
 		MS: connections.MicrosoftApp{ClientID: "ms-app", ClientSecret: "ms-secret", RedirectURL: "https://panel.example/api/v1/connections/oauth/callback"}}
+	conns.S3Endpoint = aws.ToString(s3fake.Client(t, "files").Options().BaseEndpoint)
 	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true, Conns: conns, Open: registry.Open,
+		Transfers: &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer},
 		Validate: func(u string) error {
 			if strings.HasPrefix(u, "bad://") {
 				return errors.New("unsupported scheme")

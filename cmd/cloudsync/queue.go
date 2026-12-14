@@ -18,6 +18,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 	"github.com/ugurunaldi-rgb/project-sync/web"
 )
 
@@ -241,6 +242,10 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns,
 			Open: jobs.Opener(openFn)}
+		if conns != nil {
+			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer,
+				Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
+		}
 		note := ""
 		if panel == nil {
 			note = " (panel not built: run npm run build in web/)"
@@ -310,7 +315,8 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		ClientID: os.Getenv("CLOUDSYNC_MS_CLIENT_ID"), ClientSecret: os.Getenv("CLOUDSYNC_MS_CLIENT_SECRET"),
 		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY"),
 		Google: connections.GoogleApp{ClientID: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_ID"),
-			ClientSecret: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_SECRET")}}
+			ClientSecret: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_SECRET")},
+		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT")}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
 		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
 		m.Google.RedirectURL = m.MS.RedirectURL

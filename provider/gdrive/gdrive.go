@@ -511,3 +511,36 @@ func (s *Store) LatestCursor(ctx context.Context) (string, error) {
 	}
 	return st.StartPageToken, nil
 }
+
+// ListDir lists one folder level (provider.DirLister).
+func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, error) {
+	full := s.full(dir)
+	id, err := s.folderID(ctx, full, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []provider.Object
+	token := ""
+	for {
+		l, err := s.list(ctx, quote(id)+" in parents and trashed = false", token, listPageSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range l.Files {
+			name := strings.Trim(full+"/"+f.Name, "/")
+			switch {
+			case f.MimeType == folderMime:
+				out = append(out, toObject(f, s.rel(name)))
+			case strings.HasPrefix(f.MimeType, googleAppsMT):
+				if ext, _, ok := s.exported(f); ok {
+					out = append(out, toObject(f, s.rel(name+ext)))
+				}
+			default:
+				out = append(out, toObject(f, s.rel(name)))
+			}
+		}
+		if token = l.NextPageToken; token == "" {
+			return out, nil
+		}
+	}
+}

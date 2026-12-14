@@ -146,6 +146,35 @@ export interface Usage {
   pairs: UsageTotal[];
 }
 
+export interface Entry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  modified?: string;
+}
+
+export interface TransferItem { path: string; dir: boolean }
+
+export interface Transfer {
+  id: string;
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  by?: string;
+  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
+  files: number;
+  files_done: number;
+  skipped: number;
+  bytes: number;
+  bytes_done: number;
+  current?: string;
+  errors?: string[];
+  started: string;
+  finished?: string;
+}
+
+// Connection kinds the file browser can open.
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "s3_keys", "s3_role", "azblob_connstr"].includes(k);
+
 export class Unauthorized extends Error {}
 
 export const can = {
@@ -187,6 +216,9 @@ const messages: Record<string, string> = {
   "source and destination must differ": "Kaynak ve hedef farklı olmalı",
   "every_seconds: 0 (manual) or at least 60": "Sıklık 0 (elle) veya en az 1 dakika olmalı",
   "a pair with this name exists": "Bu adda bir çift zaten var",
+  "choose a bucket or folder first": "Önce bir kova (bucket) veya klasör açın",
+  "bad transfer request: nothing to transfer": "Aktarılacak öğe yok",
+  "bad transfer request: cannot transfer a whole connection; open it and select items": "Bağlantının tamamı aktarılamaz; içini açıp öğe seçin",
 };
 const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
 
@@ -233,5 +265,11 @@ export const api = {
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
+  browse: (conn: string, path: string) =>
+    call<{ path: string; entries: Entry[] }>("GET", `/connections/${encodeURIComponent(conn)}/browse?path=${encodeURIComponent(path)}`),
+  transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+  cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };

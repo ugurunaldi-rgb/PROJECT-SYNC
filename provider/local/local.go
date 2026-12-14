@@ -202,3 +202,32 @@ func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, err
 func (s *Store) Changes(context.Context, string) (provider.ChangeSet, string, error) {
 	return provider.ChangeSet{}, "", provider.ErrUnsupported
 }
+
+// ListDir lists one folder level (provider.DirLister).
+func (s *Store) ListDir(_ context.Context, dir string) ([]provider.Object, error) {
+	p, err := s.path(dir)
+	if err != nil {
+		return nil, err
+	}
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	var out []provider.Object
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), tmpSuffix) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue // removed while listing
+		}
+		key := strings.TrimPrefix(dir+"/"+e.Name(), "/")
+		o := object(key, fi)
+		if e.IsDir() {
+			o = provider.Object{ID: key, Path: key, IsDir: true, ModTime: fi.ModTime()}
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
