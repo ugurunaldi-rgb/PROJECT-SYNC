@@ -97,8 +97,12 @@ type Pair struct {
 	EncryptedSide string `json:"encrypted_side,omitempty"`
 	// Read-only, ignored on input: the latest run that moved data, and the
 	// state of a run in progress ("queued" or "running").
-	LastTransfer *pgstate.LastTransfer `json:"last_transfer,omitempty"`
-	Active       string                `json:"active,omitempty"`
+	// Input only (customer app): folders picked in the file browser. With a
+	// connection and no source/destination URI, the URI is built from them.
+	SourceFolder      *string               `json:"source_folder,omitempty"`
+	DestinationFolder *string               `json:"destination_folder,omitempty"`
+	LastTransfer      *pgstate.LastTransfer `json:"last_transfer,omitempty"`
+	Active            string                `json:"active,omitempty"`
 }
 
 func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
@@ -378,6 +382,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.pairFolders(w, r, &p) {
+		return
+	}
 	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -404,6 +411,9 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Name != r.PathValue("name") {
 		fail(w, http.StatusBadRequest, "renaming is not supported")
+		return
+	}
+	if !s.pairFolders(w, r, &p) {
 		return
 	}
 	c, err := s.toConfig(r.Context(), p)

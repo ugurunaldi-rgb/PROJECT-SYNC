@@ -45,9 +45,14 @@ func TestSignupAndTenantIsolation(t *testing.T) {
 			"secret": map[string]string{"access_key_id": "AKIAEXAMPLE0000", "secret_access_key": "x"}}); code != 201 {
 			t.Fatalf("create: %d %v", code, body)
 		}
-		if code, body := c.do("POST", "/api/v1/pairs", map[string]any{"name": "backup", "source": "s3://a/x", "source_connection": "drive",
-			"destination": "/tmp/backup"}); code != 201 {
-			t.Fatalf("pair: %d %v", code, body)
+		// Customers cannot reach the server's disk or its own credentials.
+		if code, _ := c.do("POST", "/api/v1/pairs", map[string]any{"name": "backup", "source": "s3://a/x", "source_connection": "drive",
+			"destination": "/tmp/backup"}); code != 403 {
+			t.Fatalf("pair to a server path: %d", code)
+		}
+		if code, body := c.do("POST", "/api/v1/pairs", map[string]any{"name": "backup", "source_folder": "a/x", "source_connection": "drive",
+			"destination_folder": "b/y", "destination_connection": "drive", "every_seconds": 3600}); code != 201 || body["source"] != "s3://a/x" {
+			t.Fatalf("pair from folders: %d %v", code, body)
 		}
 	}
 	_, list := solo.do("GET", "/api/v1/connections", nil)

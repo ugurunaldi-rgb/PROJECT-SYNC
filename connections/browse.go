@@ -158,3 +158,47 @@ func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
 	sortEntries(out)
 	return out, nil
 }
+
+// URIFor turns a file-browser folder of a connection kind into the pair URI
+// that names it (scheduled syncs created from the customer app).
+func URIFor(kind, folder string) (string, error) {
+	p, err := cleanPath(folder)
+	if err != nil {
+		return "", err
+	}
+	switch kind {
+	case OneDriveOAuth:
+		return "onedrive://me/" + p, nil
+	case GDriveOAuth:
+		return "gdrive://root/" + p, nil
+	case S3Keys, S3Role, AzureConnStr:
+		if p == "" {
+			return "", ErrNeedFolder
+		}
+		return Scheme(kind) + "://" + p, nil
+	}
+	return "", fmt.Errorf("%s connections cannot be used from the file browser", kind)
+}
+
+// FolderOf is the inverse of URIFor: the browser folder a pair URI names.
+// ok is false for URIs the browser cannot show.
+func FolderOf(kind, uri string) (string, bool) {
+	var rest string
+	var found bool
+	switch kind {
+	case OneDriveOAuth:
+		rest, found = strings.CutPrefix(uri, "onedrive://me/")
+	case GDriveOAuth:
+		rest, found = strings.CutPrefix(uri, "gdrive://root/")
+	case S3Keys, S3Role, AzureConnStr:
+		rest, found = strings.CutPrefix(uri, Scheme(kind)+"://")
+		if i := strings.IndexAny(rest, "?#"); i >= 0 {
+			rest = rest[:i]
+		}
+	}
+	if !found {
+		return "", false
+	}
+	p, err := cleanPath(rest)
+	return p, err == nil
+}
