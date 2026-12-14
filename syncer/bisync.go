@@ -136,7 +136,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 			if c.Reverse {
 				from, to = dst, src
 			}
-			out, err := copyAs(ctx, from, to, c.Object, c.Object.Path)
+			out, sum, err := transfer(ctx, from, to, c.Object, c.Object.Path)
 			mu.Lock()
 			defer mu.Unlock()
 			k := c.Object.Path
@@ -146,10 +146,10 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 				return
 			}
 			if c.Reverse {
-				manifest[k] = Record{Src: out.ETag, Dst: c.Object.ETag, SrcID: out.ID}
+				manifest[k] = Record{Src: out.ETag, Dst: c.Object.ETag, SrcID: out.ID, SHA256: sum}
 				emit("copy <- ("+string(c.Reason)+")", k)
 			} else {
-				manifest[k] = Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID}
+				manifest[k] = Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID, SHA256: sum}
 				emit("copy -> ("+string(c.Reason)+")", k)
 			}
 			res.Copied = append(res.Copied, k)
@@ -266,10 +266,6 @@ func winner(s, d provider.Object, policy string) string {
 
 // copyAs streams o from one provider to key on another (or the same) one.
 func copyAs(ctx context.Context, from, to provider.Provider, o provider.Object, key string) (provider.Object, error) {
-	rc, _, err := from.Get(ctx, o.Path, nil)
-	if err != nil {
-		return provider.Object{}, err
-	}
-	defer rc.Close()
-	return to.Put(ctx, path.Clean(key), rc, provider.PutMeta{Size: o.Size})
+	out, _, err := transfer(ctx, from, to, o, path.Clean(key))
+	return out, err
 }

@@ -319,3 +319,63 @@ func TestDeletePercentGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// crashState loses everything but checkpoints: as if the worker died before the final save.
+type crashState struct{ recs map[string]syncer.Record }
+
+func (c *crashState) Load(context.Context) (map[string]syncer.Record, error) {
+	out := map[string]syncer.Record{}
+	for k, v := range c.recs {
+		out[k] = v
+	}
+	return out, nil
+}
+func (c *crashState) Save(context.Context, map[string]syncer.Record) error {
+	return errors.New("killed")
+}
+func (c *crashState) Checkpoint(_ context.Context, r map[string]syncer.Record) error {
+	for k, v := range r {
+		c.recs[k] = v
+	}
+	return nil
+}
+
+func TestCheckpointResume(t *testing.T) {
+	src, dst := memory.New(), memory.New()
+	for i := range 450 {
+		put(t, src, fmt.Sprintf("f%03d", i), "x")
+	}
+	st := &crashState{recs: map[string]syncer.Record{}}
+	if _, err := syncer.Run(ctx, src, dst, syncer.Options{State: st, MaxDelete: -1, Workers: 1}); err == nil {
+		t.Fatal("want save error")
+	}
+	if len(st.recs) < 400 || st.recs["f000"].SHA256 == "" {
+		t.Fatalf("checkpointed %d records", len(st.recs))
+	}
+	r, err := syncer.Run(ctx, src, dst, syncer.Options{State: st, MaxDelete: -1})
+	// The 400 checkpointed are known; the rest were written before the crash
+	// and are adopted by digest. Nothing is copied again.
+	if err == nil || len(r.Copied) != 0 || len(r.Plan.Skip) != 450 {
+		t.Fatalf("resumed run copied %d (checkpointed %d), %v", len(r.Copied), len(st.recs), err)
+	}
+}
+
+// lying reports a wrong MD5 for every object.
+type lying struct{ provider.Provider }
+
+func (l lying) List(ctx context.Context, p, c string) (provider.Page, error) {
+	pg, err := l.Provider.List(ctx, p, c)
+	for i := range pg.Objects {
+		pg.Objects[i].Hashes = map[provider.HashType]string{provider.HashMD5: "00000000000000000000000000000000"}
+	}
+	return pg, err
+}
+
+func TestDigestVerified(t *testing.T) {
+	src, dst := memory.New(), memory.New()
+	put(t, src, "a", "hello")
+	r, err := syncer.Run(ctx, lying{src}, dst, syncer.Options{MaxDelete: -1})
+	if err != nil || !errors.Is(r.Errors["a"], syncer.ErrDigestMismatch) {
+		t.Fatalf("mismatch not detected: %v %v", r.Errors, err)
+	}
+}

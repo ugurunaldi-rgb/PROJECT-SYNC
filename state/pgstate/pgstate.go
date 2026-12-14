@@ -65,14 +65,14 @@ func (db *DB) Pair(ctx context.Context, name, srcURI, dstURI string) (*Pair, err
 }
 
 func (p *Pair) Load(ctx context.Context) (map[string]syncer.Record, error) {
-	rows, err := p.db.pool.Query(ctx, "SELECT path, src_etag, dst_etag, src_id FROM objects_state WHERE pair_id = $1", p.ID)
+	rows, err := p.db.pool.Query(ctx, "SELECT path, src_etag, dst_etag, src_id, sha256 FROM objects_state WHERE pair_id = $1", p.ID)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]syncer.Record{}
 	var k string
 	var r syncer.Record
-	_, err = pgx.ForEachRow(rows, []any{&k, &r.Src, &r.Dst, &r.SrcID}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&k, &r.Src, &r.Dst, &r.SrcID, &r.SHA256}, func() error {
 		out[k] = r
 		return nil
 	})
@@ -82,27 +82,41 @@ func (p *Pair) Load(ctx context.Context) (map[string]syncer.Record, error) {
 // Save replaces the pair's records in one transaction: bulk COPY into a temp
 // table, then upsert changed rows and drop rows no longer present.
 func (p *Pair) Save(ctx context.Context, records map[string]syncer.Record) error {
+	return p.write(ctx, records, true)
+}
+
+// Checkpoint adds or updates records during a run (nothing is removed), so a
+// killed run resumes from here (syncer.Checkpointer).
+func (p *Pair) Checkpoint(ctx context.Context, records map[string]syncer.Record) error {
+	return p.write(ctx, records, false)
+}
+
+func (p *Pair) write(ctx context.Context, records map[string]syncer.Record, replace bool) error {
 	return pgx.BeginFunc(ctx, p.db.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE incoming (path text PRIMARY KEY, src_etag text NOT NULL, dst_etag text NOT NULL, src_id text NOT NULL) ON COMMIT DROP`); err != nil {
+		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE incoming (path text PRIMARY KEY, src_etag text NOT NULL, dst_etag text NOT NULL,
+			src_id text NOT NULL, sha256 text NOT NULL) ON COMMIT DROP`); err != nil {
 			return err
 		}
 		rows := make([][]any, 0, len(records))
 		for k, r := range records {
-			rows = append(rows, []any{k, r.Src, r.Dst, r.SrcID})
+			rows = append(rows, []any{k, r.Src, r.Dst, r.SrcID, r.SHA256})
 		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"incoming"}, []string{"path", "src_etag", "dst_etag", "src_id"}, pgx.CopyFromRows(rows)); err != nil {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"incoming"}, []string{"path", "src_etag", "dst_etag", "src_id", "sha256"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		for _, q := range []string{
-			`DELETE FROM objects_state o WHERE o.pair_id = $1 AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.path = o.path)`,
-			`INSERT INTO objects_state (pair_id, path, src_etag, dst_etag, src_id)
-			 SELECT $1, path, src_etag, dst_etag, src_id FROM incoming
+		qs := []string{
+			`INSERT INTO objects_state (pair_id, path, src_etag, dst_etag, src_id, sha256)
+			 SELECT $1, path, src_etag, dst_etag, src_id, sha256 FROM incoming
 			 ON CONFLICT (pair_id, path) DO UPDATE SET src_etag = EXCLUDED.src_etag, dst_etag = EXCLUDED.dst_etag,
-			     src_id = EXCLUDED.src_id, updated_at = now()
-			 WHERE (objects_state.src_etag, objects_state.dst_etag, objects_state.src_id)
-			     IS DISTINCT FROM (EXCLUDED.src_etag, EXCLUDED.dst_etag, EXCLUDED.src_id)`,
-			`UPDATE sync_pairs SET last_synced_at = now() WHERE id = $1`,
-		} {
+			     src_id = EXCLUDED.src_id, sha256 = EXCLUDED.sha256, updated_at = now()
+			 WHERE (objects_state.src_etag, objects_state.dst_etag, objects_state.src_id, objects_state.sha256)
+			     IS DISTINCT FROM (EXCLUDED.src_etag, EXCLUDED.dst_etag, EXCLUDED.src_id, EXCLUDED.sha256)`,
+		}
+		if replace {
+			qs = append([]string{`DELETE FROM objects_state o WHERE o.pair_id = $1 AND NOT EXISTS (SELECT 1 FROM incoming i WHERE i.path = o.path)`},
+				append(qs, `UPDATE sync_pairs SET last_synced_at = now() WHERE id = $1`)...)
+		}
+		for _, q := range qs {
 			if _, err := tx.Exec(ctx, q, p.ID); err != nil {
 				return err
 			}

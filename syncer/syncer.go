@@ -11,13 +11,20 @@ package syncer
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"path"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
@@ -54,9 +61,10 @@ type Plan struct {
 }
 
 type Record struct {
-	Src   string `json:"src"`
-	Dst   string `json:"dst"`
-	SrcID string `json:"id,omitempty"` // source object id, to map ID-only delete events
+	Src    string `json:"src"`
+	Dst    string `json:"dst"`
+	SrcID  string `json:"id,omitempty"`     // source object id, to map ID-only delete events
+	SHA256 string `json:"sha256,omitempty"` // content digest computed by us during the transfer
 }
 
 type Options struct {
@@ -101,6 +109,18 @@ type State interface {
 	Load(ctx context.Context) (map[string]Record, error)
 	Save(ctx context.Context, records map[string]Record) error
 }
+
+// Checkpointer is a State that can also add records during a run, so a run
+// that is killed resumes where it stopped instead of copying everything again.
+type Checkpointer interface {
+	Checkpoint(ctx context.Context, records map[string]Record) error
+}
+
+// Checkpoint cadence: after this many copies or this much time.
+const (
+	checkpointEvery = 200
+	checkpointAfter = 30 * time.Second
+)
 
 // ManifestState keeps records in the destination at ManifestKey.
 type ManifestState struct{ Dst provider.Provider }
@@ -340,14 +360,59 @@ func planRun(ctx context.Context, src, dst provider.Provider, manifest map[strin
 	return plan, ModeFull, next, err
 }
 
-func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object) (provider.Object, error) {
-	rc, _, err := src.Get(ctx, o.Path, nil)
+func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object) (provider.Object, string, error) {
+	return transfer(ctx, src, dst, o, o.Path)
+}
+
+// ErrDigestMismatch: the bytes moved do not match a digest the source or
+// destination reported (changed while read, or corrupted). Retrying is safe.
+var ErrDigestMismatch = fmt.Errorf("%w: content digest mismatch", provider.ErrRetryable)
+
+// transfer streams o to key on dst, computing SHA-256 (and the digests the
+// two sides report) on the way, and verifies them: the source's digest of
+// what was read and the destination's digest of what was stored.
+func transfer(ctx context.Context, from, to provider.Provider, o provider.Object, key string) (provider.Object, string, error) {
+	rc, _, err := from.Get(ctx, o.Path, nil)
 	if err != nil {
-		return provider.Object{}, err
+		return provider.Object{}, "", err
 	}
 	defer rc.Close()
-	return dst.Put(ctx, o.Path, rc, provider.PutMeta{Size: o.Size})
+	hs := map[provider.HashType]hash.Hash{provider.HashSHA256: sha256.New(), provider.HashMD5: md5.New()}
+	if o.Hashes[provider.HashSHA1] != "" {
+		hs[provider.HashSHA1] = sha1.New()
+	}
+	ws := make([]io.Writer, 0, len(hs))
+	for _, h := range hs {
+		ws = append(ws, h)
+	}
+	n := &countWriter{}
+	out, err := to.Put(ctx, key, io.TeeReader(rc, io.MultiWriter(append(ws, n)...)), provider.PutMeta{Size: o.Size})
+	if err != nil {
+		return out, "", err
+	}
+	got := map[provider.HashType]string{}
+	for t, h := range hs {
+		got[t] = hex.EncodeToString(h.Sum(nil))
+	}
+	if o.Size >= 0 && n.n != o.Size {
+		return out, "", fmt.Errorf("%w: read %d bytes, source reported %d", ErrDigestMismatch, n.n, o.Size)
+	}
+	for _, side := range []struct {
+		name string
+		h    map[provider.HashType]string
+	}{{"source", o.Hashes}, {"destination", out.Hashes}} {
+		for t, want := range side.h {
+			if g, ok := got[t]; ok && want != "" && !strings.EqualFold(g, want) {
+				return out, "", fmt.Errorf("%w: %s %s %s, transferred %s", ErrDigestMismatch, side.name, t, want, g)
+			}
+		}
+	}
+	return out, got[provider.HashSHA256], nil
 }
+
+type countWriter struct{ n int64 }
+
+func (c *countWriter) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
 
 // Run plans and executes a one-way sync from src to dst. The source is never written.
 // NativeExporter is a source that can export documents with no byte content
@@ -404,13 +469,14 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
+	cp := newCheckpoints(state)
 	for _, c := range plan.Copy {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(c Copy) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			out, err := copyOne(ctx, src, dst, c.Object)
+			out, sum, err := copyOne(ctx, src, dst, c.Object)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -418,7 +484,9 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 				emit("error", c.Object.Path)
 				return
 			}
-			manifest[c.Object.Path] = Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID}
+			rec := Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID, SHA256: sum}
+			manifest[c.Object.Path] = rec
+			cp.add(ctx, c.Object.Path, rec)
 			res.Copied = append(res.Copied, c.Object.Path)
 			if n := c.Object.Size; n >= 0 {
 				res.BytesCopied += n
@@ -455,4 +523,30 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 		}
 	}
 	return res, nil
+}
+
+// checkpoints batches finished records for a Checkpointer state. Callers hold
+// the run's mutex; a failed checkpoint only costs a re-copy after a crash.
+type checkpoints struct {
+	c       Checkpointer
+	pending map[string]Record
+	last    time.Time
+}
+
+func newCheckpoints(s State) *checkpoints {
+	c, _ := s.(Checkpointer)
+	return &checkpoints{c: c, pending: map[string]Record{}, last: time.Now()}
+}
+
+func (c *checkpoints) add(ctx context.Context, key string, r Record) {
+	if c.c == nil {
+		return
+	}
+	c.pending[key] = r
+	if len(c.pending) >= checkpointEvery || time.Since(c.last) >= checkpointAfter {
+		if c.c.Checkpoint(ctx, c.pending) == nil {
+			c.pending = map[string]Record{}
+		}
+		c.last = time.Now()
+	}
 }

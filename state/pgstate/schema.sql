@@ -149,3 +149,6 @@ ALTER TABLE run_log ADD COLUMN IF NOT EXISTS conflicts jsonb NOT NULL DEFAULT '[
 -- or 'src' (the source holds encrypted objects: decrypt them, e.g. a restore).
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS crypt_conn_id bigint REFERENCES connections(id) ON DELETE RESTRICT;
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS crypt_side text NOT NULL DEFAULT '';
+
+-- v11: SHA-256 of each object's content, computed by us during the transfer.
+ALTER TABLE objects_state ADD COLUMN IF NOT EXISTS sha256 text NOT NULL DEFAULT '';
