@@ -36,6 +36,14 @@ Uzun ömürlü anahtar yerine müşteri hesabında bir rol oluşturulur; platfor
 Role yukarıdaki S3 politikasını ekleyin. Panelde *Amazon S3 (IAM rolü)* bağlantısı: rol ARN + harici kimlik
 (**Oluştur** ile rastgele). Sunucu rolü kendi AWS kimliğiyle (ortam değişkenleri / örnek rolü) üstlenir.
 
+## Google Cloud Storage (hizmet hesabı)
+Bağlantı türü `gcs_service_account`, URI `gs://BUCKET/ONEK/`.
+- Bucket üzerinde hizmet hesabına: kaynak için `roles/storage.objectViewer`, hedef için `roles/storage.objectAdmin`.
+  `gcloud storage buckets add-iam-policy-binding gs://BUCKET --member=serviceAccount:HESAP@PROJE.iam.gserviceaccount.com --role=roles/storage.objectAdmin`
+- Önerilen (uzun ömürlü anahtar yok): "taklit edilecek hesap" alanına müşterinin hizmet hesabını yazın, anahtar alanını boş bırakın ve proje ID girin. Bu sunucunun kendi Google kimliğine o hesap üzerinde `roles/iam.serviceAccountTokenCreator` verin. Sunucu yalnızca 1 saatlik token alır.
+- Anahtar dosyası yalnızca `"type": "service_account"` ise kabul edilir; başka kimlik türleri reddedilir.
+- Panel dosya gezgininde bucket listesi için ayrıca projede `storage.buckets.list` gerekir (ör. `roles/storage.objectViewer` yetmez; isteğe bağlı).
+
 ## Azure Blob
 Depolama hesabı anahtarı yerine **kapsayıcıya özel SAS** kullanın: izinler `r` (okuma), `l` (listeleme),
 hedefse ayrıca `w` (yazma), `c` (oluşturma), `d` (silme). Hesap genelinde SAS veya hesap anahtarı vermeyin.

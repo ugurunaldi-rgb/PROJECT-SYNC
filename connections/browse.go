@@ -20,7 +20,7 @@ var ErrNeedFolder = errors.New("choose a bucket or folder first")
 // Browsable reports whether the file browser can open a connection kind.
 func Browsable(kind string) bool {
 	switch kind {
-	case OneDriveOAuth, GDriveOAuth, S3Keys, S3Role, AzureConnStr:
+	case OneDriveOAuth, GDriveOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount:
 		return true
 	}
 	return false
@@ -58,7 +58,7 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		uri, rel = "onedrive://me/", p
 	case GDriveOAuth:
 		uri, rel = "gdrive://root/", p
-	case S3Keys, S3Role, AzureConnStr:
+	case S3Keys, S3Role, AzureConnStr, GCSAccount:
 		if p == "" {
 			return nil, "", ErrNeedFolder
 		}
@@ -70,6 +70,9 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 	endpoint := ""
 	if c.Kind == S3Keys || c.Kind == S3Role {
 		endpoint = m.S3Endpoint
+	}
+	if c.Kind == GCSAccount {
+		endpoint = m.GCSEndpoint
 	}
 	pr, err := m.Open(ctx, c.ID, uri, endpoint)
 	return pr, rel, err
@@ -142,6 +145,8 @@ func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
 		}
 	case AzureConnStr:
 		names, err = azblob.Containers(ctx, sec.ConnectionString)
+	case GCSAccount:
+		names, err = m.gcsBuckets(ctx, c, sec)
 	}
 	if err != nil {
 		return nil, err

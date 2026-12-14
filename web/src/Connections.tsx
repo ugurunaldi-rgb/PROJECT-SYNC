@@ -9,6 +9,7 @@ export const kindLabel: Record<ConnKind, string> = {
   gdrive_oauth: "Google Drive (Google oturumu)",
   encryption_key: "Şifreleme anahtarı (uçtan uca)",
   s3_role: "Amazon S3 (IAM rolü, önerilen)",
+  gcs_service_account: "Google Cloud Storage (hizmet hesabı)",
 };
 
 // leastPrivilege: the minimum permissions to grant, shown while adding a connection (docs/PERMISSIONS.md).
@@ -22,6 +23,10 @@ SSE-KMS için (s3://BUCKET/ONEK?sse=aws:kms&kms_key=ARN) anahtara kms:GenerateDa
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::PLATFORM_HESABI:root"},
  "Action":"sts:AssumeRole","Condition":{"StringEquals":{"sts:ExternalId":"EXTERNAL_ID"}}}]}
 Role izin olarak S3 erişim anahtarı şablonundaki politikayı ekleyin. Sunucu rolü kendi AWS kimliğiyle üstlenir.`,
+  gcs_service_account: `Bucket üzerinde hizmet hesabına rol verin: kaynak için roles/storage.objectViewer, hedef için roles/storage.objectAdmin
+(gsutil iam ch serviceAccount:HESAP@PROJE.iam.gserviceaccount.com:roles/storage.objectAdmin gs://BUCKET).
+Önerilen: anahtar dosyası yerine "taklit edilecek hesap" girin ve bu sunucunun hizmet hesabına o hesap üzerinde
+roles/iam.serviceAccountTokenCreator verin; böylece müşteri tarafında uzun ömürlü anahtar oluşmaz.`,
   azblob_connstr: "Hesap anahtarı yerine kapsayıcıya özel SAS kullanın: kaynak için r,l; hedef için r,l,w,c,d.",
   onedrive_app: "Graph Application izinleri (yönetici onayı): yedek kaynağı için Files.Read.All (+ Sites.Read.All); hedefse Files.ReadWrite.All. Mümkünse Sites.Selected.",
 };
@@ -89,6 +94,10 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         if (f.region?.trim()) meta.region = f.region.trim();
       } else if (kind === "encryption_key") {
         secret.encryption_key = f.encryption_key?.trim();
+      } else if (kind === "gcs_service_account") {
+        if (f.impersonate?.trim()) meta.impersonate = f.impersonate.trim();
+        if (f.project_id?.trim()) meta.project_id = f.project_id.trim();
+        if (f.service_account_json?.trim()) secret.service_account_json = f.service_account_json.trim();
       } else {
         secret.connection_string = f.connection_string;
       }
@@ -114,6 +123,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
             <option value="onedrive_app">{kindLabel.onedrive_app}</option>
             <option value="s3_role">{kindLabel.s3_role}</option>
             <option value="s3_keys">{kindLabel.s3_keys}</option>
+            <option value="gcs_service_account">{kindLabel.gcs_service_account}</option>
             <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
             <option value="encryption_key">{kindLabel.encryption_key}</option>
           </select>
@@ -140,6 +150,17 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
             <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>Oluştur</button>
           </label>,
           field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
+        ]}
+        {kind === "gcs_service_account" && [
+          <label key="service_account_json">
+            Hizmet hesabı anahtarı (JSON, taklit kullanılıyorsa isteğe bağlı)
+            <textarea rows={4} autoComplete="off" className="mono" value={f.service_account_json ?? ""}
+              onChange={(e) => setF({ ...f, service_account_json: e.target.value })} />
+            <input type="file" accept=".json,application/json"
+              onChange={async (e) => { const file = e.target.files?.[0]; if (file) setF({ ...f, service_account_json: await file.text() }); }} />
+          </label>,
+          field("impersonate", "Taklit edilecek hizmet hesabı (isteğe bağlı)", false, "sync@musteri.iam.gserviceaccount.com"),
+          field("project_id", "Proje ID (anahtar yoksa gerekli)", false, "musteri-proje"),
         ]}
         {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
         {kind === "encryption_key" && (

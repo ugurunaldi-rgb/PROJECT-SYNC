@@ -42,7 +42,7 @@ function AccessEditor({ user, conns, onSaved, onError }: { user: User; conns: Co
                   </select>
                 </td>
                 <td>
-                  <input value={a?.root ?? ""} disabled={!a} placeholder={c.kind === "s3_keys" || c.kind === "s3_role" || c.kind === "azblob_connstr" ? "bucket/klasör" : "Klasör/Alt klasör"}
+                  <input value={a?.root ?? ""} disabled={!a} placeholder={c.kind === "s3_keys" || c.kind === "s3_role" || c.kind === "gcs_service_account" || c.kind === "azblob_connstr" ? "bucket/klasör" : "Klasör/Alt klasör"}
                     onChange={(e) => a && set(c.name, { ...a, root: e.target.value })} />
                 </td>
               </tr>
