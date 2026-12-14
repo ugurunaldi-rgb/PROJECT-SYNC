@@ -36,6 +36,16 @@ Uzun ömürlü anahtar yerine müşteri hesabında bir rol oluşturulur; platfor
 Role yukarıdaki S3 politikasını ekleyin. Panelde *Amazon S3 (IAM rolü)* bağlantısı: rol ARN + harici kimlik
 (**Oluştur** ile rastgele). Sunucu rolü kendi AWS kimliğiyle (ortam değişkenleri / örnek rolü) üstlenir.
 
+## Uçtan uca şifreleme anahtarı: müşterinin AWS KMS anahtarı
+Bağlantı türü `encryption_key`, alan `kms_key_arn` (isteğe bağlı `role_arn` + `external_id`). Anahtar KMS dışına çıkmaz; platform her çalıştırmada rastgele bir ana anahtarı KMS'e bir kez sardırır, her nesnenin veri anahtarı HKDF ile ondan türetilir (nesne başlığı `CSE2`).
+Anahtar politikasına (veya üstlenilen role) ekleyin:
+```json
+{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::PLATFORM_HESABI:root"},
+ "Action":["kms:Encrypt","kms:Decrypt"],"Resource":"*",
+ "Condition":{"StringEquals":{"kms:EncryptionContext:app":"project-sync"}}}
+```
+Anahtar silinir veya izin kaldırılırsa şifreli yedekler açılamaz; bu, müşteriye verinin tam kontrolünü verir.
+
 ## Google Cloud Storage (hizmet hesabı)
 Bağlantı türü `gcs_service_account`, URI `gs://BUCKET/ONEK/`.
 - Bucket üzerinde hizmet hesabına: kaynak için `roles/storage.objectViewer`, hedef için `roles/storage.objectAdmin`.
