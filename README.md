@@ -68,6 +68,7 @@ Start as many workers as needed (same or different machines); each pair runs at 
 ```bash
 export CLOUDSYNC_STATE_URL=postgres://user:pass@db/cloudsync
 cloudsync pair add docs-backup onedrive://me/Documents s3://backup/docs --every 15m --delete --max-delete 100
+cloudsync pair add nightly onedrive://me/ s3://backup/me --cron 'CRON_TZ=Europe/Istanbul 0 2 * * *'   # every night 02:00
 cloudsync enqueue docs-backup          # run now (deduplicated if already queued)
 cloudsync worker --workers 8           # works the queue and schedules due pairs
 cloudsync pair list                    # last sync time and status per pair

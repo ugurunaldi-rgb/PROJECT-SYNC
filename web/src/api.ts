@@ -7,6 +7,8 @@ export interface Pair {
   delete_missing: boolean;
   max_delete: number;
   every_seconds: number;
+  cron?: string;
+  next_run_at?: string;
   enabled: boolean;
   last_synced_at?: string;
   last_status?: string;

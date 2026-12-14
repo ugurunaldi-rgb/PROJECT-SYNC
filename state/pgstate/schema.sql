@@ -196,3 +196,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS connections_org_name ON connections(org_id, na
 CREATE INDEX IF NOT EXISTS usage_org_run ON usage(org_id, run_at);
 CREATE INDEX IF NOT EXISTS audit_org ON audit_log(org_id, id DESC);
 CREATE INDEX IF NOT EXISTS users_org ON users(org_id);
+
+-- v14: cron schedules. A pair runs on interval_seconds or on cron (5-field
+-- expression, optional CRON_TZ=); next_run_at is computed by the scheduler.
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS cron text NOT NULL DEFAULT '';
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS next_run_at timestamptz;

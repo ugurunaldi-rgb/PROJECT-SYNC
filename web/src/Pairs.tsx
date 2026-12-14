@@ -10,15 +10,15 @@ function fmtEvery(sec: number) {
   return `${sec} sn`;
 }
 
-type Form = { name: string; source: string; destination: string; every_minutes: number; delete_missing: boolean; max_delete: number;
+type Form = { name: string; source: string; destination: string; every_minutes: number; cron: string; delete_missing: boolean; max_delete: number;
   source_connection: string; destination_connection: string; mode: "mirror" | "bisync"; conflict_policy: string;
   encryption_key: string; encrypted_side: "" | "destination" | "source" };
-const EMPTY: Form = { name: "", source: "", destination: "", every_minutes: 0, delete_missing: false, max_delete: -1,
+const EMPTY: Form = { name: "", source: "", destination: "", every_minutes: 0, cron: "", delete_missing: false, max_delete: -1,
   source_connection: "", destination_connection: "", mode: "mirror", conflict_policy: "", encryption_key: "", encrypted_side: "" };
 const policies: Record<string, string> = { "": "Son yazan kazanır", source_wins: "Kaynak kazanır", target_wins: "Hedef kazanır",
   keep_both: "İkisini de sakla" };
 const toForm = (p: Pair): Form => ({ name: p.name, source: p.source, destination: p.destination,
-  every_minutes: Math.round(p.every_seconds / 60), delete_missing: p.delete_missing, max_delete: p.max_delete,
+  every_minutes: Math.round(p.every_seconds / 60), cron: p.cron ?? "", delete_missing: p.delete_missing, max_delete: p.max_delete,
   source_connection: p.source_connection ?? "", destination_connection: p.destination_connection ?? "",
   mode: p.mode ?? "mirror", conflict_policy: p.conflict_policy === "last_writer_wins" ? "" : p.conflict_policy ?? "",
   encryption_key: p.encryption_key ?? "", encrypted_side: p.encrypted_side ?? "" });
@@ -58,7 +58,8 @@ function PairForm({ editing, conns, onDone, onCancel }: {
       name: form.name.trim(),
       source: form.source.trim(),
       destination: form.destination.trim(),
-      every_seconds: form.every_minutes * 60,
+      every_seconds: form.cron.trim() ? 0 : form.every_minutes * 60,
+      cron: form.cron.trim() || undefined,
       delete_missing: form.delete_missing,
       max_delete: form.max_delete,
       source_connection: form.source_connection || undefined,
@@ -101,8 +102,13 @@ function PairForm({ editing, conns, onDone, onCancel }: {
         <ConnSelect label="Kaynak bağlantısı" uri={form.source.trim()} conns={conns} value={form.source_connection} onChange={setSrcConn} />
         <ConnSelect label="Hedef bağlantısı" uri={form.destination.trim()} conns={conns} value={form.destination_connection} onChange={setDstConn} />
         <label>
-          Sıklık (dk, 0 = elle)
-          <input type="number" min={0} value={form.every_minutes} onChange={(e) => set("every_minutes", Number(e.target.value))} />
+          Sıklık (dk, 0 = elle, en az 5)
+          <input type="number" min={0} value={form.every_minutes} disabled={!!form.cron.trim()} onChange={(e) => set("every_minutes", Number(e.target.value))} />
+        </label>
+        <label>
+          veya zamanlama (cron)
+          <input value={form.cron} className="mono" placeholder={`CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 2 * * *`}
+            onChange={(e) => set("cron", e.target.value)} />
         </label>
         <label>
           Yön
@@ -327,7 +333,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                   <tr className={p.enabled ? "" : "paused"}>
                     <td><button className="link" onClick={() => setOpen(open === p.name ? null : p.name)} title="Çalıştırma geçmişi">{p.name}</button></td>
                     <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} {p.mode === "bisync" ? "↔" : "→"} {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}{p.encrypted_side && <span className="tag">🔒 {p.encryption_key}</span>}</td>
-                    <td>{fmtEvery(p.every_seconds)}</td>
+                    <td title={p.next_run_at ? "Sonraki: " + new Date(p.next_run_at).toLocaleString("tr-TR") : undefined}>{p.cron ? p.cron.replace(/^CRON_TZ=\S+\s+/, "cron ") : fmtEvery(p.every_seconds)}</td>
                     <td>{fmtTime(p.last_synced_at)}</td>
                     <td><Transfer p={p} /></td>
                     <td><Status p={p} conns={byName} /></td>
