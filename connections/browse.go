@@ -20,7 +20,7 @@ var ErrNeedFolder = errors.New("choose a bucket or folder first")
 // Browsable reports whether the file browser can open a connection kind.
 func Browsable(kind string) bool {
 	switch kind {
-	case OneDriveOAuth, GDriveOAuth, S3Keys, AzureConnStr:
+	case OneDriveOAuth, GDriveOAuth, S3Keys, S3Role, AzureConnStr:
 		return true
 	}
 	return false
@@ -58,7 +58,7 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		uri, rel = "onedrive://me/", p
 	case GDriveOAuth:
 		uri, rel = "gdrive://root/", p
-	case S3Keys, AzureConnStr:
+	case S3Keys, S3Role, AzureConnStr:
 		if p == "" {
 			return nil, "", ErrNeedFolder
 		}
@@ -68,7 +68,7 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		return nil, "", fmt.Errorf("connection %q (%s) cannot be browsed", c.Name, c.Kind)
 	}
 	endpoint := ""
-	if c.Kind == S3Keys {
+	if c.Kind == S3Keys || c.Kind == S3Role {
 		endpoint = m.S3Endpoint
 	}
 	pr, err := m.Open(ctx, c.ID, uri, endpoint)
@@ -135,8 +135,11 @@ func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
 	}
 	var names []string
 	switch c.Kind {
-	case S3Keys:
-		names, err = s3p.Buckets(ctx, m.S3Endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+	case S3Keys, S3Role:
+		var pr provider.Provider
+		if pr, err = m.Open(ctx, c.ID, "s3://bucket-list/", m.S3Endpoint); err == nil {
+			names, err = pr.(*s3p.Store).Buckets(ctx)
+		}
 	case AzureConnStr:
 		names, err = azblob.Containers(ctx, sec.ConnectionString)
 	}

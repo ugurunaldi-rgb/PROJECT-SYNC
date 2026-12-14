@@ -37,6 +37,7 @@ const (
 	OneDriveApp   = "onedrive_app"   // Entra app registration, application permissions (client credentials)
 	OneDriveOAuth = "onedrive_oauth" // a user's delegated sign-in (refresh token)
 	S3Keys        = "s3_keys"        // AWS access key
+	S3Role        = "s3_role"        // AWS IAM role assumed with an external ID (preferred, MVP-SPEC §6)
 	AzureConnStr  = "azblob_connstr" // Azure Storage connection string / SAS
 	GDriveOAuth   = "gdrive_oauth"   // a user's Google sign-in (refresh token)
 	EncKey        = "encryption_key" // customer key for client-side encryption (32 bytes, base64)
@@ -47,7 +48,7 @@ func Scheme(kind string) string {
 	switch kind {
 	case OneDriveApp, OneDriveOAuth:
 		return "onedrive"
-	case S3Keys:
+	case S3Keys, S3Role:
 		return "s3"
 	case AzureConnStr:
 		return "az"
@@ -184,7 +185,7 @@ func Validate(in Input) error {
 	}
 	for k := range in.Meta {
 		switch k {
-		case "tenant_id", "client_id", "region", "account":
+		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id":
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -200,6 +201,16 @@ func Validate(in Input) error {
 	case S3Keys:
 		if in.Secret.AccessKeyID == "" || in.Secret.SecretAccessKey == "" {
 			return errors.New("access_key_id and secret_access_key are required")
+		}
+	case S3Role:
+		if !strings.HasPrefix(in.Meta["role_arn"], "arn:aws") || !strings.Contains(in.Meta["role_arn"], ":role/") {
+			return errors.New("role_arn must be an IAM role ARN (arn:aws:iam::ACCOUNT:role/NAME)")
+		}
+		if len(strings.TrimSpace(in.Meta["external_id"])) < 8 {
+			return errors.New("external_id is required (at least 8 characters)")
+		}
+		if (in.Secret.AccessKeyID == "") != (in.Secret.SecretAccessKey == "") {
+			return errors.New("give both access_key_id and secret_access_key, or neither (platform credentials)")
 		}
 	case AzureConnStr:
 		if !strings.Contains(in.Secret.ConnectionString, "=") {
@@ -223,6 +234,12 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 		return pgstate.Connection{}, err
 	}
 	c := pgstate.Connection{Name: in.Name, Kind: in.Kind, Meta: in.Meta, Sealed: m.seal(in.Name, in.Secret), CreatedBy: actor}
+	if in.Kind == S3Role {
+		if c.Meta == nil {
+			c.Meta = map[string]string{}
+		}
+		c.Meta["account"] = in.Meta["role_arn"]
+	}
 	if in.Kind == S3Keys || in.Kind == EncKey {
 		if c.Meta == nil {
 			c.Meta = map[string]string{}
@@ -264,6 +281,13 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 	switch c.Kind {
 	case S3Keys:
 		st, err := s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+		if err == nil {
+			err = st.ApplyQuery(u.Query())
+		}
+		return st, err
+	case S3Role:
+		st, err := s3p.OpenRole(ctx, u.Host, u.Path, endpoint, c.Meta["region"], c.Meta["role_arn"], c.Meta["external_id"],
+			sec.AccessKeyID, sec.SecretAccessKey)
 		if err == nil {
 			err = st.ApplyQuery(u.Query())
 		}

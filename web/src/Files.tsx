@@ -11,7 +11,7 @@ interface Drag { side: Side; conn: string; items: TransferItem[] }
 // A drop waiting for the user's "Başlat".
 interface Pending { from: Drag; conn: string; path: string }
 
-const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", s3_keys: "🪣", azblob_connstr: "🔷" };
+const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", s3_keys: "🪣", s3_role: "🪣", azblob_connstr: "🔷" };
 
 const crumbs = (path: string) => {
   const segs = path ? path.split("/") : [];
