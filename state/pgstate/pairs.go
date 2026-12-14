@@ -1,6 +1,7 @@
 package pgstate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -22,16 +23,24 @@ type PairConfig struct {
 	LastSynced, LastEnqueued *time.Time
 	LastStatus, LastError    string
 	SrcConn, DstConn         *int64 // stored connections; nil = worker environment
+	Mode                     string // ModeMirror (default) or ModeBisync
+	ConflictPolicy           string // bisync only; "" = last_writer_wins
 }
 
+// Pair modes.
+const (
+	ModeMirror = "mirror"
+	ModeBisync = "bisync"
+)
+
 const pairCols = `id, name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete,
-	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id`
+	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy`
 
 func scanPair(row pgx.Row) (PairConfig, error) {
 	var c PairConfig
 	var secs int
 	err := row.Scan(&c.ID, &c.Name, &c.Src, &c.Dst, &c.SrcEndpoint, &c.DstEndpoint, &c.Delete, &c.MaxDelete,
-		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn)
+		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrPairNotFound
@@ -46,16 +55,17 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 	var id int64
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
 			src_endpoint = EXCLUDED.src_endpoint, dst_endpoint = EXCLUDED.dst_endpoint,
 			delete_missing = EXCLUDED.delete_missing, max_delete = EXCLUDED.max_delete,
 			interval_seconds = EXCLUDED.interval_seconds, enabled = EXCLUDED.enabled,
-			src_conn_id = EXCLUDED.src_conn_id, dst_conn_id = EXCLUDED.dst_conn_id
+			src_conn_id = EXCLUDED.src_conn_id, dst_conn_id = EXCLUDED.dst_conn_id,
+			mode = EXCLUDED.mode, conflict_policy = EXCLUDED.conflict_policy
 		RETURNING id`,
 		c.Name, c.Src, c.Dst, c.SrcEndpoint, c.DstEndpoint, c.Delete, c.MaxDelete, int(c.Interval/time.Second), c.Enabled,
-		c.SrcConn, c.DstConn).Scan(&id)
+		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy).Scan(&id)
 	return id, err
 }
 

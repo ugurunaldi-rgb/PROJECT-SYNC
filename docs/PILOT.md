@@ -110,6 +110,13 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   silecekse durur ve onay bekler. Yönetici Önizle → **Silmeleri onayla ve çalıştır** ile tek seferlik onay verir
   (`POST /api/v1/pairs/NAME/run?allow_deletes=true`, denetim kaydına yazılır).
 
+- **Çift yönlü senkron:** Çift ekle/düzenle → Yön: *Çift yönlü*. Yeni, değişen ve silinen dosyalar iki yönde
+  aktarılır; bir tarafta silinip diğerinde değişen dosyada değişiklik kazanır. İki tarafta da değişen dosya
+  çakışmadır: kural (*son yazan kazanır* varsayılan, *kaynak kazanır*, *hedef kazanır*, *ikisini de sakla*)
+  uygulanır, kaybeden sürüm `.conflict/<zaman>/<yol>` altına kopyalanır, çalışma geçmişinde listelenir ve
+  bildirim gönderilir. Silme freni çift yönlüde de geçerlidir. CLI: `cloudsync pair add AD A B --mode bisync --conflict keep_both`.
+
 ## Bilinen sınırlar
+- Çift yönlü çiftler her çalışmada iki tarafı da tam listeler (delta kullanmaz); Google Docs dosyaları çift yönlüde aktarılmaz.
 - Google Docs/E-Tablolar/Slaytlar/Çizimler kaynak olduğunda .docx/.xlsx/.pptx/.pdf olarak aktarılır; Google'ın dışa aktarma sınırı dosya başına 10 MB'dir. Formlar atlanır. Dışa aktarılan dosyanın boyutu önceden bilinmediği için OneDrive hedefinde 4 MB'tan büyükleri reddedilir.
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.

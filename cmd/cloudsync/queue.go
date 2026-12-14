@@ -17,6 +17,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/syncer"
 	"github.com/ugurunaldi-rgb/project-sync/web"
 )
 
@@ -46,6 +47,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	srcEP := fs.String("src-endpoint", "", "pair add: source endpoint URL")
 	dstEP := fs.String("dst-endpoint", "", "pair add: destination endpoint URL")
 	disabled := fs.Bool("disabled", false, "pair add: store the pair paused")
+	mode := fs.String("mode", "mirror", "pair add: mirror (one way) or bisync (both ways)")
+	policy := fs.String("conflict", "", "pair add: bisync conflict policy (last_writer_wins, source_wins, target_wins, keep_both)")
 	full := fs.Bool("full", false, "enqueue: list everything instead of using the delta token")
 	workers := fs.Int("workers", 4, "worker: concurrent pair runs in this process")
 	transfers := fs.Int("transfers", 4, "worker: parallel transfers inside one run")
@@ -81,8 +84,13 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				return 2
 			}
 		}
+		if (*mode != pgstate.ModeMirror && *mode != pgstate.ModeBisync) || !syncer.ValidPolicy(*policy) {
+			fmt.Fprintln(stderr, "error: --mode mirror|bisync, --conflict last_writer_wins|source_wins|target_wins|keep_both")
+			return 2
+		}
 		id, err := db.SavePair(ctx, pgstate.PairConfig{Name: pos[0], Src: pos[1], Dst: pos[2], SrcEndpoint: *srcEP,
-			DstEndpoint: *dstEP, Delete: *del, MaxDelete: *maxDel, Interval: *every, Enabled: !*disabled})
+			DstEndpoint: *dstEP, Delete: *del, MaxDelete: *maxDel, Interval: *every, Enabled: !*disabled,
+			Mode: *mode, ConflictPolicy: *policy})
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1

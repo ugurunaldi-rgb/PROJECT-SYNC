@@ -24,6 +24,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
 
 // Validator checks that a URI names a supported store (syntax only).
@@ -78,6 +80,9 @@ type Pair struct {
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
+	// Mode: "mirror" (one way, default) or "bisync" (both ways, MVP-SPEC §4-5).
+	Mode           string `json:"mode,omitempty"`
+	ConflictPolicy string `json:"conflict_policy,omitempty"` // bisync: last_writer_wins (default), source_wins, target_wins, keep_both
 	// Read-only, ignored on input: the latest run that moved data, and the
 	// state of a run in progress ("queued" or "running").
 	LastTransfer *pgstate.LastTransfer `json:"last_transfer,omitempty"`
@@ -94,7 +99,7 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	}
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
-		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError}
+		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
@@ -111,6 +116,10 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 		return pgstate.PairConfig{}, errors.New("every_seconds: 0 (manual) or at least 60")
 	case p.MaxDelete < -1:
 		return pgstate.PairConfig{}, errors.New("max_delete: -1 (no limit) or more")
+	case p.Mode != "" && p.Mode != pgstate.ModeMirror && p.Mode != pgstate.ModeBisync:
+		return pgstate.PairConfig{}, errors.New("mode: mirror or bisync")
+	case !syncer.ValidPolicy(p.ConflictPolicy):
+		return pgstate.PairConfig{}, errors.New("conflict_policy: last_writer_wins, source_wins, target_wins or keep_both")
 	}
 	if s.Validate != nil {
 		for _, u := range []string{p.Source, p.Destination} {
@@ -129,7 +138,8 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 	}
 	return pgstate.PairConfig{Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
-		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn}, nil
+		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
+		Mode: cmp.Or(p.Mode, pgstate.ModeMirror), ConflictPolicy: p.ConflictPolicy}, nil
 }
 
 // connFor resolves a connection name for uri ("" = none) and checks it fits.

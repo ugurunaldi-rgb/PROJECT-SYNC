@@ -21,6 +21,11 @@ type Preview struct {
 	SyncedObjects int      `json:"synced_objects"` // objects the pair has synced so far
 	Copy          []string `json:"copy"`           // first PreviewLimit keys
 	Delete        []string `json:"delete"`
+	// Bidirectional pairs: copies and deletes towards the source, and keys
+	// changed on both sides (resolved by the conflict policy).
+	CopyBack  []string `json:"copy_back,omitempty"`
+	DeleteSrc []string `json:"delete_src,omitempty"`
+	Conflicts []string `json:"conflicts,omitempty"`
 	// DeleteBlocked: a scheduled run would stop at the delete limits and wait
 	// for approval (run with allow_deletes).
 	DeleteBlocked bool `json:"delete_blocked"`
@@ -61,7 +66,14 @@ func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener,
 	if err != nil {
 		return nil, err
 	}
-	res, err := syncer.Run(ctx, src, dst, syncer.Options{State: pair, Cursors: pair, Delete: cfg.Delete, MaxDelete: -1, DryRun: true})
+	opts := syncer.Options{State: pair, Cursors: pair, Delete: cfg.Delete, MaxDelete: -1, DryRun: true}
+	var res *syncer.Result
+	if cfg.Mode == pgstate.ModeBisync {
+		opts.Cursors, opts.ConflictPolicy = nil, cfg.ConflictPolicy
+		res, err = syncer.RunBidirectional(ctx, src, dst, opts)
+	} else {
+		res, err = syncer.Run(ctx, src, dst, opts)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,28 +81,44 @@ func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener,
 }
 
 func summarize(res *syncer.Result, cfg pgstate.PairConfig, synced int) *Preview {
-	p := &Preview{Mode: res.Mode, CopyCount: len(res.Plan.Copy), DeleteCount: len(res.Plan.Delete),
-		SkipCount: len(res.Plan.Skip), SyncedObjects: synced, Copy: []string{}, Delete: []string{}}
+	p := &Preview{Mode: res.Mode, CopyCount: len(res.Plan.Copy) + len(res.Plan.Conflicts),
+		DeleteCount: len(res.Plan.Delete) + len(res.Plan.DeleteSrc),
+		SkipCount:   len(res.Plan.Skip), SyncedObjects: synced, Copy: []string{}, Delete: []string{}}
+	capped := func(list []string, k string) []string {
+		if len(list) < PreviewLimit {
+			list = append(list, k)
+		}
+		return list
+	}
+	var cost float64
 	for _, c := range res.Plan.Copy {
+		from := cfg.Src
+		if c.Reverse {
+			from, p.CopyBack = cfg.Dst, capped(p.CopyBack, c.Object.Path)
+		} else {
+			p.Copy = capped(p.Copy, c.Object.Path)
+		}
 		if c.Object.Size >= 0 {
 			p.CopyBytes += c.Object.Size
+			cost += float64(c.Object.Size) / (1 << 30) * EgressPerGB(from)
 		} else {
 			p.UnknownSizes++
 		}
-		if len(p.Copy) < PreviewLimit {
-			p.Copy = append(p.Copy, c.Object.Path)
-		}
+	}
+	for _, c := range res.Plan.Conflicts {
+		p.Conflicts = capped(p.Conflicts, c.Key)
 	}
 	sort.Strings(p.Copy)
 	for _, k := range res.Plan.Delete {
-		if len(p.Delete) < PreviewLimit {
-			p.Delete = append(p.Delete, k)
-		}
+		p.Delete = capped(p.Delete, k)
+	}
+	for _, k := range res.Plan.DeleteSrc {
+		p.DeleteSrc = capped(p.DeleteSrc, k)
 	}
 	n := p.DeleteCount
 	p.DeleteBlocked = cfg.MaxDelete >= 0 && n > cfg.MaxDelete ||
 		n > syncer.MinDeleteGuard && float64(n)*100 > DeleteGuardPercent*float64(max(synced, 1))
 	p.EgressUSDPerGB = EgressPerGB(cfg.Src)
-	p.EstimatedCostUSD = float64(p.CopyBytes) / (1 << 30) * p.EgressUSDPerGB
+	p.EstimatedCostUSD = cost
 	return p
 }

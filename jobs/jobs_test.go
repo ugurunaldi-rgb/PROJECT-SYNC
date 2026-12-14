@@ -359,3 +359,68 @@ func TestNotifyOnStatusChange(t *testing.T) {
 		t.Fatalf("history = %+v, %v", h, err)
 	}
 }
+
+// A bisync pair copies both ways; a key edited on both sides is a conflict:
+// resolved, kept under .conflict/, recorded in history and announced.
+func TestBisyncPair(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	a, b := dirs(t, "from-a.txt")
+	if err := os.WriteFile(filepath.Join(b, "from-b.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		Src: a, Dst: b, MaxDelete: -1, Enabled: true, Mode: pgstate.ModeBisync})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := make(chanNotifier, 10)
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1, Notify: notes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	runOnce := func() {
+		if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := wait(t, events, 1)[0]; pairOf(e) == id {
+				if e.Kind != river.EventKindJobCompleted {
+					t.Fatalf("run failed: %v", e.Job.Errors)
+				}
+				return
+			}
+		}
+	}
+	runOnce()
+	for _, f := range []string{filepath.Join(a, "from-b.txt"), filepath.Join(b, "from-a.txt")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("not copied: %v", err)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(a, "from-a.txt"), []byte("edit on a"), 0o644)
+	time.Sleep(20 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(b, "from-a.txt"), []byte("edit on b"), 0o644)
+	runOnce()
+	if got, _ := os.ReadFile(filepath.Join(a, "from-a.txt")); string(got) != "edit on b" {
+		t.Fatalf("winner not applied: %q", got)
+	}
+	select {
+	case e := <-notes:
+		if e.Event != "conflict" || !strings.Contains(e.Error, "from-a.txt") {
+			t.Fatalf("event %+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no conflict notification")
+	}
+	h, err := db.RunHistory(ctx, id, 1)
+	if err != nil || len(h) != 1 || len(h[0].Conflicts) != 1 || h[0].Conflicts[0].Winner != "destination" {
+		t.Fatalf("history %+v %v", h, err)
+	}
+}

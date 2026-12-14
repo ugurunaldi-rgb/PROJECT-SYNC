@@ -13,6 +13,8 @@ export interface Pair {
   last_error?: string;
   source_connection?: string;
   destination_connection?: string;
+  mode?: "mirror" | "bisync";
+  conflict_policy?: string;
   last_transfer?: { at: string; bytes: number; objects_copied: number; objects_deleted: number };
   active?: "queued" | "running";
 }
@@ -78,6 +80,7 @@ export interface RunRecord {
   objects_failed: number;
   error?: string;
   failed_objects?: Record<string, string>;
+  conflicts?: { key: string; winner: "source" | "destination"; saved?: string }[];
 }
 
 export interface Preview {
@@ -90,6 +93,9 @@ export interface Preview {
   synced_objects: number;
   copy: string[];
   delete: string[];
+  copy_back?: string[];
+  delete_src?: string[];
+  conflicts?: string[];
   delete_blocked: boolean;
   egress_usd_per_gb: number;
   estimated_cost_usd: number;
@@ -195,10 +201,10 @@ export const api = {
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
     const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
-      source_connection, destination_connection } = pair;
+      source_connection, destination_connection, mode, conflict_policy } = pair;
     return call<Pair>("PUT", p(name), {
       name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
-      source_connection, destination_connection,
+      source_connection, destination_connection, mode, conflict_policy,
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),
