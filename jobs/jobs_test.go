@@ -3,11 +3,13 @@ package jobs_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -296,5 +298,58 @@ func TestPairWithStoredConnection(t *testing.T) {
 	}
 	if err := db.DeleteConnection(ctx, connID); err != nil {
 		t.Fatalf("delete after pair is gone: %v", err)
+	}
+}
+
+type chanNotifier chan jobs.Event
+
+func (c chanNotifier) Notify(_ context.Context, e jobs.Event) error { c <- e; return nil }
+
+// A failing pair announces run_failed once (not on every retry), then
+// run_recovered when a retry succeeds.
+func TestNotifyOnStatusChange(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	src, dst := dirs(t, "a.txt")
+	var broken atomic.Bool
+	broken.Store(true)
+	open := func(ctx context.Context, uri, endpoint string) (provider.Provider, error) {
+		if broken.Load() && uri == src {
+			return nil, errors.New("source offline")
+		}
+		return registry.Open(ctx, uri, endpoint)
+	}
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := make(chanNotifier, 10)
+	client, err := jobs.NewClient(db, open, jobs.Config{Workers: 1, ScheduleEvery: -1, Notify: notes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	next := func() jobs.Event {
+		select {
+		case e := <-notes:
+			return e
+		case <-time.After(30 * time.Second):
+			t.Fatal("no notification")
+		}
+		return jobs.Event{}
+	}
+	if e := next(); e.Event != "run_failed" || e.PairID != id || e.Error == "" {
+		t.Fatalf("first event %+v", e)
+	}
+	broken.Store(false) // the retry now succeeds
+	if e := next(); e.Event != "run_recovered" || e.PairID != id {
+		t.Fatalf("second event %+v", e)
 	}
 }

@@ -251,7 +251,11 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintln(stderr, "error:", err)
 			return 2
 		}
-		jc := jobs.Config{Workers: *workers, Transfers: *transfers}
+		jc := jobs.Config{Workers: *workers, Transfers: *transfers,
+			Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
+		if u := os.Getenv("CLOUDSYNC_WEBHOOK_URL"); u != "" {
+			jc.Notify = jobs.Webhook{URL: u}
+		}
 		if conns != nil {
 			jc.OpenConn = conns.Open
 		} else {

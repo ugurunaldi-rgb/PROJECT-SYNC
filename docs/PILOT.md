@@ -96,6 +96,10 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
 - Panel → **Senkron çiftleri**: son durum, hata, çalışma geçmişi.
 - Panel → **Kullanım** / `GET /api/v1/usage?month=YYYY-MM` / `cloudsync usage --month 2026-12`:
   ay bazında çift başına aktarılan bayt, nesne ve çalışma sayısı.
+- **Hata bildirimi:** `.env` içine `CLOUDSYNC_WEBHOOK_URL=` (Slack, Discord, Google Chat,
+  Mattermost ya da herhangi bir JSON uç noktası) yazıp worker'ı yeniden başlatın. Bir çift
+  hata verdiğinde bir kez `run_failed`, düzeldiğinde `run_recovered` gönderilir; tekrar
+  denemeler sessizdir. Gövde: `event, pair_id, pair_name, src, dst, error, time, text`.
 
 ## Bilinen sınırlar
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.

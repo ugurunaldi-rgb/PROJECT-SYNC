@@ -52,6 +52,8 @@ type syncWorker struct {
 	open      Opener
 	openConn  ConnOpener
 	transfers int
+	notify    Notifier
+	logf      func(format string, args ...any)
 }
 
 // Timeout: large pairs can run for hours; cancellation comes from shutdown.
@@ -83,10 +85,24 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	if serr := pair.SetResult(ctx, status, msg); serr != nil && err == nil {
 		err = serr
 	}
+	w.announce(ctx, cfg, status, msg)
 	if errors.Is(err, syncer.ErrTooManyDeletes) {
 		return river.JobCancel(err) // needs a person: retrying will not help
 	}
 	return err
+}
+
+// announce sends a webhook event when the pair's status changed. A delivery
+// failure is logged and does not fail the run.
+func (w *syncWorker) announce(ctx context.Context, cfg pgstate.PairConfig, status, msg string) {
+	ev := transition(cfg.LastStatus, status)
+	if w.notify == nil || ev == "" {
+		return
+	}
+	e := Event{Event: ev, PairID: cfg.ID, PairName: cfg.Name, Src: cfg.Src, Dst: cfg.Dst, Error: msg, Time: time.Now().UTC()}
+	if err := w.notify.Notify(ctx, e); err != nil && w.logf != nil {
+		w.logf("notify pair %d: %v", cfg.ID, err)
+	}
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, full bool) error {
@@ -178,6 +194,8 @@ type Config struct {
 	Transfers     int           // parallel transfers inside one run (default 4)
 	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
 	OpenConn      ConnOpener    // stored connections; nil = environment credentials only
+	Notify        Notifier      // status-change events (failed / recovered); nil = none
+	Logf          func(format string, args ...any)
 }
 
 // NewClient builds a River client that works the queue. Call Start to begin.
@@ -186,7 +204,8 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 		cfg.Workers = 4
 	}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, transfers: cfg.Transfers})
+	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, transfers: cfg.Transfers,
+		notify: cfg.Notify, logf: cfg.Logf})
 	river.AddWorker(workers, &scheduleWorker{db: db})
 	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers}
 	if cfg.ScheduleEvery == 0 {
