@@ -41,7 +41,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	stateURL := fs.String("state", os.Getenv("CLOUDSYNC_STATE_URL"), "Postgres URL of the state DB")
+	stateURL := fs.String("state", "", "Postgres URL of the state DB (default: $CLOUDSYNC_STATE_URL)")
 	every := fs.Duration("every", 0, "pair add: run automatically at this interval (0 = only when enqueued)")
 	del := fs.Bool("delete", false, "pair add: delete destination objects missing in source")
 	maxDel := fs.Int("max-delete", -1, "pair add: cancel a run that plans more deletes (-1 = no limit)")
@@ -60,6 +60,10 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return 2
+	}
+	if *stateURL == "" {
+		// Read the env after parsing so --help never prints the DB password.
+		*stateURL = os.Getenv("CLOUDSYNC_STATE_URL")
 	}
 	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1, "usage": 0}[cmd]
 	if len(pos) != want {
