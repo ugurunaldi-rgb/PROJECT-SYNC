@@ -424,3 +424,59 @@ func TestBisyncPair(t *testing.T) {
 		t.Fatalf("history %+v %v", h, err)
 	}
 }
+
+// A pair with client-side encryption writes ciphertext to the destination; a
+// restore pair (encrypted source) gives the original content back.
+func TestEncryptedBackupAndRestore(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	cid, err := db.CreateConnection(ctx, pgstate.Connection{Name: fmt.Sprintf("key-%d", time.Now().UnixNano()), Kind: "encryption_key", Sealed: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := []byte(strings.Repeat("k", 32))
+	src, vault := dirs(t, "doc.txt")
+	restored := t.TempDir()
+	stamp := time.Now().UnixNano()
+	backup, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("enc-%d", stamp), Src: src, Dst: vault, MaxDelete: -1,
+		Enabled: true, CryptConn: &cid, CryptSide: "dst"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, err := db.SavePair(ctx, pgstate.PairConfig{Name: fmt.Sprintf("dec-%d", stamp), Src: vault, Dst: restored, MaxDelete: -1,
+		Enabled: true, CryptConn: &cid, CryptSide: "src"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1,
+		Key: func(context.Context, int64) ([]byte, error) { return k, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	for _, id := range []int64{backup, restore} {
+		if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := wait(t, events, 1)[0]; pairOf(e) == id {
+				if e.Kind != river.EventKindJobCompleted {
+					t.Fatalf("pair %d failed: %v", id, e.Job.Errors)
+				}
+				break
+			}
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(vault, "doc.txt"))
+	if err != nil || strings.Contains(string(raw), "doc.txt") {
+		t.Fatalf("destination not encrypted: %q %v", raw, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(restored, "doc.txt")); err != nil || string(got) != "doc.txt" {
+		t.Fatalf("restore = %q %v", got, err)
+	}
+}

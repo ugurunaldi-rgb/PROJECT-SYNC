@@ -116,7 +116,14 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   uygulanır, kaybeden sürüm `.conflict/<zaman>/<yol>` altına kopyalanır, çalışma geçmişinde listelenir ve
   bildirim gönderilir. Silme freni çift yönlüde de geçerlidir. CLI: `cloudsync pair add AD A B --mode bisync --conflict keep_both`.
 
+- **Uçtan uca şifreleme:** Bağlantılar → *Şifreleme anahtarı* → **Rastgele anahtar oluştur**, anahtarı
+  kaydetmeden önce güvenli bir yere kopyalayın (panel bir daha göstermez; anahtarsız yedek açılamaz).
+  Çift → *Uçtan uca şifreleme: Hedefe şifreli yaz* + anahtar. Her dosya kendi rastgele anahtarıyla
+  AES-256-GCM ile şifrelenir, o anahtar da sizin anahtarınızla sarılır; hedef bulut (S3/Azure/OneDrive…)
+  içeriği okuyamaz. Geri yükleme: kaynak = şifreli klasör, *Kaynak şifreli: çözerek aktar* + aynı anahtar.
+
 ## Bilinen sınırlar
+- Şifreleme yalnızca tek yönlü çiftlerde; anahtar sunucuda CLOUDSYNC_SECRET_KEY ile mühürlü saklanır (müşteri KMS entegrasyonu sonraki sürümde).
 - Çift yönlü çiftler her çalışmada iki tarafı da tam listeler (delta kullanmaz); Google Docs dosyaları çift yönlüde aktarılmaz.
 - Google Docs/E-Tablolar/Slaytlar/Çizimler kaynak olduğunda .docx/.xlsx/.pptx/.pdf olarak aktarılır; Google'ın dışa aktarma sınırı dosya başına 10 MB'dir. Formlar atlanır. Dışa aktarılan dosyanın boyutu önceden bilinmediği için OneDrive hedefinde 4 MB'tan büyükleri reddedilir.
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.

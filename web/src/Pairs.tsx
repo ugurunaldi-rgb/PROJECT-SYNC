@@ -11,15 +11,17 @@ function fmtEvery(sec: number) {
 }
 
 type Form = { name: string; source: string; destination: string; every_minutes: number; delete_missing: boolean; max_delete: number;
-  source_connection: string; destination_connection: string; mode: "mirror" | "bisync"; conflict_policy: string };
+  source_connection: string; destination_connection: string; mode: "mirror" | "bisync"; conflict_policy: string;
+  encryption_key: string; encrypted_side: "" | "destination" | "source" };
 const EMPTY: Form = { name: "", source: "", destination: "", every_minutes: 0, delete_missing: false, max_delete: -1,
-  source_connection: "", destination_connection: "", mode: "mirror", conflict_policy: "" };
+  source_connection: "", destination_connection: "", mode: "mirror", conflict_policy: "", encryption_key: "", encrypted_side: "" };
 const policies: Record<string, string> = { "": "Son yazan kazanır", source_wins: "Kaynak kazanır", target_wins: "Hedef kazanır",
   keep_both: "İkisini de sakla" };
 const toForm = (p: Pair): Form => ({ name: p.name, source: p.source, destination: p.destination,
   every_minutes: Math.round(p.every_seconds / 60), delete_missing: p.delete_missing, max_delete: p.max_delete,
   source_connection: p.source_connection ?? "", destination_connection: p.destination_connection ?? "",
-  mode: p.mode ?? "mirror", conflict_policy: p.conflict_policy === "last_writer_wins" ? "" : p.conflict_policy ?? "" });
+  mode: p.mode ?? "mirror", conflict_policy: p.conflict_policy === "last_writer_wins" ? "" : p.conflict_policy ?? "",
+  encryption_key: p.encryption_key ?? "", encrypted_side: p.encrypted_side ?? "" });
 
 // ConnSelect offers the stored connections that can serve uri.
 function ConnSelect({ label, uri, conns, value, onChange }: {
@@ -63,6 +65,8 @@ function PairForm({ editing, conns, onDone, onCancel }: {
       destination_connection: form.destination_connection || undefined,
       mode: form.mode,
       conflict_policy: form.mode === "bisync" ? form.conflict_policy || undefined : undefined,
+      encryption_key: form.mode === "mirror" && form.encrypted_side ? form.encryption_key || undefined : undefined,
+      encrypted_side: form.mode === "mirror" && form.encrypted_side ? form.encrypted_side : undefined,
     };
     try {
       if (editing) {
@@ -112,6 +116,25 @@ function PairForm({ editing, conns, onDone, onCancel }: {
             Çakışmada
             <select value={form.conflict_policy} onChange={(e) => set("conflict_policy", e.target.value)}>
               {Object.entries(policies).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+        )}
+        {form.mode === "mirror" && (
+          <label>
+            Uçtan uca şifreleme
+            <select value={form.encrypted_side} onChange={(e) => set("encrypted_side", e.target.value as Form["encrypted_side"])}>
+              <option value="">Yok</option>
+              <option value="destination">Hedefe şifreli yaz (yedek)</option>
+              <option value="source">Kaynak şifreli: çözerek aktar (geri yükleme)</option>
+            </select>
+          </label>
+        )}
+        {form.mode === "mirror" && form.encrypted_side && (
+          <label>
+            Şifreleme anahtarı
+            <select value={form.encryption_key} onChange={(e) => set("encryption_key", e.target.value)} required>
+              <option value="">Seçin…</option>
+              {conns.filter((c) => c.kind === "encryption_key").map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
             </select>
           </label>
         )}
@@ -303,7 +326,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                 <Fragment key={p.name}>
                   <tr className={p.enabled ? "" : "paused"}>
                     <td><button className="link" onClick={() => setOpen(open === p.name ? null : p.name)} title="Çalıştırma geçmişi">{p.name}</button></td>
-                    <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} {p.mode === "bisync" ? "↔" : "→"} {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}</td>
+                    <td className="uri">{p.source}{p.source_connection && <span className="tag">{p.source_connection}</span>} {p.mode === "bisync" ? "↔" : "→"} {p.destination}{p.destination_connection && <span className="tag">{p.destination_connection}</span>}{p.delete_missing && <span className="tag">silme açık</span>}{p.encrypted_side && <span className="tag">🔒 {p.encryption_key}</span>}</td>
                     <td>{fmtEvery(p.every_seconds)}</td>
                     <td>{fmtTime(p.last_synced_at)}</td>
                     <td><Transfer p={p} /></td>

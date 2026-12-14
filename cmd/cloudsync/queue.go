@@ -266,7 +266,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			jc.Notify = jobs.NewNotifier(u)
 		}
 		if conns != nil {
-			jc.OpenConn = conns.Open
+			jc.OpenConn, jc.Key = conns.Open, conns.Key
 		} else {
 			fmt.Fprintln(stderr, "note: CLOUDSYNC_SECRET_KEY not set; pairs with stored connections will fail")
 		}

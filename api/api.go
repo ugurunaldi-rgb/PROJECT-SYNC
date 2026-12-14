@@ -83,6 +83,11 @@ type Pair struct {
 	// Mode: "mirror" (one way, default) or "bisync" (both ways, MVP-SPEC §4-5).
 	Mode           string `json:"mode,omitempty"`
 	ConflictPolicy string `json:"conflict_policy,omitempty"` // bisync: last_writer_wins (default), source_wins, target_wins, keep_both
+	// Client-side encryption (MVP-SPEC §6): an encryption_key connection and
+	// the side holding encrypted objects: "destination" (encrypt the backup)
+	// or "source" (decrypt, e.g. to restore).
+	EncryptionKey string `json:"encryption_key,omitempty"`
+	EncryptedSide string `json:"encrypted_side,omitempty"`
 	// Read-only, ignored on input: the latest run that moved data, and the
 	// state of a run in progress ("queued" or "running").
 	LastTransfer *pgstate.LastTransfer `json:"last_transfer,omitempty"`
@@ -97,9 +102,14 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	if c.DstConn != nil {
 		dst = names[*c.DstConn]
 	}
+	var key, side string
+	if c.CryptConn != nil {
+		key, side = names[*c.CryptConn], map[string]string{"dst": "destination", "src": "source"}[c.CryptSide]
+	}
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
-		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy}
+		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
+		EncryptionKey: key, EncryptedSide: side}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
@@ -136,7 +146,22 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 	if err != nil {
 		return pgstate.PairConfig{}, err
 	}
-	return pgstate.PairConfig{Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
+	var cryptConn *int64
+	cryptSide := map[string]string{"destination": "dst", "source": "src"}[p.EncryptedSide]
+	switch {
+	case p.EncryptionKey == "" && p.EncryptedSide == "":
+	case p.EncryptionKey == "" || cryptSide == "":
+		return pgstate.PairConfig{}, errors.New(`encryption: give encryption_key and encrypted_side ("destination" or "source")`)
+	case p.Mode == pgstate.ModeBisync:
+		return pgstate.PairConfig{}, errors.New("encryption is for one-way pairs")
+	default:
+		k, err := s.DB.ConnectionByName(ctx, p.EncryptionKey)
+		if err != nil || k.Kind != connections.EncKey {
+			return pgstate.PairConfig{}, fmt.Errorf("encryption_key: no encryption key named %q", p.EncryptionKey)
+		}
+		cryptConn = &k.ID
+	}
+	return pgstate.PairConfig{CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
 		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
 		Mode: cmp.Or(p.Mode, pgstate.ModeMirror), ConflictPolicy: p.ConflictPolicy}, nil
@@ -443,12 +468,13 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var openConn jobs.ConnOpener
+	var key jobs.KeyFunc
 	if s.Conns != nil {
-		openConn = s.Conns.Open
+		openConn, key = s.Conns.Open, s.Conns.Key
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	p, err := jobs.PreviewPair(ctx, s.DB, c.ID, s.Open, openConn)
+	p, err := jobs.PreviewPair(ctx, s.DB, c.ID, s.Open, openConn, key)
 	if err != nil {
 		fail(w, http.StatusBadGateway, "preview failed: "+err.Error())
 		return
