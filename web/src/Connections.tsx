@@ -92,6 +92,10 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         meta.role_arn = f.role_arn?.trim() ?? "";
         meta.external_id = f.external_id?.trim() ?? "";
         if (f.region?.trim()) meta.region = f.region.trim();
+      } else if (kind === "encryption_key" && f.kms === "1") {
+        meta.kms_key_arn = f.kms_key_arn?.trim() ?? "";
+        if (f.role_arn?.trim()) meta.role_arn = f.role_arn.trim();
+        if (f.external_id?.trim()) meta.external_id = f.external_id.trim();
       } else if (kind === "encryption_key") {
         secret.encryption_key = f.encryption_key?.trim();
       } else if (kind === "gcs_service_account") {
@@ -165,6 +169,20 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
         {kind === "encryption_key" && (
           <label>
+            Anahtarın yeri
+            <select value={f.kms ?? ""} onChange={(e) => setF({ kms: e.target.value })}>
+              <option value="">Anahtar bu sunucuda (şifreli saklanır)</option>
+              <option value="1">Müşterinin AWS KMS anahtarı (anahtar bize hiç gelmez)</option>
+            </select>
+          </label>
+        )}
+        {kind === "encryption_key" && f.kms === "1" && [
+          field("kms_key_arn", "KMS anahtar ARN", false, "arn:aws:kms:eu-central-1:123456789012:key/…"),
+          field("role_arn", "Üstlenilecek rol ARN (isteğe bağlı)", false, "arn:aws:iam::123456789012:role/project-sync-kms"),
+          field("external_id", "Harici kimlik (rol için)", false),
+        ]}
+        {kind === "encryption_key" && f.kms !== "1" && (
+          <label>
             Anahtar (base64, 32 bayt)
             <input type="text" autoComplete="off" value={f.encryption_key ?? ""} required className="mono"
               onChange={(e) => setF({ ...f, encryption_key: e.target.value })} />
@@ -173,7 +191,8 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         )}
       </div>
       {leastPrivilege[kind] && <details className="hint"><summary>Gerekli en az yetki</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
-      {kind === "encryption_key" && <p className="warn">Bu anahtarı kaydetmeden önce kopyalayıp güvenli bir yere (parola yöneticisi, kasadaki çıktı) saklayın. Anahtar olmadan şifreli yedekler hiçbir şekilde açılamaz; kaydedildikten sonra panelde bir daha gösterilmez.</p>}
+      {kind === "encryption_key" && f.kms === "1" && <p className="hint">KMS anahtar politikasında bu sunucunun AWS kimliğine (veya yukarıdaki role) kms:Encrypt ve kms:Decrypt izni verin; şifreleme bağlamı app=project-sync. Her çalıştırmada tek bir KMS çağrısı yapılır; anahtar KMS dışına çıkmaz.</p>}
+      {kind === "encryption_key" && f.kms !== "1" && <p className="warn">Bu anahtarı kaydetmeden önce kopyalayıp güvenli bir yere (parola yöneticisi, kasadaki çıktı) saklayın. Anahtar olmadan şifreli yedekler hiçbir şekilde açılamaz; kaydedildikten sonra panelde bir daha gösterilmez.</p>}
       <p className="hint">
         {redirect
           ? `${kind === "google_sign_in" ? "Google" : "Microsoft"} oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez.`

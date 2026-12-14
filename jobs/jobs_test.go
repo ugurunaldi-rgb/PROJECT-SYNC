@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -449,7 +450,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1,
-		Key: func(context.Context, int64) ([]byte, error) { return k, nil }})
+		Key: func(context.Context, int64) (crypt.Key, error) { return crypt.Key{Local: k}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

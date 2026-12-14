@@ -26,6 +26,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
+	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gcs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
@@ -90,20 +91,26 @@ func KeyFingerprint(k []byte) string {
 	return hex.EncodeToString(sum[:4])
 }
 
-// Key returns the customer encryption key of connection id.
-func (m *Manager) Key(ctx context.Context, id int64) ([]byte, error) {
+// Key returns the customer encryption key of connection id: the key itself,
+// or a wrapper around the customer's KMS key (the platform never holds it).
+func (m *Manager) Key(ctx context.Context, id int64) (crypt.Key, error) {
 	c, err := m.DB.Connection(ctx, id)
 	if err != nil {
-		return nil, err
+		return crypt.Key{}, err
 	}
 	if c.Kind != EncKey {
-		return nil, fmt.Errorf("connection %q is not an encryption key", c.Name)
+		return crypt.Key{}, fmt.Errorf("connection %q is not an encryption key", c.Name)
 	}
 	sec, err := m.unseal(c)
 	if err != nil {
-		return nil, err
+		return crypt.Key{}, err
 	}
-	return decodeKey(sec.EncryptionKey)
+	if c.Meta["kms_key_arn"] != "" {
+		w, err := m.newAWSKMS(ctx, c.Meta, sec)
+		return crypt.Key{KMS: w}, err
+	}
+	k, err := decodeKey(sec.EncryptionKey)
+	return crypt.Key{Local: k}, err
 }
 
 // MicrosoftApp is the platform's own Entra app used for delegated sign-in.
@@ -133,6 +140,7 @@ type Manager struct {
 	DriveURL                      string // default https://www.googleapis.com/drive/v3 (account lookup)
 	S3Endpoint                    string // file browser's S3 service URL ("" = AWS; tests use a fake)
 	GCSEndpoint                   string // file browser's Cloud Storage URL ("" = Google)
+	KMSEndpoint                   string // AWS KMS URL for tests ("" = AWS)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -191,7 +199,7 @@ func Validate(in Input) error {
 	}
 	for k := range in.Meta {
 		switch k {
-		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id":
+		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id", "kms_key_arn":
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -223,6 +231,18 @@ func Validate(in Input) error {
 			return errors.New("connection_string is required")
 		}
 	case EncKey:
+		if arn := in.Meta["kms_key_arn"]; arn != "" {
+			if in.Secret.EncryptionKey != "" {
+				return errors.New("give either a key or kms_key_arn, not both")
+			}
+			if (in.Secret.AccessKeyID == "") != (in.Secret.SecretAccessKey == "") {
+				return errors.New("give both access_key_id and secret_access_key, or neither (platform credentials)")
+			}
+			if r := in.Meta["role_arn"]; r != "" && !strings.Contains(r, ":role/") {
+				return errors.New("role_arn must be an IAM role ARN")
+			}
+			return validKMSKey(arn)
+		}
 		if _, err := decodeKey(in.Secret.EncryptionKey); err != nil {
 			return err
 		}
@@ -270,6 +290,9 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 		c.Meta["account"] = mask(in.Secret.AccessKeyID)
 		if k, err := decodeKey(in.Secret.EncryptionKey); err == nil {
 			c.Meta["account"] = "anahtar " + KeyFingerprint(k)
+		}
+		if arn := in.Meta["kms_key_arn"]; arn != "" {
+			c.Meta["account"] = "KMS " + arn
 		}
 	}
 	if in.Kind == GCSAccount {
