@@ -97,3 +97,9 @@ ul.transfers > li { border: 1px solid #eaeef2; border-radius: 8px; padding: 10px
 .hbars .fill { height: 100%; background: #0969da; border-radius: 7px; min-width: 2px; }
 .hbars li.transfer .fill { background: #1f883d; }
 .hbars .val { font-variant-numeric: tabular-nums; color: #57606a; min-width: 70px; text-align: right; }
+
+/* Panels */
+.panel-tag { margin-left: 10px; font-size: 12px; font-weight: 600; color: #fff; background: #8250df; border-radius: 10px; padding: 2px 10px; vertical-align: middle; }
+main.admin nav button.tab.active { border-bottom-color: #8250df; }
+.access table td { vertical-align: middle; }
+.access input { width: 100%; }

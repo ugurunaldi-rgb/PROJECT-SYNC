@@ -21,8 +21,20 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
 	}
-	p := r.URL.Query().Get("path")
-	entries, err := s.Conns.Browse(r.Context(), r.PathValue("name"), p)
+	name, p := r.PathValue("name"), r.URL.Query().Get("path")
+	a, ok, err := s.right(r, name)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if ok && p == "" {
+		p = a.Root // a limited user starts in their folder
+	}
+	if !ok || !within(a.Root, p) {
+		fail(w, http.StatusForbidden, errNoAccess.Error())
+		return
+	}
+	entries, err := s.Conns.Browse(r.Context(), name, p)
 	switch {
 	case errors.Is(err, pgstate.ErrConnNotFound):
 		fail(w, http.StatusNotFound, err.Error())
@@ -45,7 +57,17 @@ func (s *Server) listTransfers(w http.ResponseWriter, r *http.Request) {
 	if !s.transfers(w) {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"transfers": s.Transfers.List()})
+	list := s.Transfers.List()
+	if !isAdmin(r) { // users see their own transfers
+		mine := list[:0]
+		for _, t := range list {
+			if t.By == actorOf(r) {
+				mine = append(mine, t)
+			}
+		}
+		list = mine
+	}
+	writeJSON(w, 200, map[string]any{"transfers": list})
 }
 
 func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +78,14 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "invalid JSON")
 		return
+	}
+	if _, ok := s.allowed(w, r, in.DstConn, in.DstPath, pgstate.AccessWrite); !ok {
+		return
+	}
+	for _, it := range in.Items {
+		if _, ok := s.allowed(w, r, in.SrcConn, it.Path, pgstate.AccessRead); !ok {
+			return
+		}
 	}
 	st, err := s.Transfers.Start(r.Context(), in, actorOf(r))
 	switch {
@@ -75,7 +105,8 @@ func (s *Server) cancelTransfer(w http.ResponseWriter, r *http.Request) {
 	if !s.transfers(w) {
 		return
 	}
-	if !s.Transfers.Cancel(r.PathValue("id")) {
+	t, ok := s.Transfers.Get(r.PathValue("id"))
+	if !ok || (!isAdmin(r) && t.By != actorOf(r)) || !s.Transfers.Cancel(t.ID) {
 		fail(w, http.StatusNotFound, "no such transfer")
 		return
 	}

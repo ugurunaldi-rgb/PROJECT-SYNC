@@ -33,7 +33,11 @@ export interface Connection {
   health?: "ok" | "reauth" | "error";
   health_error?: string;
   health_at?: string;
+  access?: "read" | "write"; // the caller's right (admins: write)
+  root?: string; // folder the caller is limited to
 }
+
+export interface Access { connection: string; level: "read" | "write"; root: string }
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
 export const signInKind: Partial<Record<ConnKind, "microsoft" | "google">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google" };
@@ -216,6 +220,7 @@ const messages: Record<string, string> = {
   "source and destination must differ": "Kaynak ve hedef farklı olmalı",
   "every_seconds: 0 (manual) or at least 60": "Sıklık 0 (elle) veya en az 1 dakika olmalı",
   "a pair with this name exists": "Bu adda bir çift zaten var",
+  "you have no access to this connection or folder": "Bu bağlantıya veya klasöre erişim yetkiniz yok",
   "choose a bucket or folder first": "Önce bir kova (bucket) veya klasör açın",
   "bad transfer request: nothing to transfer": "Aktarılacak öğe yok",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "Bağlantının tamamı aktarılamaz; içini açıp öğe seçin",
@@ -256,6 +261,8 @@ export const api = {
   updateUser: (id: number, role: Role, disabled: boolean) => call<User>("PUT", `/users/${id}`, { role, disabled }),
   deleteUser: (id: number) => call<void>("DELETE", `/users/${id}`),
   resetMFA: (id: number) => call<void>("POST", `/users/${id}/reset-mfa`),
+  userAccess: (id: number) => call<{ user_id: number; admin: boolean; access: Access[] }>("GET", `/users/${id}/access`),
+  setUserAccess: (id: number, access: Access[]) => call<{ access: Access[] }>("PUT", `/users/${id}/access`, access),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>

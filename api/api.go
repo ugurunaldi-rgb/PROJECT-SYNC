@@ -252,6 +252,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("PUT /api/v1/users/{id}", s.need(auth.Manage, s.updateUser))
 	api.Handle("DELETE /api/v1/users/{id}", s.need(auth.Manage, s.deleteUser))
 	api.Handle("POST /api/v1/users/{id}/reset-mfa", s.need(auth.Manage, s.resetMFA))
+	api.Handle("GET /api/v1/users/{id}/access", s.need(auth.Manage, s.getAccess))
+	api.Handle("PUT /api/v1/users/{id}/access", s.need(auth.Manage, s.putAccess))
 	api.Handle("GET /api/v1/audit", s.need(auth.Manage, s.audit))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
