@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +24,9 @@ type entry struct {
 }
 
 type Store struct {
-	mu   sync.Mutex
-	objs map[string]entry
+	mu     sync.Mutex
+	objs   map[string]entry
+	sorted []string // all keys in order; nil after a change
 }
 
 func New() *Store { return &Store{objs: map[string]entry{}} }
@@ -43,24 +43,30 @@ func (s *Store) obj(path string, e entry) provider.Object {
 func (s *Store) List(_ context.Context, path, cursor string) (provider.Page, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	keys := make([]string, 0, len(s.objs))
-	for k := range s.objs {
-		if strings.HasPrefix(k, path) {
-			keys = append(keys, k)
+	if s.sorted == nil {
+		s.sorted = make([]string, 0, len(s.objs))
+		for k := range s.objs {
+			s.sorted = append(s.sorted, k)
 		}
+		sort.Strings(s.sorted)
 	}
-	sort.Strings(keys)
-	start := 0
-	if cursor != "" {
-		start, _ = strconv.Atoi(cursor)
+	// The cursor is the last key returned, as with S3's StartAfter, so pages
+	// stay correct while the store changes and each page costs O(log n).
+	from := path
+	if cursor > from {
+		from = cursor + "\x00"
 	}
-	end := min(start+pageSize, len(keys))
+	i := sort.SearchStrings(s.sorted, from)
 	var page provider.Page
-	for _, k := range keys[start:end] {
+	for ; i < len(s.sorted) && len(page.Objects) < pageSize; i++ {
+		k := s.sorted[i]
+		if !strings.HasPrefix(k, path) {
+			break
+		}
 		page.Objects = append(page.Objects, s.obj(k, s.objs[k]))
 	}
-	if end < len(keys) {
-		page.NextCursor = strconv.Itoa(end)
+	if n := len(page.Objects); n == pageSize && i < len(s.sorted) && strings.HasPrefix(s.sorted[i], path) {
+		page.NextCursor = page.Objects[n-1].Path
 	}
 	return page, nil
 }
@@ -106,6 +112,7 @@ func (s *Store) Put(_ context.Context, path string, r io.Reader, meta provider.P
 	sum := md5.Sum(data)
 	e := entry{data: data, modTime: time.Now(), etag: hex.EncodeToString(sum[:])}
 	s.objs[path] = e
+	s.sorted = nil
 	return s.obj(path, e), nil
 }
 
@@ -120,6 +127,7 @@ func (s *Store) Delete(_ context.Context, path, ifMatch string) error {
 		return provider.ErrConflict
 	}
 	delete(s.objs, path)
+	s.sorted = nil
 	return nil
 }
 
@@ -132,6 +140,7 @@ func (s *Store) Move(_ context.Context, from, to string) (provider.Object, error
 	}
 	delete(s.objs, from)
 	s.objs[to] = e
+	s.sorted = nil
 	return s.obj(to, e), nil
 }
 

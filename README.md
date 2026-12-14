@@ -143,6 +143,7 @@ listing automatically. Delta mode does not notice edits made directly in the des
 ## Acceptance and performance
 - `CLOUDSYNC_ACCEPTANCE=1 go test -run Acceptance ./provider/gcs`: S3 -> GCS mirror of 10,000 objects, every SHA-256 checked, second run copies nothing (MVP-SPEC §9.1-2; runs in CI).
 - `go test ./syncer -run - -bench Copy`: engine cost per worker with in-memory providers (streaming + SHA-256/MD5 verification). Measured about 245 MB/s on one worker of a 4-core CI-class VM, above the 100 MB/s target; real throughput is bounded by the clouds' network.
+- `CLOUDSYNC_ACCEPTANCE=1 go test -run ScanMillion ./syncer`: incremental run over 1,000,000 unchanged objects (list both sides, plan, manifest) took about 11 s of engine time (target < 15 min); against S3 add roughly 2,000 list requests (1,000 keys each).
 
 ## Layout
 
