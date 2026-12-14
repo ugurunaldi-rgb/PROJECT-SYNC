@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +18,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
+	"github.com/ugurunaldi-rgb/project-sync/schedule"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
@@ -50,6 +53,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	disabled := fs.Bool("disabled", false, "pair add: store the pair paused")
 	mode := fs.String("mode", "mirror", "pair add: mirror (one way) or bisync (both ways)")
 	policy := fs.String("conflict", "", "pair add: bisync conflict policy (last_writer_wins, source_wins, target_wins, keep_both)")
+	cronExpr := fs.String("cron", "", `pair add: cron schedule instead of --every, e.g. "CRON_TZ=Europe/Istanbul 0 2 * * *"`)
 	full := fs.Bool("full", false, "enqueue: list everything instead of using the delta token")
 	workers := fs.Int("workers", 4, "worker: concurrent pair runs in this process")
 	transfers := fs.Int("transfers", 4, "worker: parallel transfers inside one run")
@@ -93,7 +97,16 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintln(stderr, "error: --mode mirror|bisync, --conflict last_writer_wins|source_wins|target_wins|keep_both")
 			return 2
 		}
-		id, err := db.SavePair(ctx, pgstate.PairConfig{Name: pos[0], Src: pos[1], Dst: pos[2], SrcEndpoint: *srcEP,
+		if *cronExpr != "" {
+			if _, err := schedule.Parse(*cronExpr); err != nil || *every != 0 {
+				fmt.Fprintln(stderr, "error: --cron:", cmp.Or(err, errors.New("use --cron or --every, not both")))
+				return 2
+			}
+		} else if *every != 0 && *every < schedule.MinGap {
+			fmt.Fprintln(stderr, "error: --every must be at least", schedule.MinGap)
+			return 2
+		}
+		id, err := db.SavePair(ctx, pgstate.PairConfig{Name: pos[0], Cron: *cronExpr, Src: pos[1], Dst: pos[2], SrcEndpoint: *srcEP,
 			DstEndpoint: *dstEP, Delete: *del, MaxDelete: *maxDel, Interval: *every, Enabled: !*disabled,
 			Mode: *mode, ConflictPolicy: *policy})
 		if err != nil {
@@ -116,6 +129,9 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			}
 			if p.Interval > 0 {
 				every = p.Interval.String()
+			}
+			if p.Cron != "" {
+				every = "cron " + p.Cron
 			}
 			status := p.LastStatus
 			if !p.Enabled {

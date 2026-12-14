@@ -42,6 +42,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/schedule"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
@@ -78,18 +79,21 @@ type Server struct {
 
 // Pair is the JSON shape of a sync pair.
 type Pair struct {
-	Name          string     `json:"name"`
-	Source        string     `json:"source"`
-	Destination   string     `json:"destination"`
-	SrcEndpoint   string     `json:"source_endpoint,omitempty"`
-	DstEndpoint   string     `json:"destination_endpoint,omitempty"`
-	DeleteMissing bool       `json:"delete_missing"`
-	MaxDelete     int        `json:"max_delete"`
-	EverySeconds  int        `json:"every_seconds"`
-	Enabled       bool       `json:"enabled"`
-	LastSyncedAt  *time.Time `json:"last_synced_at,omitempty"`
-	LastStatus    string     `json:"last_status,omitempty"`
-	LastError     string     `json:"last_error,omitempty"`
+	Name          string `json:"name"`
+	Source        string `json:"source"`
+	Destination   string `json:"destination"`
+	SrcEndpoint   string `json:"source_endpoint,omitempty"`
+	DstEndpoint   string `json:"destination_endpoint,omitempty"`
+	DeleteMissing bool   `json:"delete_missing"`
+	MaxDelete     int    `json:"max_delete"`
+	EverySeconds  int    `json:"every_seconds"`
+	// Cron schedule instead of every_seconds, e.g. "CRON_TZ=Europe/Istanbul 0 2 * * *".
+	Cron         string     `json:"cron,omitempty"`
+	NextRunAt    *time.Time `json:"next_run_at,omitempty"` // read-only
+	Enabled      bool       `json:"enabled"`
+	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
+	LastStatus   string     `json:"last_status,omitempty"`
+	LastError    string     `json:"last_error,omitempty"`
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
@@ -126,12 +130,16 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
 		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
-		EncryptionKey: key, EncryptedSide: side}
+		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
 
 func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, error) {
+	var cronErr error
+	if p.Cron != "" {
+		_, cronErr = schedule.Parse(p.Cron)
+	}
 	switch {
 	case !validName.MatchString(p.Name):
 		return pgstate.PairConfig{}, errors.New("name: 1-100 letters, digits, space, '.', '_' or '-'")
@@ -139,8 +147,12 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 		return pgstate.PairConfig{}, errors.New("source and destination are required")
 	case p.Source == p.Destination:
 		return pgstate.PairConfig{}, errors.New("source and destination must differ")
-	case p.EverySeconds != 0 && p.EverySeconds < 60:
-		return pgstate.PairConfig{}, errors.New("every_seconds: 0 (manual) or at least 60")
+	case p.EverySeconds != 0 && p.EverySeconds < int(schedule.MinGap/time.Second):
+		return pgstate.PairConfig{}, errors.New("every_seconds: 0 (manual) or at least 300 (5 minutes)")
+	case p.Cron != "" && p.EverySeconds != 0:
+		return pgstate.PairConfig{}, errors.New("give every_seconds or cron, not both")
+	case cronErr != nil:
+		return pgstate.PairConfig{}, cronErr
 	case p.MaxDelete < -1:
 		return pgstate.PairConfig{}, errors.New("max_delete: -1 (no limit) or more")
 	case p.Mode != "" && p.Mode != pgstate.ModeMirror && p.Mode != pgstate.ModeBisync:
@@ -180,7 +192,7 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 	}
 	return pgstate.PairConfig{CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
-		Interval: time.Duration(p.EverySeconds) * time.Second, Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
+		Interval: time.Duration(p.EverySeconds) * time.Second, Cron: strings.TrimSpace(p.Cron), Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
 		Mode: cmp.Or(p.Mode, pgstate.ModeMirror), ConflictPolicy: p.ConflictPolicy}, nil
 }
 

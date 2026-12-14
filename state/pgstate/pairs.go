@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ugurunaldi-rgb/project-sync/schedule"
 )
 
 // PairConfig is a stored sync pair. URIs and endpoints only, never credentials:
@@ -18,7 +20,9 @@ type PairConfig struct {
 	SrcEndpoint, DstEndpoint string
 	Delete                   bool
 	MaxDelete                int           // -1 = no limit
-	Interval                 time.Duration // 0 = manual only
+	Interval                 time.Duration // 0 = manual only (unless Cron)
+	Cron                     string        // cron schedule (schedule.Parse); "" = none
+	NextRun                  *time.Time    // next cron run (read-only)
 	Enabled                  bool
 	LastSynced, LastEnqueued *time.Time
 	LastStatus, LastError    string
@@ -36,13 +40,13 @@ const (
 )
 
 const pairCols = `id, name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete,
-	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side`
+	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, cron, next_run_at`
 
 func scanPair(row pgx.Row) (PairConfig, error) {
 	var c PairConfig
 	var secs int
 	err := row.Scan(&c.ID, &c.Name, &c.Src, &c.Dst, &c.SrcEndpoint, &c.DstEndpoint, &c.Delete, &c.MaxDelete,
-		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide)
+		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide, &c.Cron, &c.NextRun)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrPairNotFound
@@ -57,18 +61,20 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 	var id int64
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, org_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, org_id, cron, next_run_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (org_id, name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
 			src_endpoint = EXCLUDED.src_endpoint, dst_endpoint = EXCLUDED.dst_endpoint,
 			delete_missing = EXCLUDED.delete_missing, max_delete = EXCLUDED.max_delete,
 			interval_seconds = EXCLUDED.interval_seconds, enabled = EXCLUDED.enabled,
 			src_conn_id = EXCLUDED.src_conn_id, dst_conn_id = EXCLUDED.dst_conn_id,
 			mode = EXCLUDED.mode, conflict_policy = EXCLUDED.conflict_policy,
-			crypt_conn_id = EXCLUDED.crypt_conn_id, crypt_side = EXCLUDED.crypt_side
+			crypt_conn_id = EXCLUDED.crypt_conn_id, crypt_side = EXCLUDED.crypt_side,
+			next_run_at = CASE WHEN sync_pairs.cron = EXCLUDED.cron THEN sync_pairs.next_run_at ELSE EXCLUDED.next_run_at END,
+			cron = EXCLUDED.cron
 		RETURNING id`,
 		c.Name, c.Src, c.Dst, c.SrcEndpoint, c.DstEndpoint, c.Delete, c.MaxDelete, int(c.Interval/time.Second), c.Enabled,
-		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide, OrgOf(ctx)).Scan(&id)
+		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide, OrgOf(ctx), c.Cron, schedule.Next(c.Cron, time.Now())).Scan(&id)
 	return id, err
 }
 
@@ -100,21 +106,56 @@ func (db *DB) Pairs(ctx context.Context) ([]PairConfig, error) {
 // OpenPair returns the state handle (records, cursors, lock) for pair id.
 func (db *DB) OpenPair(id int64) *Pair { return &Pair{db: db, ID: id} }
 
-// ClaimDue marks every enabled, scheduled pair whose interval has elapsed as
-// enqueued now and returns their ids. Concurrent schedulers never claim the same pair.
+// ClaimDue marks every enabled pair that is due (its interval elapsed, or its
+// cron time passed) as enqueued now, moves cron pairs to their next run, and
+// returns their ids. Concurrent schedulers never claim the same pair.
 func (db *DB) ClaimDue(ctx context.Context) ([]int64, error) {
-	rows, err := db.pool.Query(ctx, `
-		UPDATE sync_pairs SET last_enqueued_at = now()
-		WHERE id IN (
-			SELECT id FROM sync_pairs
-			WHERE enabled AND interval_seconds > 0
-			  AND (last_enqueued_at IS NULL OR last_enqueued_at + make_interval(secs => interval_seconds) <= now())
-			FOR UPDATE SKIP LOCKED)
-		RETURNING id`)
+	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `
+		UPDATE sync_pairs SET last_enqueued_at = now()
+		WHERE id IN (
+			SELECT id FROM sync_pairs
+			WHERE enabled AND (
+			  (cron = '' AND interval_seconds > 0
+			   AND (last_enqueued_at IS NULL OR last_enqueued_at + make_interval(secs => interval_seconds) <= now()))
+			  OR (cron <> '' AND (next_run_at IS NULL OR next_run_at <= now())))
+			FOR UPDATE SKIP LOCKED)
+		RETURNING id, cron`)
+	if err != nil {
+		return nil, err
+	}
+	type due struct {
+		ID   int64
+		Cron string
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[due])
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(list))
+	now := time.Now()
+	for _, d := range list {
+		if d.Cron != "" {
+			next := schedule.Next(d.Cron, now)
+			invalid := next == nil
+			if invalid { // stored by hand: park it instead of retrying every tick
+				far := now.AddDate(100, 0, 0)
+				next = &far
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sync_pairs SET next_run_at = $2 WHERE id = $1", d.ID, next); err != nil {
+				return nil, err
+			}
+			if invalid {
+				continue
+			}
+		}
+		ids = append(ids, d.ID)
+	}
+	return ids, tx.Commit(ctx)
 }
 
 // SetResult records the outcome of the latest run.

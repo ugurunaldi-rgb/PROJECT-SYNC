@@ -2,8 +2,14 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Role } from "./api";
 
 // Customer "Senkronlar": pick two folders, a frequency and a direction.
-const every: [number, string][] = [[0, "Yalnızca elle"], [3600, "Her saat"], [6 * 3600, "6 saatte bir"], [86400, "Her gün"], [7 * 86400, "Her hafta"]];
-const everyLabel = (s: number) => every.find(([v]) => v === s)?.[1] ?? `${Math.round(s / 60)} dakikada bir`;
+// Schedules: "e:SECONDS" (interval) or "c:CRON" (cron in the browser's time zone).
+const every: [string, string][] = [["e:0", "Yalnızca elle"], ["e:3600", "Her saat"], ["e:21600", "6 saatte bir"], ["e:86400", "Her gün"],
+  ["c:0 2 * * *", "Her gece 02:00"], ["c:0 2 * * 1", "Her pazartesi 02:00"], ["c:0 2 1 * *", "Her ayın 1'i 02:00"], ["e:604800", "Her hafta"]];
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
+const everyLabel = (p: Pair) => p.cron
+  ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `zamanlama: ${stripTZ(p.cron)}`
+  : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `${Math.round(p.every_seconds / 60)} dakikada bir`;
 
 function FolderPicker({ label, conns, conn, folder, onChange, onError }: {
   label: string; conns: Connection[]; conn: string; folder: string;
@@ -40,7 +46,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
   const [src, setSrc] = useState({ conn: first.name, folder: first.root ?? "" });
   const [dst, setDst] = useState({ conn: second.name, folder: second.root ?? "" });
   const [name, setName] = useState("");
-  const [secs, setSecs] = useState(86400);
+  const [when, setWhen] = useState("c:0 2 * * *");
   const [bisync, setBisync] = useState(false);
   const [busy, setBusy] = useState(false);
   const dstWritable = conns.find((c) => c.name === dst.conn)?.access !== "read";
@@ -52,7 +58,8 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       await api.create({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.folder, destination_connection: dst.conn, destination_folder: dst.folder,
-        source: "", destination: "", every_seconds: secs, enabled: true, max_delete: -1, delete_missing: false,
+        source: "", destination: "", every_seconds: when.startsWith("e:") ? Number(when.slice(2)) : 0,
+        cron: when.startsWith("c:") ? `CRON_TZ=${tz} ${when.slice(2)}` : undefined, enabled: true, max_delete: -1, delete_missing: false,
         mode: bisync ? "bisync" : "mirror",
       });
       onCreated();
@@ -72,7 +79,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       </div>
       <div className="grid" style={{ marginTop: 12 }}>
         <label>Ne sıklıkla?
-          <select value={secs} onChange={(e) => setSecs(Number(e.target.value))}>{every.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select value={when} onChange={(e) => setWhen(e.target.value)}>{every.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </label>
         <label>Yön
           <select value={bisync ? "bi" : "one"} onChange={(e) => setBisync(e.target.value === "bi")}>
@@ -128,7 +135,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               <li key={p.name} className={p.enabled ? "" : "paused"}>
                 <div>
                   <strong>{p.name}</strong> {status(p)}
-                  <div className="muted small">{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "çift yön" : "tek yön"} · {p.enabled ? everyLabel(p.every_seconds) : "duraklatıldı"}
+                  <div className="muted small">{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "çift yön" : "tek yön"} · {p.enabled ? everyLabel(p) : "duraklatıldı"}
                     {p.last_synced_at && ` · son: ${new Date(p.last_synced_at).toLocaleString("tr-TR")}`}</div>
                   {p.last_status === "error" && p.last_error && <div className="err-short" title={p.last_error}>{p.last_error}</div>}
                 </div>

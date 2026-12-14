@@ -102,6 +102,9 @@ func TestPairsLifecycle(t *testing.T) {
 		{"name": name, "source": "bad://x", "destination": "/tmp/d"},
 		{"name": name, "source": "/tmp/s", "destination": "/tmp/s"},
 		{"name": name, "source": "/tmp/s", "destination": "/tmp/d", "every_seconds": 5},
+		{"name": name, "source": "/tmp/s", "destination": "/tmp/d", "every_seconds": 120},
+		{"name": name, "source": "/tmp/s", "destination": "/tmp/d", "cron": "* * * * *"},
+		{"name": name, "source": "/tmp/s", "destination": "/tmp/d", "cron": "0 2 * * *", "every_seconds": 3600},
 		{"name": "../x", "source": "/tmp/s", "destination": "/tmp/d"},
 		{"name": name, "source": "/tmp/s", "destination": "/tmp/d", "password": "x"},
 	} {
@@ -115,6 +118,13 @@ func TestPairsLifecycle(t *testing.T) {
 	_ = json.Unmarshal(body, &p)
 	if code != 201 || p.EverySeconds != 900 || !p.Enabled || p.MaxDelete != -1 {
 		t.Fatalf("create: %d %s", code, body)
+	}
+	code, body = call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{
+		"name": name + "-cron", "source": "/tmp/s", "destination": "/tmp/d", "cron": "CRON_TZ=Europe/Istanbul 0 2 * * *"})
+	var pc api.Pair
+	_ = json.Unmarshal(body, &pc)
+	if code != 201 || pc.Cron == "" || pc.NextRunAt == nil || pc.EverySeconds != 0 {
+		t.Fatalf("cron create: %d %s", code, body)
 	}
 	if code, _ := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": name, "source": "/a", "destination": "/b"}); code != 409 {
 		t.Fatalf("duplicate create: %d", code)
