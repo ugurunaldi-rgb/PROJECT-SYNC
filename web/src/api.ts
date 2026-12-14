@@ -64,6 +64,21 @@ export interface Run {
   error?: string;
 }
 
+export interface Preview {
+  mode: string;
+  copy_count: number;
+  copy_bytes: number;
+  unknown_sizes: number;
+  delete_count: number;
+  skip_count: number;
+  synced_objects: number;
+  copy: string[];
+  delete: string[];
+  delete_blocked: boolean;
+  egress_usd_per_gb: number;
+  estimated_cost_usd: number;
+}
+
 export type Role = "admin" | "operator" | "viewer";
 
 export interface Me {
@@ -171,8 +186,11 @@ export const api = {
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),
-  run: (name: string, full = false) =>
-    call<{ queued: boolean; already_queued: boolean }>("POST", `${p(name)}/run${full ? "?full=true" : ""}`),
+  run: (name: string, full = false, allowDeletes = false) => {
+    const q = [full && "full=true", allowDeletes && "allow_deletes=true"].filter(Boolean).join("&");
+    return call<{ queued: boolean; already_queued: boolean }>("POST", `${p(name)}/run${q ? "?" + q : ""}`);
+  },
+  preview: (name: string) => call<Preview>("POST", `${p(name)}/preview`),
   runs: (name: string) => call<Run[]>("GET", `${p(name)}/runs`),
 
   users: () => call<User[]>("GET", "/users"),

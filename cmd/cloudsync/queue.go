@@ -143,7 +143,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintf(stderr, "error: %s: %v\n", pos[0], err)
 			return 2
 		}
-		dup, err := jobs.Enqueue(ctx, db, p.ID, *full)
+		dup, err := jobs.Enqueue(ctx, db, jobs.SyncPairArgs{PairID: p.ID, Full: *full})
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
@@ -231,7 +231,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintln(stderr, "error:", err)
 			return 2
 		}
-		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns}
+		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns,
+			Open: jobs.Opener(openFn)}
 		note := ""
 		if panel == nil {
 			note = " (panel not built: run npm run build in web/)"

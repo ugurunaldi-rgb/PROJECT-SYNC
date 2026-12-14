@@ -53,6 +53,9 @@ type Server struct {
 	InsecureCookies bool
 	// Conns manages stored cloud connections; nil disables them.
 	Conns *connections.Manager
+	// Open opens pair URIs with this process's environment credentials, for
+	// previews; nil disables previews.
+	Open jobs.Opener
 
 	limiter limiter
 }
@@ -190,6 +193,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/pairs/{name}", s.need(auth.Manage, s.remove))
 	api.Handle("POST /api/v1/pairs/{name}/run", s.need(auth.Operate, s.run))
 	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
+	api.Handle("POST /api/v1/pairs/{name}/preview", s.need(auth.Operate, s.preview))
 	api.Handle("GET /api/v1/usage", s.need(auth.Read, s.usage))
 	api.Handle("GET /api/v1/connections", s.need(auth.Read, s.listConns))
 	api.Handle("POST /api/v1/connections", s.need(auth.Manage, s.createConn))
@@ -396,13 +400,48 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	dup, err := jobs.Enqueue(r.Context(), s.DB, c.ID, r.URL.Query().Get("full") == "true")
+	args := jobs.SyncPairArgs{PairID: c.ID, Full: r.URL.Query().Get("full") == "true",
+		AllowDeletes: r.URL.Query().Get("allow_deletes") == "true"}
+	if p, _ := r.Context().Value(ctxKey{}).(*principal); args.AllowDeletes && (p == nil || !p.role.Can(auth.Manage)) {
+		fail(w, http.StatusForbidden, "approving deletes needs the admin role")
+		return
+	}
+	dup, err := jobs.Enqueue(r.Context(), s.DB, args)
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
-	s.audit1(r, "pair.run", c.Name)
+	action := "pair.run"
+	if args.AllowDeletes {
+		action = "pair.run.approve_deletes"
+	}
+	s.audit1(r, action, c.Name)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": !dup, "already_queued": dup})
+}
+
+// preview plans the pair's next run without changing anything (dry run):
+// what would be copied and deleted, and the estimated egress cost.
+func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.pair(w, r)
+	if !ok {
+		return
+	}
+	if s.Open == nil {
+		fail(w, http.StatusNotImplemented, "previews are not enabled on this server")
+		return
+	}
+	var openConn jobs.ConnOpener
+	if s.Conns != nil {
+		openConn = s.Conns.Open
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	p, err := jobs.PreviewPair(ctx, s.DB, c.ID, s.Open, openConn)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "preview failed: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, p)
 }
 
 func (s *Server) runs(w http.ResponseWriter, r *http.Request) {

@@ -104,6 +104,12 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   `CLOUDSYNC_WEBHOOK_URL=ntfy+https://ntfy.sh/KONU` yazın, telefondaki ntfy uygulamasında aynı
   konuya abone olun. Deneme: `docker compose run --rm worker notify-test`.
 
+- **Önizleme:** Panel → çift → **Önizle**: hiçbir şey değiştirmeden kopyalanacak/silinecek dosyaları,
+  boyutu ve tahmini çıkış (egress) maliyetini gösterir (`POST /api/v1/pairs/NAME/preview`).
+- **Silme freni:** Zamanlanmış bir çalışma senkron dosyaların %10'undan fazlasını (ve 5'ten fazla dosyayı)
+  silecekse durur ve onay bekler. Yönetici Önizle → **Silmeleri onayla ve çalıştır** ile tek seferlik onay verir
+  (`POST /api/v1/pairs/NAME/run?allow_deletes=true`, denetim kaydına yazılır).
+
 ## Bilinen sınırlar
 - Google Docs/E-Tablolar/Slaytlar/Çizimler kaynak olduğunda .docx/.xlsx/.pptx/.pdf olarak aktarılır; Google'ın dışa aktarma sınırı dosya başına 10 MB'dir. Formlar atlanır. Dışa aktarılan dosyanın boyutu önceden bilinmediği için OneDrive hedefinde 4 MB'tan büyükleri reddedilir.
 - `onedrive://me/` yalnızca kullanıcı adına (delegated) oturumla çalışır; uygulama izniyle `users/UPN` kullanın.
