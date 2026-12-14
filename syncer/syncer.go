@@ -277,6 +277,12 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 			return // never synced by us
 		}
 		if o.IsDir {
+			// Adapters that cannot tell a deleted file from a folder
+			// (Dropbox) report IsDir: drop the key itself too.
+			if _, ok := manifest[k]; ok {
+				deleted[k] = true
+				delete(latest, k)
+			}
 			for mk := range manifest {
 				if strings.HasPrefix(mk, k+"/") {
 					deleted[mk] = true

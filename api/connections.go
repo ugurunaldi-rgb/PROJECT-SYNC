@@ -97,7 +97,7 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
-		"google_sign_in": s.Conns.GoogleEnabled()})
+		"google_sign_in": s.Conns.GoogleEnabled(), "dropbox_sign_in": s.Conns.DropboxEnabled()})
 }
 
 type connInput struct {
@@ -188,7 +188,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Name      string `json:"name"`
-		Provider  string `json:"provider"`  // "microsoft" (default) or "google"
+		Provider  string `json:"provider"`  // "microsoft" (default), "google" or "dropbox"
 		Reconnect bool   `json:"reconnect"` // sign in again for an existing connection
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !validName.MatchString(in.Name) {
@@ -224,8 +224,14 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind = connections.GDriveOAuth
+	case "dropbox":
+		if !s.Conns.DropboxEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Dropbox sign-in is not configured on the server")
+			return
+		}
+		kind = connections.DropboxOAuth
 	default:
-		fail(w, http.StatusBadRequest, `provider: "microsoft" or "google"`)
+		fail(w, http.StatusBadRequest, `provider: "microsoft", "google" or "dropbox"`)
 		return
 	}
 	u, err := s.Conns.StartSignIn(r.Context(), kind, in.Name, actorOf(r))

@@ -306,7 +306,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 // CLOUDSYNC_MS_CLIENT_ID, CLOUDSYNC_MS_CLIENT_SECRET and CLOUDSYNC_PUBLIC_URL
 // (CLOUDSYNC_MS_AUTHORITY for national clouds, e.g. https://login.microsoftonline.us).
 // Google Drive sign-in needs CLOUDSYNC_GOOGLE_CLIENT_ID, CLOUDSYNC_GOOGLE_CLIENT_SECRET
-// and CLOUDSYNC_PUBLIC_URL; both providers use the same callback.
+// and CLOUDSYNC_PUBLIC_URL; Dropbox needs CLOUDSYNC_DROPBOX_APP_KEY and
+// CLOUDSYNC_DROPBOX_APP_SECRET. All providers use the same callback.
 func connManager(db *pgstate.DB) (*connections.Manager, error) {
 	key := os.Getenv("CLOUDSYNC_SECRET_KEY")
 	if key == "" {
@@ -321,10 +322,13 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		Tenant: os.Getenv("CLOUDSYNC_MS_TENANT")}, Authority: os.Getenv("CLOUDSYNC_MS_AUTHORITY"),
 		Google: connections.GoogleApp{ClientID: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_ID"),
 			ClientSecret: os.Getenv("CLOUDSYNC_GOOGLE_CLIENT_SECRET")},
+		Dropbox: connections.DropboxApp{ClientID: os.Getenv("CLOUDSYNC_DROPBOX_APP_KEY"),
+			ClientSecret: os.Getenv("CLOUDSYNC_DROPBOX_APP_SECRET")},
 		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT")}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
 		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
 		m.Google.RedirectURL = m.MS.RedirectURL
+		m.Dropbox.RedirectURL = m.MS.RedirectURL
 	}
 	return m, nil
 }

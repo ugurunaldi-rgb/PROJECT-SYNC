@@ -23,6 +23,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
+	"github.com/ugurunaldi-rgb/project-sync/internal/dropboxfake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
 	"github.com/ugurunaldi-rgb/project-sync/internal/s3fake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
@@ -562,5 +563,66 @@ func TestS3RoleValidate(t *testing.T) {
 	}
 	if connections.Scheme(connections.S3Role) != "s3" {
 		t.Fatal("scheme")
+	}
+}
+
+func TestDropboxOAuthConnection(t *testing.T) {
+	m, _ := setup(t)
+	var challenge string
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		f := r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case f.Get("client_id") != "db-key" || f.Get("client_secret") != "db-secret":
+			w.WriteHeader(401)
+		case f.Get("grant_type") == "authorization_code":
+			sum := sha256.Sum256([]byte(f.Get("code_verifier")))
+			if f.Get("code") != "db-code" || base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
+				w.WriteHeader(400)
+				fmt.Fprint(w, `{"error":"invalid_grant"}`)
+				return
+			}
+			fmt.Fprint(w, `{"access_token":"db-access","token_type":"bearer","expires_in":14400,"refresh_token":"db-rt"}`)
+		case f.Get("grant_type") == "refresh_token" && f.Get("refresh_token") == "db-rt":
+			fmt.Fprint(w, `{"access_token":"db-access","token_type":"bearer","expires_in":14400}`)
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	t.Cleanup(idp.Close)
+	fake := dropboxfake.New(t)
+	m.Dropbox = connections.DropboxApp{ClientID: "db-key", ClientSecret: "db-secret", RedirectURL: "https://panel.example/cb"}
+	m.DropboxAuthURL, m.DropboxTokenURL, m.DropboxAPI = idp.URL+"/authorize", idp.URL+"/token", fake.URL+"/2"
+	ctx := context.Background()
+	n := name(t)
+	authURL, err := m.StartSignIn(ctx, connections.DropboxOAuth, n, "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	q := u.Query()
+	if q.Get("client_id") != "db-key" || q.Get("token_access_type") != "offline" || q.Get("code_challenge_method") != "S256" {
+		t.Fatalf("authorize URL: %s", authURL)
+	}
+	challenge = q.Get("code_challenge")
+	c, _, err := m.FinishOAuth(ctx, q.Get("state"), "db-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	if c.Kind != connections.DropboxOAuth || c.Meta["account"] != "fake@dropbox.test" || connections.Scheme(c.Kind) != "dropbox" {
+		t.Fatalf("connection: %+v", c)
+	}
+	p, err := m.Open(ctx, c.ID, "dropbox://root/yedek/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, p)
+	if uri, _ := connections.URIFor(c.Kind, "a/b"); uri != "dropbox://root/a/b" {
+		t.Fatalf("URIFor = %q", uri)
+	}
+	if f, ok := connections.FolderOf(c.Kind, "dropbox://root/a/b"); !ok || f != "a/b" {
+		t.Fatalf("FolderOf = %q %v", f, ok)
 	}
 }

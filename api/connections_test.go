@@ -131,7 +131,7 @@ func TestOAuthStartAndCallback(t *testing.T) {
 		t.Fatalf("google start: %d %s", code, body)
 	}
 	if code, _ := call(t, srv, "POST", "/api/v1/connections/oauth/start", token,
-		map[string]string{"name": name + "-x", "provider": "dropbox"}); code != http.StatusBadRequest {
+		map[string]string{"name": name + "-x", "provider": "icloud"}); code != http.StatusBadRequest {
 		t.Fatalf("unknown provider: %d", code)
 	}
 }
