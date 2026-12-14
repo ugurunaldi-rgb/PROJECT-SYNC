@@ -235,8 +235,8 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                     <td><Status p={p} conns={byName} /></td>
                     <td className="actions">
                       {operate && <>
-                      <button onClick={() => runNow(p)} disabled={!p.enabled || !!p.active}>Şimdi çalıştır</button>
-                      <button className="secondary" onClick={() => runNow(p, true)} disabled={!p.enabled || !!p.active} title="Tüm dosyaları baştan karşılaştırır">Tam</button>
+                      <button onClick={() => runNow(p)} disabled={!p.enabled || p.active === "running"}>Şimdi çalıştır</button>
+                      <button className="secondary" onClick={() => runNow(p, true)} disabled={!p.enabled || p.active === "running"} title="Tüm dosyaları baştan karşılaştırır">Tam</button>
                       <button className="secondary" onClick={() => setEditing(editing === p.name ? null : p.name)}>Düzenle</button>
                       <button className="secondary" onClick={() => act(() => api.update({ ...p, enabled: !p.enabled }), p.enabled ? "Duraklatıldı" : "Devam ediyor")}>
                         {p.enabled ? "Duraklat" : "Devam"}

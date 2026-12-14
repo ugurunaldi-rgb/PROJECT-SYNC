@@ -201,16 +201,25 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 }
 
 // Enqueue inserts a run for the pair; a run already queued or running is reused.
+// A run waiting for a retry or a later time is started now instead ("run now"
+// must not wait out a retry backoff); duplicate is then false.
 func Enqueue(ctx context.Context, db *pgstate.DB, pairID int64, full bool) (duplicate bool, err error) {
 	client, err := river.NewClient(riverpgxv5.New(db.Pool()), &river.Config{})
 	if err != nil {
 		return false, err
 	}
 	res, err := client.Insert(ctx, SyncPairArgs{PairID: pairID, Full: full}, nil)
-	if err != nil {
+	if err != nil || !res.UniqueSkippedAsDuplicate {
 		return false, err
 	}
-	return res.UniqueSkippedAsDuplicate, nil
+	tag, err := db.Pool().Exec(ctx, `
+		UPDATE river_job SET state = 'available', scheduled_at = now(), max_attempts = GREATEST(max_attempts, attempt + 1)
+		WHERE kind = $1 AND (args->>'pair_id')::bigint = $2 AND state IN ('retryable', 'scheduled')`,
+		SyncPairArgs{}.Kind(), pairID)
+	if err != nil {
+		return true, err
+	}
+	return tag.RowsAffected() == 0, nil
 }
 
 // Run is one queued or finished sync of a pair.
