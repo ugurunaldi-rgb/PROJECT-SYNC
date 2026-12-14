@@ -118,3 +118,23 @@ ALTER TABLE connections ADD COLUMN IF NOT EXISTS health text NOT NULL DEFAULT ''
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS health_error text NOT NULL DEFAULT '';
 ALTER TABLE connections ADD COLUMN IF NOT EXISTS health_at timestamptz;
 CREATE INDEX IF NOT EXISTS usage_pair_run ON usage(pair_id, run_at);
+
+-- v8: run history kept by us (River prunes finished jobs). One row per attempt
+-- that reached the providers; failed_objects maps up to 50 keys to their error.
+CREATE TABLE IF NOT EXISTS run_log (
+    id              bigserial PRIMARY KEY,
+    pair_id         bigint NOT NULL REFERENCES sync_pairs(id) ON DELETE CASCADE,
+    started_at      timestamptz NOT NULL,
+    finished_at     timestamptz NOT NULL DEFAULT now(),
+    status          text NOT NULL,             -- ok | error
+    mode            text NOT NULL DEFAULT '',  -- full | delta
+    trigger         text NOT NULL DEFAULT '',  -- '', full, approved
+    objects_copied  bigint NOT NULL DEFAULT 0,
+    objects_deleted bigint NOT NULL DEFAULT 0,
+    objects_skipped bigint NOT NULL DEFAULT 0,
+    bytes_copied    bigint NOT NULL DEFAULT 0,
+    objects_failed  bigint NOT NULL DEFAULT 0,
+    error           text NOT NULL DEFAULT '',
+    failed_objects  jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS run_log_pair ON run_log(pair_id, id DESC);

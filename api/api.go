@@ -31,6 +31,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/pairs/{name}", s.need(auth.Manage, s.remove))
 	api.Handle("POST /api/v1/pairs/{name}/run", s.need(auth.Operate, s.run))
 	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
+	api.Handle("GET /api/v1/pairs/{name}/history", s.need(auth.Read, s.history))
 	api.Handle("POST /api/v1/pairs/{name}/preview", s.need(auth.Operate, s.preview))
 	api.Handle("GET /api/v1/usage", s.need(auth.Read, s.usage))
 	api.Handle("GET /api/v1/connections", s.need(auth.Read, s.listConns))
@@ -442,6 +444,24 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, p)
+}
+
+// history returns the pair's finished runs (newest first, ?limit= up to 200).
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.pair(w, r)
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	h, err := s.DB.RunHistory(r.Context(), c.ID, limit)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, h)
 }
 
 func (s *Server) runs(w http.ResponseWriter, r *http.Request) {

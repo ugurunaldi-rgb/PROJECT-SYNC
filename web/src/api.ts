@@ -64,6 +64,22 @@ export interface Run {
   error?: string;
 }
 
+export interface RunRecord {
+  id: number;
+  started_at: string;
+  finished_at: string;
+  status: "ok" | "error";
+  mode?: string;
+  trigger?: string;
+  objects_copied: number;
+  objects_deleted: number;
+  objects_skipped: number;
+  bytes_copied: number;
+  objects_failed: number;
+  error?: string;
+  failed_objects?: Record<string, string>;
+}
+
 export interface Preview {
   mode: string;
   copy_count: number;
@@ -192,6 +208,7 @@ export const api = {
   },
   preview: (name: string) => call<Preview>("POST", `${p(name)}/preview`),
   runs: (name: string) => call<Run[]>("GET", `${p(name)}/runs`),
+  history: (name: string) => call<RunRecord[]>("GET", `${p(name)}/history`),
 
   users: () => call<User[]>("GET", "/users"),
   createUser: (email: string, password: string, role: Role) => call<User>("POST", "/users", { email, password, role }),

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type Run } from "./api";
+import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type RunRecord } from "./api";
 
 const fmtTime = (s?: string) => (s ? new Date(s).toLocaleString("tr-TR") : "—");
 
@@ -118,33 +118,45 @@ function PairForm({ editing, conns, onDone, onCancel }: {
   );
 }
 
-const runState: Record<string, string> = { available: "sırada", scheduled: "planlandı", pending: "bekliyor", running: "çalışıyor",
-  retryable: "yeniden denenecek", completed: "tamamlandı", cancelled: "iptal", discarded: "başarısız" };
+const fmtDur = (a: string, b: string) => {
+  const s = Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000));
+  return s < 60 ? `${s} sn` : s < 3600 ? `${Math.floor(s / 60)} dk ${s % 60} sn` : `${Math.floor(s / 3600)} sa ${Math.floor((s % 3600) / 60)} dk`;
+};
+const trigger: Record<string, string> = { full: "tam", approved: "silme onaylı" };
 
+// Runs is the pair's run history: duration, what moved, and per-file errors.
 function Runs({ name }: { name: string }) {
-  const [runs, setRuns] = useState<Run[] | null>(null);
+  const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api.runs(name).then(setRuns, (e: Error) => setError(e.message));
+    api.history(name).then(setRuns, (e: Error) => setError(e.message));
   }, [name]);
   if (error) return <p className="error">{error}</p>;
   if (!runs) return <p className="muted">Yükleniyor…</p>;
-  if (!runs.length) return <p className="muted">Henüz çalıştırma yok.</p>;
+  if (!runs.length) return <p className="muted">Henüz tamamlanmış çalıştırma yok.</p>;
   return (
     <table className="runs">
       <thead>
-        <tr><th>#</th><th>Durum</th><th>Deneme</th><th>Tür</th><th>Başlangıç</th><th>Bitiş</th><th>Hata</th></tr>
+        <tr><th>Başlangıç</th><th>Süre</th><th>Durum</th><th>Tür</th><th>Kopyalanan</th><th>Silinen</th><th>Güncel</th><th>Hata</th></tr>
       </thead>
       <tbody>
         {runs.map((r) => (
           <tr key={r.id}>
-            <td>{r.id}</td>
-            <td><span className={`badge ${r.state}`}>{runState[r.state] ?? r.state}</span></td>
-            <td>{r.attempt}</td>
-            <td>{r.full ? "Tam" : "Artımlı"}</td>
-            <td>{fmtTime(r.created_at)}</td>
-            <td>{fmtTime(r.finished_at)}</td>
-            <td className="err">{r.error}</td>
+            <td>{fmtTime(r.started_at)}</td>
+            <td>{fmtDur(r.started_at, r.finished_at)}</td>
+            <td><span className={`badge ${r.status}`}>{r.status === "ok" ? "başarılı" : "hata"}</span></td>
+            <td>{r.mode === "delta" ? "artımlı" : r.mode === "full" ? "tam tarama" : "—"}{r.trigger && <span className="tag">{trigger[r.trigger] ?? r.trigger}</span>}</td>
+            <td>{r.objects_copied} ({fmtBytes(r.bytes_copied)})</td>
+            <td>{r.objects_deleted}</td>
+            <td>{r.objects_skipped}</td>
+            <td className="err">
+              {r.error}
+              {r.failed_objects && Object.keys(r.failed_objects).length > 0 && (
+                <details><summary>{r.objects_failed} dosya başarısız</summary>
+                  <ul className="keys">{Object.entries(r.failed_objects).map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}</ul>
+                </details>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>

@@ -352,4 +352,10 @@ func TestNotifyOnStatusChange(t *testing.T) {
 	if e := next(); e.Event != "run_recovered" || e.PairID != id {
 		t.Fatalf("second event %+v", e)
 	}
+	// Both attempts are in the run history, newest first.
+	h, err := db.RunHistory(ctx, id, 10)
+	if err != nil || len(h) != 2 || h[0].Status != "ok" || h[0].Copied != 1 || h[0].Bytes == 0 ||
+		h[1].Status != "error" || !strings.Contains(h[1].Error, "source offline") {
+		t.Fatalf("history = %+v, %v", h, err)
+	}
 }
