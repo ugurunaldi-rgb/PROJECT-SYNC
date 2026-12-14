@@ -31,6 +31,15 @@ const (
 	listPageSize = 200
 )
 
+// exports maps Google-native types to the file format they are exported as.
+// Other native types (Forms, Sites, shortcuts...) have no export and are skipped.
+var exports = map[string]struct{ ext, mime string }{
+	googleAppsMT + "document":     {".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+	googleAppsMT + "spreadsheet":  {".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+	googleAppsMT + "presentation": {".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+	googleAppsMT + "drawing":      {".pdf", "application/pdf"},
+}
+
 type Store struct {
 	svc    *drive.Service
 	root   string // folder id the store is rooted at ("root" = My Drive)
@@ -40,8 +49,27 @@ type Store struct {
 	// resumable upload. Nothing is staged on disk (ADR-0002).
 	ChunkSize int
 
+	// Export makes Google Docs, Sheets, Slides and Drawings appear as
+	// .docx/.xlsx/.pptx/.pdf files with unknown size, streamed from Drive's
+	// export endpoint. Only a sync source turns it on (see ExportNative).
+	Export bool
+
 	mu   sync.Mutex
 	dirs map[string]string // full folder path -> id ("" = root)
+}
+
+// ExportNative turns on Export; the syncer calls it on the source side only,
+// so a Drive destination never lists, overwrites or deletes native documents.
+func (s *Store) ExportNative() { s.Export = true }
+
+// exported returns the export format of f, if f is a native document that
+// is exported.
+func (s *Store) exported(f *drive.File) (ext, mime string, ok bool) {
+	if !s.Export {
+		return "", "", false
+	}
+	e, ok := exports[f.MimeType]
+	return e.ext, e.mime, ok
 }
 
 // New wraps a Drive service. rootID is "root" (My Drive), a folder id or a shared drive id.
@@ -176,7 +204,30 @@ func (s *Store) lookup(ctx context.Context, p string) (*drive.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.child(ctx, pid, path.Base(full), false)
+	f, err := s.child(ctx, pid, path.Base(full), false)
+	if errors.Is(err, provider.ErrNotFound) && s.Export {
+		if nf := s.native(ctx, pid, path.Base(full)); nf != nil {
+			return nf, nil
+		}
+	}
+	if err == nil && strings.HasPrefix(f.MimeType, googleAppsMT) && s.Export {
+		err = fmt.Errorf("%w: %s", provider.ErrNotFound, p) // listed only under its export name
+	}
+	return f, err
+}
+
+// native finds the native document whose export is named name ("Plan.docx" -> Doc "Plan").
+func (s *Store) native(ctx context.Context, pid, name string) *drive.File {
+	for mt, e := range exports {
+		if base, ok := strings.CutSuffix(name, e.ext); ok && base != "" {
+			l, err := s.list(ctx, fmt.Sprintf("%s in parents and name = %s and trashed = false and mimeType = %s",
+				quote(pid), quote(base), quote(mt)), "", 2)
+			if err == nil && len(l.Files) > 0 {
+				return l.Files[0]
+			}
+		}
+	}
+	return nil
 }
 
 func toObject(f *drive.File, key string) provider.Object {
@@ -192,6 +243,9 @@ func toObject(f *drive.File, key string) provider.Object {
 	if len(h) > 0 {
 		o.Hashes = h
 	}
+	if strings.HasPrefix(f.MimeType, googleAppsMT) && !o.IsDir {
+		o.Size = -1 // exported on read; the size is known only then
+	}
 	return o
 }
 
@@ -203,7 +257,8 @@ type listCursor struct {
 }
 
 // List walks folders breadth-first, one Drive page per call. Google-native
-// documents (Docs, Sheets...) have no byte content and are skipped for now.
+// documents (Docs, Sheets...) have no byte content: they are listed under
+// their export name when Export is on, and skipped otherwise.
 func (s *Store) List(ctx context.Context, p, cursor string) (provider.Page, error) {
 	var c listCursor
 	if cursor == "" {
@@ -244,6 +299,9 @@ func (s *Store) List(ctx context.Context, p, cursor string) (provider.Page, erro
 				c.Queue = append(c.Queue, f.Id+"/"+full)
 			}
 		case strings.HasPrefix(f.MimeType, googleAppsMT):
+			if ext, _, ok := s.exported(f); ok && strings.HasPrefix(full+ext, c.Filter) {
+				page.Objects = append(page.Objects, toObject(f, s.rel(full+ext)))
+			}
 		case strings.HasPrefix(full, c.Filter):
 			page.Objects = append(page.Objects, toObject(f, s.rel(full)))
 		}
@@ -270,7 +328,18 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 		return nil, provider.Object{}, err
 	}
 	if strings.HasPrefix(f.MimeType, googleAppsMT) {
-		return nil, provider.Object{}, fmt.Errorf("%w: google-native document %s needs export", provider.ErrUnsupported, p)
+		_, mt, ok := s.exported(f)
+		if !ok {
+			return nil, provider.Object{}, fmt.Errorf("%w: google-native document %s needs export", provider.ErrUnsupported, p)
+		}
+		if rng != nil {
+			return nil, provider.Object{}, fmt.Errorf("%w: range read of exported document %s", provider.ErrUnsupported, p)
+		}
+		resp, err := s.svc.Files.Export(f.Id, mt).Context(ctx).Download()
+		if err != nil {
+			return nil, provider.Object{}, mapErr(err)
+		}
+		return resp.Body, toObject(f, p), nil
 	}
 	c := s.svc.Files.Get(f.Id).Context(ctx).SupportsAllDrives(true)
 	if rng != nil {
@@ -292,6 +361,9 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.Pu
 	existing, err := s.lookup(ctx, p)
 	if err != nil && !errors.Is(err, provider.ErrNotFound) {
 		return provider.Object{}, err
+	}
+	if existing != nil && strings.HasPrefix(existing.MimeType, googleAppsMT) {
+		return provider.Object{}, fmt.Errorf("%w: %s is a Google-native document", provider.ErrConflict, p)
 	}
 	if meta.IfMatch != "" && (existing == nil || strconv.FormatInt(existing.Version, 10) != meta.IfMatch) {
 		return provider.Object{}, fmt.Errorf("%w: %s changed", provider.ErrConflict, p)
@@ -411,7 +483,8 @@ func (s *Store) Changes(ctx context.Context, token string) (provider.ChangeSet, 
 				cs.Changes = append(cs.Changes, provider.Change{Kind: provider.Deleted, Object: provider.Object{ID: ch.FileId}})
 				continue
 			}
-			if f.MimeType == folderMime || strings.HasPrefix(f.MimeType, googleAppsMT) {
+			ext, _, export := s.exported(f)
+			if f.MimeType == folderMime || strings.HasPrefix(f.MimeType, googleAppsMT) && !export {
 				continue
 			}
 			full, ok, err := s.pathOf(ctx, f)
@@ -421,7 +494,7 @@ func (s *Store) Changes(ctx context.Context, token string) (provider.ChangeSet, 
 			if !ok || s.prefix != "" && !strings.HasPrefix(full, s.prefix+"/") {
 				continue
 			}
-			cs.Changes = append(cs.Changes, provider.Change{Kind: provider.Upsert, Object: toObject(f, s.rel(full))})
+			cs.Changes = append(cs.Changes, provider.Change{Kind: provider.Upsert, Object: toObject(f, s.rel(full+ext))})
 		}
 		if l.NewStartPageToken != "" {
 			return cs, l.NewStartPageToken, nil

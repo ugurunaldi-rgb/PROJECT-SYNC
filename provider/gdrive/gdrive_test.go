@@ -11,7 +11,9 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
+	"github.com/ugurunaldi-rgb/project-sync/provider/memory"
 	"github.com/ugurunaldi-rgb/project-sync/provider/providertest"
+	"github.com/ugurunaldi-rgb/project-sync/syncer"
 )
 
 func TestConformance(t *testing.T) {
@@ -105,4 +107,60 @@ func summary(cs provider.ChangeSet) string {
 		}
 	}
 	return strings.Join(out, ",")
+}
+
+// As a sync source, Docs/Sheets are exported (.docx/.xlsx), re-exported only
+// when edited, and followed by the changes feed; Forms stay skipped.
+func TestGoogleDocsExported(t *testing.T) {
+	ctx := context.Background()
+	srv, svc := drivefake.New(t)
+	src, dst := gdrive.New(svc, "root", ""), memory.New()
+	if _, err := src.Put(ctx, "real.txt", strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	doc := srv.AddGoogleDoc("root", "Notes")
+	srv.AddNative("root", "Budget", "application/vnd.google-apps.spreadsheet")
+	srv.AddNative("root", "Survey", "application/vnd.google-apps.form")
+
+	res, err := syncer.Run(ctx, src, dst, syncer.Options{MaxDelete: -1})
+	if err != nil || !res.OK() || len(res.Copied) != 3 || res.BytesCopied <= 1 {
+		t.Fatalf("first run = %+v, %v", res, err)
+	}
+	read := func(k string) string {
+		rc, _, err := dst.Get(ctx, k, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", k, err)
+		}
+		defer rc.Close()
+		b, _ := io.ReadAll(rc)
+		return string(b)
+	}
+	if got := read("Notes.docx"); !strings.HasPrefix(got, "export of Notes as application/vnd.openxmlformats-officedocument.wordprocessingml") {
+		t.Fatalf("Notes.docx = %q", got)
+	}
+	if got := read("Budget.xlsx"); !strings.Contains(got, "spreadsheetml") {
+		t.Fatalf("Budget.xlsx = %q", got)
+	}
+	if res, err := syncer.Run(ctx, src, dst, syncer.Options{MaxDelete: -1}); err != nil || len(res.Copied) != 0 {
+		t.Fatalf("second run copied %v, %v", res.Copied, err)
+	}
+
+	tok, err := src.LatestCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Touch(doc)
+	if res, err := syncer.Run(ctx, src, dst, syncer.Options{MaxDelete: -1}); err != nil || len(res.Copied) != 1 || res.Copied[0] != "Notes.docx" {
+		t.Fatalf("after edit copied %v, %v", res.Copied, err)
+	}
+	cs, _, err := src.Changes(ctx, tok)
+	if err != nil || len(cs.Changes) != 1 || cs.Changes[0].Object.Path != "Notes.docx" {
+		t.Fatalf("changes = %+v, %v", cs, err)
+	}
+
+	// A Drive destination never sees native documents as files.
+	d2 := gdrive.New(svc, "root", "")
+	if objs, err := provider.ListAll(ctx, d2, ""); err != nil || len(objs) != 1 {
+		t.Fatalf("destination view = %+v, %v", objs, err)
+	}
 }

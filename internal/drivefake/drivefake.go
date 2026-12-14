@@ -75,10 +75,23 @@ func New(t testing.TB) (*Server, *drive.Service) {
 func (s *Server) Endpoint() string { return s.srv.URL + "/drive/v3/" }
 
 // AddGoogleDoc adds a Google-native document (no byte content) under parent.
-func (s *Server) AddGoogleDoc(parent, name string) {
+// Its export body is "export of NAME as MIME vVERSION".
+func (s *Server) AddGoogleDoc(parent, name string) string {
+	return s.AddNative(parent, name, "application/vnd.google-apps.document")
+}
+
+// AddNative adds a Google-native file of the given mime type and returns its id.
+func (s *Server) AddNative(parent, name, mime string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.create(file{name: name, mime: "application/vnd.google-apps.document", parents: []string{s.resolve(parent)}})
+	return s.create(file{name: name, mime: mime, parents: []string{s.resolve(parent)}}).id
+}
+
+// Touch bumps a file's version, as an edit in the Docs editor would.
+func (s *Server) Touch(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.touch(s.files[id])
 }
 
 func (s *Server) resolve(id string) string {
@@ -149,6 +162,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		reply(w, 200, s.json(s.create(s.meta(m, file{}))))
+	case strings.HasPrefix(p, "/drive/v3/files/") && strings.HasSuffix(p, "/export"):
+		f := s.files[strings.TrimSuffix(strings.TrimPrefix(p, "/drive/v3/files/"), "/export")]
+		if f == nil || !strings.HasPrefix(f.mime, "application/vnd.google-apps.") {
+			fail(w, 404, "File not found")
+			return
+		}
+		w.Header().Set("Content-Type", q.Get("mimeType"))
+		fmt.Fprintf(w, "export of %s as %s v%d", f.name, q.Get("mimeType"), f.version)
 	case strings.HasPrefix(p, "/drive/v3/files/"):
 		f := s.files[s.resolve(strings.TrimPrefix(p, "/drive/v3/files/"))]
 		if f == nil {
@@ -157,6 +178,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.Method {
 		case http.MethodGet:
+			if q.Get("alt") == "media" && strings.HasPrefix(f.mime, "application/vnd.google-apps.") {
+				fail(w, 403, "Only files with binary content can be downloaded. Use Export with Docs Editors files.")
+				return
+			}
 			if q.Get("alt") == "media" {
 				http.ServeContent(w, r, f.name, f.mod, bytes.NewReader(f.data))
 				return

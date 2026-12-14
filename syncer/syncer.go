@@ -215,7 +215,7 @@ func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]R
 		}
 	case rec.Src != s.ETag:
 		plan.Copy = append(plan.Copy, Copy{s, ReasonChanged})
-	case rec.Dst != d.ETag || d.Size != s.Size:
+	case rec.Dst != d.ETag || s.Size >= 0 && d.Size != s.Size: // -1: size known only after export
 		plan.Copy = append(plan.Copy, Copy{s, ReasonDestModified})
 	default:
 		plan.Skip = append(plan.Skip, k)
@@ -337,6 +337,11 @@ func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object)
 }
 
 // Run plans and executes a one-way sync from src to dst. The source is never written.
+// NativeExporter is a source that can export documents with no byte content
+// of their own (Google Docs, Sheets...) when read; Run enables it on the
+// source side only.
+type NativeExporter interface{ ExportNative() }
+
 func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result, error) {
 	emit := opts.OnEvent
 	if emit == nil {
@@ -352,6 +357,9 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	}
 	if manifest == nil {
 		manifest = map[string]Record{}
+	}
+	if e, ok := src.(NativeExporter); ok {
+		e.ExportNative()
 	}
 	plan, mode, next, err := planRun(ctx, src, dst, manifest, opts)
 	if err != nil {
@@ -394,7 +402,11 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 			}
 			manifest[c.Object.Path] = Record{Src: c.Object.ETag, Dst: out.ETag, SrcID: c.Object.ID}
 			res.Copied = append(res.Copied, c.Object.Path)
-			res.BytesCopied += c.Object.Size
+			if n := c.Object.Size; n >= 0 {
+				res.BytesCopied += n
+			} else if out.Size > 0 {
+				res.BytesCopied += out.Size
+			}
 			emit("copy ("+string(c.Reason)+")", c.Object.Path)
 		}(c)
 	}
