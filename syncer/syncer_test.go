@@ -3,6 +3,7 @@ package syncer_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"sort"
@@ -290,4 +291,31 @@ func TestS3ToLocalCrossProvider(t *testing.T) {
 	eq(t, run(t, src, dst, syncer.Options{}).Copied, []string{"k/v.txt"})
 	eq(t, len(run(t, src, dst, syncer.Options{}).Copied), 0)
 	eq(t, read(t, dst, "k/v.txt"), "hello")
+}
+
+func TestDeletePercentGuard(t *testing.T) {
+	src, dst := memory.New(), memory.New()
+	for i := range 40 {
+		put(t, src, fmt.Sprintf("f%02d", i), "x")
+	}
+	run(t, src, dst, syncer.Options{})
+	for i := range 6 { // 6 of 40 = 15%
+		src.Delete(ctx, fmt.Sprintf("f%02d", i), "")
+	}
+	_, err := syncer.Run(ctx, src, dst, syncer.Options{Delete: true, MaxDelete: -1, MaxDeletePercent: 10})
+	if !errors.Is(err, syncer.ErrTooManyDeletes) || !strings.Contains(err.Error(), "6 of 40") {
+		t.Fatalf("err = %v", err)
+	}
+	if !exists(dst, "f00") {
+		t.Fatal("deleted despite guard")
+	}
+	src.Delete(ctx, "f06", "") // a few deletes stay under MinDeleteGuard only when <= 5; approved run passes
+	r := run(t, src, dst, syncer.Options{Delete: true, MaxDelete: -1})
+	if len(r.Deleted) != 7 {
+		t.Fatalf("deleted %v", r.Deleted)
+	}
+	src.Delete(ctx, "f07", "") // 1 delete: below MinDeleteGuard
+	if _, err := syncer.Run(ctx, src, dst, syncer.Options{Delete: true, MaxDelete: -1, MaxDeletePercent: 10}); err != nil {
+		t.Fatal(err)
+	}
 }

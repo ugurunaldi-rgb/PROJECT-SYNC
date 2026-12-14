@@ -60,9 +60,13 @@ type Options struct {
 	DryRun    bool
 	Exclude   []string // path.Match globs on keys
 	MaxDelete int      // abort before changing anything if more deletes are planned; <0 = no limit
-	Workers   int      // parallel transfers; <=0 means 4
-	OnEvent   func(action, key string)
-	State     State // nil = ManifestState in the destination
+	// MaxDeletePercent aborts before changing anything when the planned deletes
+	// exceed this share of the synced objects (and more than MinDeleteGuard
+	// objects); 0 = off. The worker uses 10 unless a person approved the run.
+	MaxDeletePercent float64
+	Workers          int // parallel transfers; <=0 means 4
+	OnEvent          func(action, key string)
+	State            State // nil = ManifestState in the destination
 	// Cursors enables delta mode: when the source supports Changes, only the
 	// changes since the stored token are planned instead of listing everything.
 	Cursors Cursors
@@ -116,6 +120,9 @@ type Result struct {
 func (r *Result) OK() bool { return len(r.Errors) == 0 }
 
 var ErrTooManyDeletes = errors.New("too many deletes planned")
+
+// MinDeleteGuard: the percentage guard ignores runs deleting this many objects or fewer.
+const MinDeleteGuard = 5
 
 func excluded(key string, patterns []string) bool {
 	if strings.HasPrefix(key, ".cloudsync/") {
@@ -368,6 +375,11 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	res := &Result{Plan: plan, Errors: map[string]error{}, DryRun: opts.DryRun, Mode: mode}
 	if opts.MaxDelete >= 0 && len(plan.Delete) > opts.MaxDelete {
 		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, len(plan.Delete), opts.MaxDelete)
+	}
+	if n, total := len(plan.Delete), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
+		float64(n)*100 > opts.MaxDeletePercent*float64(max(total, 1)) {
+		return res, fmt.Errorf("%w: %d of %d synced objects (%.0f%%) > %.0f%%", ErrTooManyDeletes, n, total,
+			float64(n)*100/float64(max(total, 1)), opts.MaxDeletePercent)
 	}
 	if opts.DryRun {
 		for _, c := range plan.Copy {

@@ -31,7 +31,14 @@ type ConnOpener func(ctx context.Context, connID int64, uri, endpoint string) (p
 type SyncPairArgs struct {
 	PairID int64 `json:"pair_id" river:"unique"`
 	Full   bool  `json:"full,omitempty"`
+	// AllowDeletes: a person approved this run's deletes, so the delete
+	// limits (max_delete and the 10% guard) are lifted for it.
+	AllowDeletes bool `json:"allow_deletes,omitempty"`
 }
+
+// DeleteGuardPercent: scheduled runs stop and wait for approval when they
+// would delete more than this share of a pair's synced objects (MVP-SPEC §5).
+const DeleteGuardPercent = 10
 
 func (SyncPairArgs) Kind() string { return "sync_pair" }
 
@@ -77,7 +84,7 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	}
 	defer unlock()
 
-	err = w.run(ctx, cfg, pair, job.Args.Full)
+	err = w.run(ctx, cfg, pair, job.Args)
 	status, msg := "ok", ""
 	if err != nil {
 		status, msg = "error", err.Error()
@@ -105,17 +112,17 @@ func (w *syncWorker) announce(ctx context.Context, cfg pgstate.PairConfig, statu
 	}
 }
 
-func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, full bool) error {
-	src, err := w.side(ctx, cfg.SrcConn, cfg.Src, cfg.SrcEndpoint)
+func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) error {
+	src, dst, err := openSides(ctx, cfg, w.open, w.openConn)
 	if err != nil {
-		return fmt.Errorf("open source: %w", err)
+		return err
 	}
-	dst, err := w.side(ctx, cfg.DstConn, cfg.Dst, cfg.DstEndpoint)
-	if err != nil {
-		return fmt.Errorf("open destination: %w", err)
+	opts := syncer.Options{State: pair, Cursors: pair, Full: args.Full,
+		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers}
+	if args.AllowDeletes {
+		opts.MaxDelete, opts.MaxDeletePercent = -1, 0
 	}
-	res, err := syncer.Run(ctx, src, dst, syncer.Options{State: pair, Cursors: pair, Full: full,
-		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, Workers: w.transfers})
+	res, err := syncer.Run(ctx, src, dst, opts)
 	if uerr := pair.Meter(ctx, res); uerr != nil && err == nil {
 		err = fmt.Errorf("record usage: %w", uerr)
 	}
@@ -132,16 +139,25 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	return nil
 }
 
-// side opens one end of a pair: with its stored connection, or else with the
-// worker's own environment credentials.
-func (w *syncWorker) side(ctx context.Context, conn *int64, uri, endpoint string) (provider.Provider, error) {
-	if conn == nil {
-		return w.open(ctx, uri, endpoint)
+// openSides opens both ends of a pair: each with its stored connection, or
+// else with this process's own environment credentials.
+func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openConn ConnOpener) (src, dst provider.Provider, err error) {
+	side := func(conn *int64, uri, endpoint string) (provider.Provider, error) {
+		if conn == nil {
+			return open(ctx, uri, endpoint)
+		}
+		if openConn == nil {
+			return nil, errors.New("pair uses a stored connection: set CLOUDSYNC_SECRET_KEY")
+		}
+		return openConn(ctx, *conn, uri, endpoint)
 	}
-	if w.openConn == nil {
-		return nil, errors.New("pair uses a stored connection: set CLOUDSYNC_SECRET_KEY on the worker")
+	if src, err = side(cfg.SrcConn, cfg.Src, cfg.SrcEndpoint); err != nil {
+		return nil, nil, fmt.Errorf("open source: %w", err)
 	}
-	return w.openConn(ctx, *conn, uri, endpoint)
+	if dst, err = side(cfg.DstConn, cfg.Dst, cfg.DstEndpoint); err != nil {
+		return nil, nil, fmt.Errorf("open destination: %w", err)
+	}
+	return src, dst, nil
 }
 
 type scheduleWorker struct {
@@ -222,12 +238,13 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 // Enqueue inserts a run for the pair; a run already queued or running is reused.
 // A run waiting for a retry or a later time is started now instead ("run now"
 // must not wait out a retry backoff); duplicate is then false.
-func Enqueue(ctx context.Context, db *pgstate.DB, pairID int64, full bool) (duplicate bool, err error) {
+func Enqueue(ctx context.Context, db *pgstate.DB, args SyncPairArgs) (duplicate bool, err error) {
+	pairID := args.PairID
 	client, err := river.NewClient(riverpgxv5.New(db.Pool()), &river.Config{})
 	if err != nil {
 		return false, err
 	}
-	res, err := client.Insert(ctx, SyncPairArgs{PairID: pairID, Full: full}, nil)
+	res, err := client.Insert(ctx, args, nil)
 	if err != nil || !res.UniqueSkippedAsDuplicate {
 		return false, err
 	}

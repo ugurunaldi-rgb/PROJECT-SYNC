@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Role, type Run } from "./api";
+import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type Run } from "./api";
 
 const fmtTime = (s?: string) => (s ? new Date(s).toLocaleString("tr-TR") : "—");
 
@@ -152,6 +152,36 @@ function Runs({ name }: { name: string }) {
   );
 }
 
+// PreviewView shows what the next run would do (dry run), with the estimated egress cost.
+function PreviewView({ name, canApprove, onApprove, onClose }: {
+  name: string; canApprove: boolean; onApprove: () => void; onClose: () => void;
+}) {
+  const [pv, setPv] = useState<Preview | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api.preview(name).then(setPv, (e: Error) => setError(e.message)); }, [name]);
+  if (error) return <p className="error">Önizleme yapılamadı: {error}</p>;
+  if (!pv) return <p className="muted">Önizleme hazırlanıyor (dosyalar listeleniyor, hiçbir şey değiştirilmiyor)…</p>;
+  const cost = pv.egress_usd_per_gb ? `≈ $${pv.estimated_cost_usd.toFixed(2)} (kaynak çıkış ücreti $${pv.egress_usd_per_gb}/GB)` : "Kaynak için çıkış ücreti yok";
+  return (
+    <div className="preview">
+      <h3>Önizleme: bir sonraki çalıştırma</h3>
+      <p>
+        <b>{pv.copy_count}</b> dosya kopyalanacak ({fmtBytes(pv.copy_bytes)}{pv.unknown_sizes ? `, ${pv.unknown_sizes} dosyanın boyutu dışa aktarımda belli olur` : ""}),{" "}
+        <b>{pv.delete_count}</b> dosya silinecek, {pv.skip_count} dosya zaten güncel. {cost}.
+      </p>
+      {pv.delete_blocked && (
+        <p className="warn">
+          Silme sayısı sınırı aşıyor ({pv.synced_objects} senkron dosyanın %10'undan fazlası veya çift için belirlenen sınır): zamanlanmış çalıştırma durup onay bekler.
+          {canApprove && <> <button className="danger" onClick={onApprove}>Silmeleri onayla ve çalıştır</button></>}
+        </p>
+      )}
+      {pv.copy.length > 0 && <details><summary>Kopyalanacaklar</summary><ul className="keys">{pv.copy.map((k) => <li key={k}>{k}</li>)}</ul></details>}
+      {pv.delete.length > 0 && <details open><summary>Silinecekler</summary><ul className="keys">{pv.delete.map((k) => <li key={k}>{k}</li>)}</ul></details>}
+      <button className="secondary" onClick={onClose}>Kapat</button>
+    </div>
+  );
+}
+
 function Status({ p, conns }: { p: Pair; conns: Map<string, Connection> }) {
   const bad = [p.source_connection, p.destination_connection]
     .map((n) => (n ? conns.get(n) : undefined))
@@ -163,7 +193,8 @@ function Status({ p, conns }: { p: Pair; conns: Map<string, Connection> }) {
         : p.active === "queued" ? <span className="badge queued">sırada</span>
         : p.last_status ? <span className={`badge ${p.last_status}`}>{p.last_status === "ok" ? "başarılı" : "hata"}</span>
         : <span className="muted">henüz çalışmadı</span>}
-      {p.last_status === "error" && p.last_error && <div className="err-short" title={p.last_error}>{p.last_error}</div>}
+      {p.last_status === "error" && p.last_error && <div className="err-short" title={p.last_error}>
+        {p.last_error.includes("too many deletes") ? "Çok fazla silme planlandı: onay bekliyor (Önizle)" : p.last_error}</div>}
       {bad.map((c) => <div key={c.name} className="warn">"{c.name}" bağlantısının oturumu sona ermiş: Bağlantılar sekmesinden yeniden bağlanın.</div>)}
     </>
   );
@@ -181,6 +212,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
   const [conns, setConns] = useState<Connection[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const handle = onError;
 
@@ -208,6 +240,8 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
     const r = await api.run(p.name, full);
     if (r.already_queued) throw new Error(`"${p.name}" zaten sırada veya çalışıyor`);
   }, full ? `"${p.name}" tam karşılaştırma ile başlatıldı` : `"${p.name}" başlatıldı`);
+  const approve = (p: Pair) => confirm(`"${p.name}" için planlanan silmeler onaylansın mı? Hedefteki dosyalar silinecek.`) &&
+    act(async () => { await api.run(p.name, false, true); setPreviewing(null); }, `"${p.name}" silme onayıyla başlatıldı`);
   const operate = can.operate(role);
   const byName = new Map(conns.map((c) => [c.name, c]));
 
@@ -237,6 +271,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                       {operate && <>
                       <button onClick={() => runNow(p)} disabled={!p.enabled || p.active === "running"}>Şimdi çalıştır</button>
                       <button className="secondary" onClick={() => runNow(p, true)} disabled={!p.enabled || p.active === "running"} title="Tüm dosyaları baştan karşılaştırır">Tam</button>
+                      <button className="secondary" onClick={() => setPreviewing(previewing === p.name ? null : p.name)} title="Hiçbir şeyi değiştirmeden ne yapılacağını gösterir">Önizle</button>
                       <button className="secondary" onClick={() => setEditing(editing === p.name ? null : p.name)}>Düzenle</button>
                       <button className="secondary" onClick={() => act(() => api.update({ ...p, enabled: !p.enabled }), p.enabled ? "Duraklatıldı" : "Devam ediyor")}>
                         {p.enabled ? "Duraklat" : "Devam"}
@@ -245,6 +280,13 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
                       {can.manage(role) && <button className="danger" onClick={() => confirm(`"${p.name}" çifti ve senkron geçmişi silinsin mi? Bulutlardaki dosyalar silinmez.`) && act(() => api.remove(p.name), "Silindi")}>Sil</button>}
                     </td>
                   </tr>
+                  {previewing === p.name && (
+                    <tr>
+                      <td colSpan={7}>
+                        <PreviewView name={p.name} canApprove={can.manage(role)} onApprove={() => approve(p)} onClose={() => setPreviewing(null)} />
+                      </td>
+                    </tr>
+                  )}
                   {editing === p.name && (
                     <tr className="editing">
                       <td colSpan={7}>

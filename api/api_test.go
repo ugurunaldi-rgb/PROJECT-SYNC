@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -18,6 +19,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -44,7 +46,7 @@ func setup(t *testing.T) *httptest.Server {
 	cbox, _ := auth.NewBoxFor(strings.Repeat("k", 32), "connections")
 	conns := &connections.Manager{DB: db, Box: cbox, Authority: "http://127.0.0.1:1",
 		MS: connections.MicrosoftApp{ClientID: "ms-app", ClientSecret: "ms-secret", RedirectURL: "https://panel.example/api/v1/connections/oauth/callback"}}
-	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true, Conns: conns,
+	s := &api.Server{DB: db, Token: token, Box: box, InsecureCookies: true, Conns: conns, Open: registry.Open,
 		Validate: func(u string) error {
 			if strings.HasPrefix(u, "bad://") {
 				return errors.New("unsupported scheme")
@@ -153,5 +155,43 @@ func TestPanelAndHealth(t *testing.T) {
 	}
 	if _, body := call(t, srv, "GET", "/assets/app.js", "", nil); string(body) != "js" {
 		t.Fatalf("asset: %s", body)
+	}
+}
+
+// Preview lists what the next run would copy, without copying; approving
+// deletes needs an admin.
+func TestPreviewAndApproval(t *testing.T) {
+	srv := setup(t)
+	src, dst := t.TempDir(), t.TempDir()
+	for _, f := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(src, f), []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := fmt.Sprintf("prev-%d", time.Now().UnixNano())
+	if code, body := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": name, "source": src, "destination": dst}); code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	code, body := call(t, srv, "POST", "/api/v1/pairs/"+name+"/preview", token, nil)
+	var p jobs.Preview
+	if err := json.Unmarshal(body, &p); code != 200 || err != nil || p.CopyCount != 2 || p.CopyBytes != 10 || p.DeleteBlocked ||
+		len(p.Copy) != 2 || p.EstimatedCostUSD != 0 {
+		t.Fatalf("preview: %d %s", code, body)
+	}
+	if ents, _ := os.ReadDir(dst); len(ents) != 0 {
+		t.Fatalf("preview wrote to destination: %v", ents)
+	}
+
+	oe, op := mkUser(t, "operator")
+	b := newBrowser(t, srv)
+	loginWithMFA(t, b, oe, op)
+	if code, _ := b.do("POST", "/api/v1/pairs/"+name+"/run?allow_deletes=true", nil); code != 403 {
+		t.Fatalf("operator approved deletes: %d", code)
+	}
+	if code, _ := call(t, srv, "POST", "/api/v1/pairs/"+name+"/run?allow_deletes=true", token, nil); code != 202 {
+		t.Fatalf("admin approval: %d", code)
+	}
+	if jobs.EgressPerGB("s3://b/x") != 0.09 || jobs.EgressPerGB("onedrive://me/") != 0 {
+		t.Fatal("egress table")
 	}
 }
