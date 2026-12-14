@@ -46,10 +46,15 @@ func TestRecordsAndCursors(t *testing.T) {
 	}
 	delete(recs, "a")
 	recs["b/c"] = syncer.Record{Src: "3", Dst: "z"}
-	recs["d"] = syncer.Record{Src: "4", Dst: "w", SrcID: "id-d"}
+	recs["d"] = syncer.Record{Src: "4", Dst: "w", SrcID: "id-d", SHA256: "abc"}
 	if err := p.Save(ctx, recs); err != nil {
 		t.Fatal(err)
 	}
+	// A checkpoint adds without removing.
+	if err := p.Checkpoint(ctx, map[string]syncer.Record{"e": {Src: "5", Dst: "v"}}); err != nil {
+		t.Fatal(err)
+	}
+	recs["e"] = syncer.Record{Src: "5", Dst: "v"}
 	got, err := p.Load(ctx)
 	if err != nil || fmt.Sprint(got) != fmt.Sprint(recs) {
 		t.Fatalf("load = %v, want %v (%v)", got, recs, err)

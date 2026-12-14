@@ -98,6 +98,11 @@ Client-side encryption (`provider/crypt`): a pair can encrypt everything it writ
 data key wrapped with the customer key (AES-256-GCM) and is sealed in 64 KiB AES-256-GCM segments (STREAM
 nonces: reordering or truncation fails). Streaming only; listings report plaintext sizes.
 
+Every transfer computes SHA-256 (plus MD5, and SHA-1 when the source reports it) on the stream and checks it
+against the digests both sides report and the byte count; a mismatch fails that object with a retryable error.
+The SHA-256 is stored with the object's record. With Postgres state, finished records are checkpointed every
+200 copies or 30 s, so a worker killed mid-run resumes without copying those objects again.
+
 ### REST API, web panel and users
 
 ```bash
