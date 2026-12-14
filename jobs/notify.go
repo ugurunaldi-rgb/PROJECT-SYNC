@@ -15,7 +15,7 @@ import (
 // a first failure (ok -> error), and the recovery after it (error -> ok).
 // Retries of an already failing pair stay quiet.
 type Event struct {
-	Event    string    `json:"event"` // "run_failed" | "run_recovered"
+	Event    string    `json:"event"` // "run_failed" | "run_recovered" | "test"
 	PairID   int64     `json:"pair_id"`
 	PairName string    `json:"pair_name"`
 	Src      string    `json:"src"`
@@ -51,6 +51,9 @@ func NewNotifier(url string) Notifier {
 }
 
 func message(e Event) (title, body string) {
+	if e.Event == "test" {
+		return "PROJECT SYNC: deneme bildirimi", "Bildirimler çalışıyor. Bir çift hata verirse burada görürsünüz."
+	}
 	if e.Event == "run_failed" {
 		return fmt.Sprintf("PROJECT SYNC: %s başarısız", e.PairName), fmt.Sprintf("%s → %s\n%s", e.Src, e.Dst, e.Error)
 	}
@@ -73,8 +76,10 @@ func (n Ntfy) Notify(ctx context.Context, e Event) error {
 	if e.Event == "run_failed" {
 		req.Header.Set("Priority", "high")
 		req.Header.Set("Tags", "x")
-	} else {
+	} else if e.Event == "run_recovered" {
 		req.Header.Set("Tags", "white_check_mark")
+	} else {
+		req.Header.Set("Tags", "bell")
 	}
 	return post(n.Client, req)
 }

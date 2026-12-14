@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, openFn op
   cloudsync serve [--addr :8080]                 REST API + web panel (needs CLOUDSYNC_SECRET_KEY)
   cloudsync user add EMAIL --role admin          panel users (also: user list, user reset-mfa EMAIL)
   cloudsync usage [--month 2026-12]              transferred volume per pair for a month (billing)
-  cloudsync notify-test                          send a test run_failed event to CLOUDSYNC_WEBHOOK_URL
+  cloudsync notify-test                          send a test notification to CLOUDSYNC_WEBHOOK_URL
 pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -89,8 +89,7 @@ pair/enqueue/worker/serve/user/usage need --state or CLOUDSYNC_STATE_URL.`
 			fmt.Fprintln(stderr, "error: CLOUDSYNC_WEBHOOK_URL is not set")
 			return 2
 		}
-		e := jobs.Event{Event: "run_failed", PairName: "test", Src: "file:///test", Dst: "file:///test",
-			Error: "test notification (cloudsync notify-test)", Time: time.Now().UTC()}
+		e := jobs.Event{Event: "test", PairName: "test", Time: time.Now().UTC()}
 		if err := jobs.NewNotifier(u).Notify(ctx, e); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
