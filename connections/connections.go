@@ -262,7 +262,11 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 	}
 	switch c.Kind {
 	case S3Keys:
-		return s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+		st, err := s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
+		if err == nil {
+			err = st.ApplyQuery(u.Query())
+		}
+		return st, err
 	case AzureConnStr:
 		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
 	case GDriveOAuth:

@@ -122,6 +122,9 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   AES-256-GCM ile şifrelenir, o anahtar da sizin anahtarınızla sarılır; hedef bulut (S3/Azure/OneDrive…)
   içeriği okuyamaz. Geri yükleme: kaynak = şifreli klasör, *Kaynak şifreli: çözerek aktar* + aynı anahtar.
 
+- **En az yetki ve sağlayıcı şifrelemesi:** bağlantılara verilecek izin şablonları [PERMISSIONS.md](PERMISSIONS.md);
+  S3 hedefinde `?sse=AES256` veya `?sse=aws:kms&kms_key=ARN`.
+
 ## Bilinen sınırlar
 - Şifreleme yalnızca tek yönlü çiftlerde; anahtar sunucuda CLOUDSYNC_SECRET_KEY ile mühürlü saklanır (müşteri KMS entegrasyonu sonraki sürümde).
 - Çift yönlü çiftler her çalışmada iki tarafı da tam listeler (delta kullanmaz); Google Docs dosyaları çift yönlüde aktarılmaz.

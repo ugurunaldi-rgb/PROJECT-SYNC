@@ -37,7 +37,11 @@ func Open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 	}
 	switch u.Scheme {
 	case "s3":
-		return s3p.Open(ctx, u.Host, u.Path, endpoint)
+		st, err := s3p.Open(ctx, u.Host, u.Path, endpoint)
+		if err == nil {
+			err = st.ApplyQuery(u.Query())
+		}
+		return st, err
 	case "gs":
 		return gcs.Open(ctx, u.Host, u.Path)
 	case "az":
@@ -63,6 +67,12 @@ func Validate(uri string) error {
 	case "s3", "gs", "az", "gdrive":
 		if u.Host == "" {
 			return fmt.Errorf("missing bucket in %q", uri)
+		}
+		if u.Scheme == "s3" {
+			return new(s3p.Store).ApplyQuery(u.Query())
+		}
+		if u.RawQuery != "" {
+			return fmt.Errorf("%s URIs take no options", u.Scheme)
 		}
 		return nil
 	}

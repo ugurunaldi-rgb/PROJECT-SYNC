@@ -10,6 +10,17 @@ export const kindLabel: Record<ConnKind, string> = {
   encryption_key: "Şifreleme anahtarı (uçtan uca)",
 };
 
+// leastPrivilege: the minimum permissions to grant, shown while adding a connection (docs/PERMISSIONS.md).
+const leastPrivilege: Partial<Record<string, string>> = {
+  s3_keys: `IAM politikası (BUCKET ve ONEK/ değiştirin; yalnızca kaynaksa Put/Delete'i kaldırın):
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::BUCKET","Condition":{"StringLike":{"s3:prefix":["ONEK/*"]}}},
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::BUCKET/ONEK/*"}]}
+SSE-KMS için (s3://BUCKET/ONEK?sse=aws:kms&kms_key=ARN) anahtara kms:GenerateDataKey ve kms:Decrypt ekleyin.`,
+  azblob_connstr: "Hesap anahtarı yerine kapsayıcıya özel SAS kullanın: kaynak için r,l; hedef için r,l,w,c,d.",
+  onedrive_app: "Graph Application izinleri (yönetici onayı): yedek kaynağı için Files.Read.All (+ Sites.Read.All); hedefse Files.ReadWrite.All. Mümkünse Sites.Selected.",
+};
+
 // newKey makes a random 256-bit key in the browser (base64).
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
@@ -121,6 +132,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
           </label>
         )}
       </div>
+      {leastPrivilege[kind] && <details className="hint"><summary>Gerekli en az yetki</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
       {kind === "encryption_key" && <p className="warn">Bu anahtarı kaydetmeden önce kopyalayıp güvenli bir yere (parola yöneticisi, kasadaki çıktı) saklayın. Anahtar olmadan şifreli yedekler hiçbir şekilde açılamaz; kaydedildikten sonra panelde bir daha gösterilmez.</p>}
       <p className="hint">
         {redirect
