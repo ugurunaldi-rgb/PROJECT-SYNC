@@ -125,6 +125,7 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	if err != nil {
 		return pgstate.Connection{}, "", err
 	}
+	ctx = pgstate.WithOrg(ctx, st.Org) // the customer who started the sign-in
 	verifier, err := m.Box.OpenAD(st.Verifier, "oauth:"+hash)
 	if err != nil {
 		return pgstate.Connection{}, st.Actor, err

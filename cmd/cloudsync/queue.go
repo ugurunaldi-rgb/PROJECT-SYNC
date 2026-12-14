@@ -245,7 +245,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			return 2
 		}
 		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns,
-			Open: jobs.Opener(openFn)}
+			Open: jobs.Opener(openFn), DisableSignup: os.Getenv("CLOUDSYNC_DISABLE_SIGNUP") == "1"}
 		if conns != nil {
 			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer,
 				Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}

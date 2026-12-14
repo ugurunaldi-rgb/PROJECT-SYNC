@@ -39,11 +39,18 @@ func (db *DB) UserAccess(ctx context.Context, userID int64) ([]Access, error) {
 func (db *DB) AccessFor(ctx context.Context, userID int64, connName string) (a Access, ok bool, err error) {
 	err = db.pool.QueryRow(ctx, `
 		SELECT a.conn_id, c.name, a.level, a.root FROM connection_access a JOIN connections c ON c.id = a.conn_id
-		WHERE a.user_id = $1 AND c.name = $2`, userID, connName).Scan(&a.ConnID, &a.ConnName, &a.Level, &a.Root)
+		WHERE a.user_id = $1 AND c.name = $2 AND c.org_id = $3`, userID, connName, OrgOf(ctx)).Scan(&a.ConnID, &a.ConnName, &a.Level, &a.Root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, false, nil
 	}
 	return a, err == nil, err
+}
+
+// GrantAccess gives a user a right on a connection (kept if one exists).
+func (db *DB) GrantAccess(ctx context.Context, userID, connID int64, level string) error {
+	_, err := db.pool.Exec(ctx, `INSERT INTO connection_access (user_id, conn_id, level) VALUES ($1, $2, $3)
+		ON CONFLICT (user_id, conn_id) DO NOTHING`, userID, connID, level)
+	return err
 }
 
 // SetUserAccess replaces a user's connection rights. ConnName is resolved;
@@ -56,7 +63,7 @@ func (db *DB) SetUserAccess(ctx context.Context, userID int64, list []Access) er
 		for _, a := range list {
 			tag, err := tx.Exec(ctx, `
 				INSERT INTO connection_access (user_id, conn_id, level, root)
-				SELECT $1, id, $3, $4 FROM connections WHERE name = $2`, userID, a.ConnName, a.Level, a.Root)
+				SELECT $1, id, $3, $4 FROM connections WHERE name = $2 AND org_id = $5`, userID, a.ConnName, a.Level, a.Root, OrgOf(ctx))
 			if err != nil {
 				return err
 			}

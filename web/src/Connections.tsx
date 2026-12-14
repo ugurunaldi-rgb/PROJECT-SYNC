@@ -198,7 +198,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
     const q = new URLSearchParams(window.location.search);
     if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı; bu bağlantıyı kullanan çiftler çalışmaya devam eder`);
     if (q.get("conn_error")) onError(new Error(`Oturum açma başarısız: ${q.get("conn_error")}`));
-    if (q.has("tab")) window.history.replaceState(null, "", "/");
+    if (q.has("tab")) window.history.replaceState(null, "", window.location.pathname);
   }, [load, onError]);
   const remove = async (c: Connection) => {
     if (!window.confirm(`"${c.name}" bağlantısı silinsin mi?`)) return;

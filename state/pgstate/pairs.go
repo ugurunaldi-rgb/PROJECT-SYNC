@@ -57,9 +57,9 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 	var id int64
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-		ON CONFLICT (name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (org_id, name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
 			src_endpoint = EXCLUDED.src_endpoint, dst_endpoint = EXCLUDED.dst_endpoint,
 			delete_missing = EXCLUDED.delete_missing, max_delete = EXCLUDED.max_delete,
 			interval_seconds = EXCLUDED.interval_seconds, enabled = EXCLUDED.enabled,
@@ -68,7 +68,7 @@ func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 			crypt_conn_id = EXCLUDED.crypt_conn_id, crypt_side = EXCLUDED.crypt_side
 		RETURNING id`,
 		c.Name, c.Src, c.Dst, c.SrcEndpoint, c.DstEndpoint, c.Delete, c.MaxDelete, int(c.Interval/time.Second), c.Enabled,
-		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide).Scan(&id)
+		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide, OrgOf(ctx)).Scan(&id)
 	return id, err
 }
 
@@ -77,11 +77,11 @@ func (db *DB) PairConfig(ctx context.Context, id int64) (PairConfig, error) {
 }
 
 func (db *DB) PairByName(ctx context.Context, name string) (PairConfig, error) {
-	return scanPair(db.pool.QueryRow(ctx, "SELECT "+pairCols+" FROM sync_pairs WHERE name = $1", name))
+	return scanPair(db.pool.QueryRow(ctx, "SELECT "+pairCols+" FROM sync_pairs WHERE org_id = $2 AND name = $1", name, OrgOf(ctx)))
 }
 
 func (db *DB) Pairs(ctx context.Context) ([]PairConfig, error) {
-	rows, err := db.pool.Query(ctx, "SELECT "+pairCols+" FROM sync_pairs ORDER BY name")
+	rows, err := db.pool.Query(ctx, "SELECT "+pairCols+" FROM sync_pairs WHERE org_id = $1 ORDER BY name", OrgOf(ctx))
 	if err != nil {
 		return nil, err
 	}

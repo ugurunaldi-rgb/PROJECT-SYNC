@@ -111,11 +111,14 @@ export interface Preview {
 
 export type Role = "admin" | "operator" | "viewer";
 
+export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
+
 export interface Me {
   email: string;
   role: Role;
   mfa_enrolled: boolean;
   mfa_ok: boolean;
+  org?: Org;
 }
 
 export interface User {
@@ -222,6 +225,12 @@ const messages: Record<string, string> = {
   "every_seconds: 0 (manual) or at least 60": "Sıklık 0 (elle) veya en az 1 dakika olmalı",
   "a pair with this name exists": "Bu adda bir çift zaten var",
   "you have no access to this connection or folder": "Bu bağlantıya veya klasöre erişim yetkiniz yok",
+  "an account with this email exists": "Bu e-posta ile bir hesap zaten var; giriş yapın",
+  "enter a valid email address": "Geçerli bir e-posta adresi girin",
+  "password must be at least 12 characters": "Parola en az 12 karakter olmalı",
+  "company name is required (at most 100 characters)": "Şirket adı gerekli (en çok 100 karakter)",
+  "sign-up is closed": "Yeni kayıtlar şu an kapalı",
+  "too many sign-ups from this address, try again later": "Bu adresten çok fazla kayıt denendi, biraz sonra tekrar deneyin",
   "choose a bucket or folder first": "Önce bir kova (bucket) veya klasör açın",
   "bad transfer request: nothing to transfer": "Aktarılacak öğe yok",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "Bağlantının tamamı aktarılamaz; içini açıp öğe seçin",
@@ -232,6 +241,10 @@ const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
 export const api = {
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
+  signup: (email: string, password: string, account_type: "personal" | "company", company: string) =>
+    call<Me>("POST", "/auth/signup", { email, password, account_type, company }),
+  org: () => call<Org>("GET", "/org"),
+  setOrg: (name: string, require_mfa: boolean) => call<Org>("PUT", "/org", { name, require_mfa }),
   me: () => call<Me>("GET", "/auth/me"),
   logout: () => call<void>("POST", "/auth/logout"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),

@@ -57,16 +57,15 @@ func (s *Server) listTransfers(w http.ResponseWriter, r *http.Request) {
 	if !s.transfers(w) {
 		return
 	}
+	org, admin := pgstate.OrgOf(r.Context()), isAdmin(r)
 	list := s.Transfers.List()
-	if !isAdmin(r) { // users see their own transfers
-		mine := list[:0]
-		for _, t := range list {
-			if t.By == actorOf(r) {
-				mine = append(mine, t)
-			}
+	mine := list[:0]
+	for _, t := range list { // the caller's org; non-admins see only their own
+		if t.Request.Org == org && (admin || t.By == actorOf(r)) {
+			mine = append(mine, t)
 		}
-		list = mine
 	}
+	list = mine
 	writeJSON(w, 200, map[string]any{"transfers": list})
 }
 
@@ -79,6 +78,7 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	in.Org = pgstate.OrgOf(r.Context())
 	if _, ok := s.allowed(w, r, in.DstConn, in.DstPath, pgstate.AccessWrite); !ok {
 		return
 	}
@@ -106,7 +106,7 @@ func (s *Server) cancelTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, ok := s.Transfers.Get(r.PathValue("id"))
-	if !ok || (!isAdmin(r) && t.By != actorOf(r)) || !s.Transfers.Cancel(t.ID) {
+	if !ok || t.Request.Org != pgstate.OrgOf(r.Context()) || (!isAdmin(r) && t.By != actorOf(r)) || !s.Transfers.Cancel(t.ID) {
 		fail(w, http.StatusNotFound, "no such transfer")
 		return
 	}

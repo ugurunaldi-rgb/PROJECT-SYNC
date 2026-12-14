@@ -64,6 +64,8 @@ type Server struct {
 	Open jobs.Opener
 	// Transfers runs drag-and-drop copies from the file browser; nil disables them.
 	Transfers *transfer.Manager
+	// DisableSignup closes public self-service sign-up (CLOUDSYNC_DISABLE_SIGNUP).
+	DisableSignup bool
 
 	limiter limiter
 }
@@ -220,6 +222,9 @@ func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
+	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.Handle("GET /api/v1/org", s.need(auth.Read, s.getOrg))
+	api.Handle("PUT /api/v1/org", s.need(auth.Manage, s.putOrg))
 	// password-authenticated session, MFA pending allowed
 	api.Handle("GET /api/v1/auth/me", s.need(preMFA, s.me))
 	api.Handle("POST /api/v1/auth/logout", s.need(preMFA, s.logout))
@@ -245,7 +250,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
-	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Manage, s.oauthStart))
+	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Operate, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
 	api.Handle("POST /api/v1/users", s.need(auth.Manage, s.createUser))
