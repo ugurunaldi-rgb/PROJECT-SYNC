@@ -28,7 +28,7 @@ import (
 type Opener func(ctx context.Context, uri, endpoint string) (provider.Provider, error)
 
 // KeyFunc returns the customer key of an encryption_key connection (connections.Manager.Key).
-type KeyFunc func(ctx context.Context, connID int64) ([]byte, error)
+type KeyFunc func(ctx context.Context, connID int64) (crypt.Key, error)
 
 // ConnOpener opens uri with a stored connection's credentials (connections.Manager.Open).
 type ConnOpener func(ctx context.Context, connID int64, uri, endpoint string) (provider.Provider, error)
@@ -216,9 +216,9 @@ func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openCon
 	}
 	switch cfg.CryptSide {
 	case "dst":
-		dst, err = crypt.New(dst, k)
+		dst, err = k.Open(dst)
 	case "src":
-		src, err = crypt.New(src, k)
+		src, err = k.Open(src)
 	default:
 		err = fmt.Errorf("unknown crypt side %q", cfg.CryptSide)
 	}
