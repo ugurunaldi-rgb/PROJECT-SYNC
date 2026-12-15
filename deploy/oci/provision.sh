@@ -13,8 +13,8 @@ RAW=https://raw.githubusercontent.com/ugurunaldi-rgb/PROJECT-SYNC/main/deploy/oc
 q() { oci "$@" --raw-output; }
 
 # Cloud Shell's own key, so this shell can ssh in too.
-[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
-{ cat ~/.ssh/id_ed25519.pub; [ -n "${SSH_PUB:-}" ] && echo "$SSH_PUB"; } > ~/projectsync-keys.pub
+[ -f ~/.ssh/id_rsa ] || ssh-keygen -q -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa  # Cloud Shell runs in FIPS mode: no ed25519
+{ cat ~/.ssh/id_rsa.pub; [ -n "${SSH_PUB:-}" ] && echo "$SSH_PUB"; } > ~/projectsync-keys.pub
 
 echo "== network"
 VCN=$(q network vcn list -c "$C" --display-name $NAME-vcn --query 'data[0].id')
