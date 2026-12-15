@@ -1,0 +1,84 @@
+#!/bin/bash
+# Creates the PROJECT SYNC server on Oracle Cloud Always Free, from OCI Cloud Shell:
+#   curl -fsSL https://raw.githubusercontent.com/ugurunaldi-rgb/PROJECT-SYNC/main/deploy/oci/provision.sh -o provision.sh
+#   NTFY_URL=https://ntfy.sh/TOPIC SSH_PUB='ssh-ed25519 ...' bash provision.sh
+# Everything stays inside Always Free: 1 Ampere A1 VM (4 OCPU / 24 GB), 100 GB boot
+# volume, 1 VCN, 1 Object Storage bucket for encrypted DB backups, a 1 USD budget alert.
+# Safe to re-run: existing resources (found by display name) are reused.
+set -euo pipefail
+C=${COMPARTMENT:-$OCI_TENANCY}
+NAME=projectsync
+OCPUS=${OCPUS:-4}; MEM=${MEM:-24}; BOOT_GB=${BOOT_GB:-100}
+RAW=https://raw.githubusercontent.com/ugurunaldi-rgb/PROJECT-SYNC/main/deploy/oci
+q() { oci "$@" --raw-output; }
+
+# Cloud Shell's own key, so this shell can ssh in too.
+[ -f ~/.ssh/id_rsa ] || ssh-keygen -q -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa  # Cloud Shell runs in FIPS mode: no ed25519
+{ cat ~/.ssh/id_rsa.pub; [ -n "${SSH_PUB:-}" ] && echo "$SSH_PUB"; } > ~/projectsync-keys.pub
+
+echo "== network"
+VCN=$(q network vcn list -c "$C" --display-name $NAME-vcn --query 'data[0].id')
+if [ -z "$VCN" ]; then
+  VCN=$(q network vcn create -c "$C" --display-name $NAME-vcn --cidr-blocks '["10.0.0.0/16"]' --dns-label psync --wait-for-state AVAILABLE --query data.id)
+fi
+IGW=$(q network internet-gateway list -c "$C" --vcn-id "$VCN" --query 'data[0].id')
+[ -n "$IGW" ] || IGW=$(q network internet-gateway create -c "$C" --vcn-id "$VCN" --is-enabled true --display-name $NAME-igw --wait-for-state AVAILABLE --query data.id)
+RT=$(q network vcn get --vcn-id "$VCN" --query 'data."default-route-table-id"')
+oci network route-table update --rt-id "$RT" --force \
+  --route-rules "[{\"destination\":\"0.0.0.0/0\",\"destinationType\":\"CIDR_BLOCK\",\"networkEntityId\":\"$IGW\"}]" >/dev/null
+SL=$(q network vcn get --vcn-id "$VCN" --query 'data."default-security-list-id"')
+# Inbound: only SSH (keys only + fail2ban on the host), HTTP (ACME + redirect), HTTPS/HTTP3, PMTU ICMP.
+oci network security-list update --security-list-id "$SL" --force \
+  --egress-security-rules '[{"destination":"0.0.0.0/0","protocol":"all","isStateless":false}]' \
+  --ingress-security-rules '[
+   {"source":"0.0.0.0/0","protocol":"6","tcpOptions":{"destinationPortRange":{"min":22,"max":22}}},
+   {"source":"0.0.0.0/0","protocol":"6","tcpOptions":{"destinationPortRange":{"min":80,"max":80}}},
+   {"source":"0.0.0.0/0","protocol":"6","tcpOptions":{"destinationPortRange":{"min":443,"max":443}}},
+   {"source":"0.0.0.0/0","protocol":"17","udpOptions":{"destinationPortRange":{"min":443,"max":443}}},
+   {"source":"0.0.0.0/0","protocol":"1","icmpOptions":{"type":3,"code":4}},
+   {"source":"10.0.0.0/16","protocol":"1","icmpOptions":{"type":3}}]' >/dev/null
+SUB=$(q network subnet list -c "$C" --vcn-id "$VCN" --query 'data[0].id')
+[ -n "$SUB" ] || SUB=$(q network subnet create -c "$C" --vcn-id "$VCN" --cidr-block 10.0.0.0/24 --display-name $NAME-public --dns-label pub --wait-for-state AVAILABLE --query data.id)
+
+echo "== backup bucket"
+NS=$(q os ns get --query data)
+oci os bucket get -bn $NAME-backups >/dev/null 2>&1 || oci os bucket create -c "$C" --name $NAME-backups --public-access-type NoPublicAccess >/dev/null
+BACKUP_URL=${BACKUP_URL:-}
+if [ -z "$BACKUP_URL" ]; then
+  # Write-only pre-authenticated request for the server: it can add backups, not read or delete them.
+  P=$(q os preauth-request create -bn $NAME-backups --name server-write --access-type AnyObjectWrite \
+       --time-expires "$(date -u -d '+10 years' +%Y-%m-%dT%H:%M:%SZ)" --query 'data."access-uri"')
+  BACKUP_URL="https://objectstorage.${OCI_REGION}.oraclecloud.com${P}"
+fi
+
+echo "== budget alert (1 USD)"
+if [ -z "$(q budgets budget list -c "$OCI_TENANCY" --query 'data[0].id')" ]; then
+  B=$(q budgets budget create -c "$OCI_TENANCY" --amount 1 --reset-period MONTHLY --target-type COMPARTMENT \
+       --targets "[\"$C\"]" --display-name $NAME-free-guard --query data.id)
+  [ -n "${BUDGET_EMAIL:-}" ] && oci budgets alert-rule create --budget-id "$B" --type ACTUAL --threshold 1 \
+       --threshold-type PERCENTAGE --recipients "$BUDGET_EMAIL" --message "Oracle Cloud harcamasi basladi" >/dev/null
+fi
+
+echo "== server"
+INST=$(q compute instance list -c "$C" --display-name $NAME --lifecycle-state RUNNING --query 'data[0].id')
+if [ -z "$INST" ]; then
+  IMG=$(q compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version 24.04 \
+        --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --limit 1 --query 'data[0].id')
+  curl -fsSL $RAW/cloud-init.sh | sed "s|__NTFY_URL__|${NTFY_URL:-}|; s|__BACKUP_URL__|$BACKUP_URL|" > ~/projectsync-user-data.sh
+  ADS=$(q iam availability-domain list -c "$C" --query 'join(`" "`, data[*].name)')
+  for try in $(seq 1 ${TRIES:-60}); do
+    for AD in $ADS; do
+      if INST=$(oci compute instance launch -c "$C" --availability-domain "$AD" --display-name $NAME \
+          --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM}" \
+          --image-id "$IMG" --boot-volume-size-in-gbs $BOOT_GB --subnet-id "$SUB" --assign-public-ip true \
+          --hostname-label $NAME --ssh-authorized-keys-file ~/projectsync-keys.pub \
+          --user-data-file ~/projectsync-user-data.sh --wait-for-state RUNNING \
+          --query data.id --raw-output 2>/tmp/launch.err); then break 2; fi
+      grep -qi capacity /tmp/launch.err || { cat /tmp/launch.err; exit 1; }
+      echo "no A1 capacity in $AD (try $try)"
+    done
+    sleep 60
+  done
+fi
+IP=$(q compute instance list-vnics --instance-id "$INST" --query 'data[0]."public-ip"')
+echo "== ready: ssh ubuntu@$IP   site: https://$(echo "$IP" | tr . -).sslip.io (first boot builds for ~10 min)"

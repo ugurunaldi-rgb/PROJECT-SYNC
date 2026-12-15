@@ -45,3 +45,19 @@ Site `https://ornek.com` adresinde açılır: `/` tanıtım sayfası, `/kayit` k
 - FTP/SFTP bağlantıları varsayılan olarak yalnızca internetteki (genel) adreslere bağlanır; müşteriler sunucunun iç ağına ulaşamaz. Kendi ağınızdaki bir NAS/sunucu için (yalnızca özel kurulumda) `CLOUDSYNC_ALLOW_PRIVATE_HOSTS=1`.
 - Bilgisayardan yükleme/indirme tarayıcı üzerinden akış halinde geçer (diskte kopya tutulmaz). Caddy/ters vekil önündeyse istek gövdesi boyut sınırı koymayın.
 - Güncelleme: `git pull --ff-only && docker compose --profile public up -d --build`.
+
+## Oracle Cloud (Always Free)
+
+`deploy/oci/provision.sh` OCI Cloud Shell'de çalışır ve her şeyi ücretsiz katmanda kurar:
+VCN (yalnız 22/80/443 açık), Ampere A1 sunucu (4 OCPU / 24 GB, Ubuntu 24.04),
+yedek kovası (sunucu yalnız yazabilir), 1 USD bütçe alarmı. Sunucu ilk açılışta
+`deploy/oci/cloud-init.sh` ile Docker'ı kurar, gizli anahtarları üretir ve siteyi
+`https://<IP-tireli>.sslip.io` adresinde açar; alan adı alınınca `.env` içindeki
+`CLOUDSYNC_DOMAIN` ve `CLOUDSYNC_PUBLIC_URL` değiştirilir.
+
+    NTFY_URL=https://ntfy.sh/KONU SSH_PUB='ssh-ed25519 ...' BUDGET_EMAIL=you@example.com bash provision.sh
+
+Sunucuda: SSH yalnız anahtarla, fail2ban, otomatik güvenlik güncellemeleri, her gece
+03:30'da şifreli (`/opt/project-sync/.backup-key`) Postgres yedeği (14 gün yerelde,
+ayrıca kovaya), 5 dakikada bir sağlık kontrolü ve ntfy bildirimi. `.env` ve
+`.backup-key` sunucu dışında da saklanmalıdır.
