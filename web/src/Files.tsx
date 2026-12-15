@@ -8,8 +8,10 @@ type Side = "left" | "right";
 // What is being dragged: items of one pane's connection.
 interface Drag { side: Side; conn: string; items: TransferItem[] }
 
-// A drop waiting for the user's "Başlat".
-interface Pending { from: Drag; conn: string; path: string }
+// A drop waiting for the user's "Başlat". The target is either a folder, or
+// a pane: then it follows that pane's open folder until the user confirms
+// (on phones the user picks files, taps "send", then walks to the folder).
+interface Pending { from: Drag; to: Loc | Side }
 
 const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", s3_keys: "🪣", s3_role: "🪣", gcs_service_account: "🪣", azblob_connstr: "🔷" };
 
@@ -129,7 +131,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
           <span>{sel.size} öğe seçili</span>
           <button onClick={() => {
             onDrop({ side, conn, items: entries.filter((x) => sel.has(x.path)).map((x) => ({ path: x.path, dir: x.dir })) }, null);
-          }}>{side === "left" ? "Karşıya kopyala →" : "← Karşıya kopyala"}</button>
+          }}><span className="wide-only">{side === "left" ? "Karşıya kopyala →" : "← Karşıya kopyala"}</span><span className="narrow-only">Diğer buluta gönder</span></button>
         </div>
       )}
     </div>
@@ -197,6 +199,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
   const [pending, setPending] = useState<Pending | null>(null);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [reload, setReload] = useState({ left: 0, right: 0 });
+  const [view, setView] = useState<Side>("left"); // the pane shown on narrow screens
   const [loc, setLoc] = useState<Record<Side, Loc>>({ left: { conn: "", path: "" }, right: { conn: "", path: "" } });
   const locRef = useRef(loc);
   locRef.current = loc;
@@ -233,16 +236,18 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
   }, [poll, active]);
 
   const onDrop = (side: Side) => (d: Drag, target: Loc | null) => {
-    const t = target ?? loc[side === "left" ? "right" : "left"];
-    setPending({ from: d, conn: t.conn, path: t.path });
+    const other: Side = side === "left" ? "right" : "left";
+    setPending({ from: d, to: target ?? other });
+    if (!target) setView(other);
   };
 
   const start = async () => {
     if (!pending) return;
     const p = pending;
+    const t = typeof p.to === "string" ? loc[p.to] : p.to;
     setPending(null);
     try {
-      await api.startTransfer(p.from.conn, p.from.items, p.conn, p.path);
+      await api.startTransfer(p.from.conn, p.from.items, t.conn, t.path);
       poll();
     } catch (e) {
       onError(e);
@@ -259,25 +264,37 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
       </section>
     );
   }
+  const dst = pending && (typeof pending.to === "string" ? loc[pending.to] : pending.to);
   const names = pending?.from.items.map((i) => i.path.split("/").pop()).join(", ");
   return (
     <>
       <section className="card">
         <h2>Dosyalar</h2>
-        <p className="muted">
+        <p className="muted wide-only">
           {operate ? "Bir buluttaki dosya veya klasörü sürükleyip diğer buluttaki klasöre bırakın. Dosyalar doğrudan buluttan buluta aktarılır, bizde kopyası tutulmaz."
             : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
         </p>
-        {pending && (
+        <p className="muted narrow-only">
+          {operate ? "Dosyaları işaretleyin, \"Diğer buluta gönder\"e dokunun, sonra hedef klasörü açıp Başlat'a basın. Dosyalar doğrudan buluttan buluta aktarılır."
+            : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
+        </p>
+        <div className="pane-switch narrow-only" role="tablist">
+          {(["left", "right"] as Side[]).map((side) => (
+            <button key={side} role="tab" aria-selected={view === side} className={view === side ? "active" : ""} onClick={() => setView(side)}>
+              {kindIcon[conns.find((c) => c.name === loc[side].conn)?.kind ?? ""] ?? "☁️"} {loc[side].conn || (side === "left" ? "1. bulut" : "2. bulut")}
+            </button>
+          ))}
+        </div>
+        {pending && dst && (
           <div className="confirm">
-            <span><strong>{names}</strong> → <strong>{where(pending.conn, pending.path)}</strong> klasörüne kopyalansın mı?</span>
+            <span><strong>{names}</strong> → <strong>{where(dst.conn, dst.path)}</strong> klasörüne kopyalansın mı?</span>
             <span className="form-actions">
               <button onClick={start}>Başlat</button>
               <button className="secondary" onClick={() => setPending(null)}>Vazgeç</button>
             </span>
           </div>
         )}
-        <div className="panes">
+        <div className={"panes show-" + view}>
           {(["left", "right"] as Side[]).map((side) => (
             <Pane key={side} side={side} conns={conns} loc={loc[side]} setLoc={(l) => setLoc((x) => ({ ...x, [side]: l }))} operate={operate} drag={drag} setDrag={setDrag} onDrop={onDrop(side)}
               reload={reload[side]} onError={onError} />

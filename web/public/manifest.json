@@ -1,0 +1,22 @@
+{
+  "name": "PROJECT SYNC",
+  "short_name": "PROJECT SYNC",
+  "description": "Bulutlarınız arasında dosya aktarın ve senkron kurun.",
+  "lang": "tr",
+  "id": "/app",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f8fa",
+  "theme_color": "#4f46e5",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Dosyalar", "url": "/app?tab=files" },
+    { "name": "Senkronlar", "url": "/app?tab=syncs" }
+  ]
+}
