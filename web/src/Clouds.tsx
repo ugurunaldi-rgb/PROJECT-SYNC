@@ -5,7 +5,7 @@ import { kindLabel } from "./Connections";
 import { go } from "./nav";
 import ServerForm from "./ServerForm";
 
-// Customer-facing "Bulutlarım": connect a cloud by signing in, see health, reconnect.
+// Customer-facing "My clouds": connect a cloud by signing in, see health, reconnect.
 const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string; color: string; base: string }[] = [
   { id: "microsoft", label: "Microsoft OneDrive", color: "#0078d4", base: "OneDrive" },
   { id: "google", label: "Google Drive", color: "#1fa463", base: "Google Drive" },
@@ -28,8 +28,8 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);
-    if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı. Artık Dosyalar ekranında görebilirsiniz.`);
-    if (q.get("conn_error")) onError(new Error(`Bağlanamadı: ${q.get("conn_error")}`));
+    if (q.get("connected")) setNotice(`"${q.get("connected")}" is connected. You can now see it on the Files screen.`);
+    if (q.get("conn_error")) onError(new Error(`Couldn't connect: ${q.get("conn_error")}`));
     if (q.has("tab")) window.history.replaceState(null, "", window.location.pathname);
   }, [load, onError]);
 
@@ -54,10 +54,10 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     }
   };
   const remove = async (c: Connection) => {
-    if (!window.confirm(`"${c.name}" kaldırılsın mı? Buluttaki dosyalarınız silinmez.`)) return;
+    if (!window.confirm(`Remove "${c.name}"? Your files in the cloud won't be deleted.`)) return;
     try {
       await api.deleteConnection(c.name);
-      setNotice(`"${c.name}" kaldırıldı`);
+      setNotice(`"${c.name}" removed`);
       load();
     } catch (e) {
       onError(e);
@@ -69,9 +69,9 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     <>
       {notice && <p className="notice" onClick={() => setNotice("")}>{notice}</p>}
       <section className="card">
-        <h2>Bulutlarım</h2>
-        {list === null ? <p className="muted">Yükleniyor…</p> : list.length === 0 ? (
-          <p className="muted">Henüz bağlı bir bulutunuz yok. Aşağıdan bir tane bağlayın; ardından Dosyalar ekranında klasörlerinizi görürsünüz.</p>
+        <h2>My clouds</h2>
+        {list === null ? <p className="muted">Loading…</p> : list.length === 0 ? (
+          <p className="muted">You haven't connected any clouds yet. Connect one below, then you'll see your folders on the Files screen.</p>
         ) : (
           <div className="cloud-grid">
             {list.map((c) => (
@@ -84,14 +84,14 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                   </div>
                 </div>
                 <div className="cloud-foot">
-                  {c.health === "reauth" ? <span className="badge reauth">yeniden bağlanmalı</span>
-                    : c.health === "error" ? <span className="badge error" title={c.health_error}>hata</span>
-                    : <span className="badge ok">bağlı</span>}
-                  {c.access === "read" && <span className="badge">yalnızca görüntüleme</span>}
+                  {c.health === "reauth" ? <span className="badge reauth">needs reconnecting</span>
+                    : c.health === "error" ? <span className="badge error" title={c.health_error}>error</span>
+                    : <span className="badge ok">connected</span>}
+                  {c.access === "read" && <span className="badge">view only</span>}
                   <span className="spacer" />
-                  {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>Yeniden bağlan</button>}
-                  {operate && (c.kind === "ftp_login" || c.kind === "sftp_login") && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>Test et</button>}
-                  {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>Kaldır</button>}
+                  {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>Reconnect</button>}
+                  {operate && (c.kind === "ftp_login" || c.kind === "sftp_login") && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>Test</button>}
+                  {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>Remove</button>}
                 </div>
               </div>
             ))}
@@ -100,8 +100,8 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
       </section>
       {operate && (
         <section className="card">
-          <h2>Yeni bulut bağla</h2>
-          <p className="muted">Hesabınızla oturum açın ve izin verin. Parolanız bize gelmez; izni istediğiniz an bulut hesabınızdan geri alabilirsiniz.</p>
+          <h2>Connect a new cloud</h2>
+          <p className="muted">Sign in with your account and grant access. We never see your password, and you can revoke access from your cloud account at any time.</p>
           <div className="connect-grid">
             {providers.map((p) => {
               const ready = enabled[p.id];
@@ -109,20 +109,20 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                 <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => connect(p)}>
                   <span className="cloud-dot" style={{ background: p.color }} />
                   <span>{p.label}</span>
-                  <small>{busy === p.id ? "yönlendiriliyor…" : ready ? "ile oturum aç" : "sunucuda kapalı"}</small>
+                  <small>{busy === p.id ? "redirecting…" : ready ? "Sign in" : "disabled on server"}</small>
                 </button>
               );
             })}
           </div>
           {can.manage(role) && list && (
             <details className="server-add">
-              <summary>FTP / SFTP sunucusu bağla</summary>
-              <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" bağlandı. Artık Dosyalar ekranında görebilirsiniz.`); load(); }} />
+              <summary>Connect an FTP / SFTP server</summary>
+              <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" is connected. You can now see it on the Files screen.`); load(); }} />
             </details>
           )}
           {can.manage(role) && (
-            <p className="hint">Amazon S3, Azure Blob veya Google Cloud Storage için erişim anahtarı ile bağlantıyı{" "}
-              <button className="link" onClick={() => go("/yonetim?tab=connections")}>Yönetim paneli → Bağlantılar</button> bölümünden ekleyin.</p>
+            <p className="hint">To connect Amazon S3, Azure Blob, or Google Cloud Storage with an access key, go to{" "}
+              <button className="link" onClick={() => go("/admin?tab=connections")}>Admin panel → Connections</button>.</p>
           )}
         </section>
       )}

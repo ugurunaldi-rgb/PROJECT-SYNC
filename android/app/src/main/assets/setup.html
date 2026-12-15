@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,16 +26,16 @@
 <body>
   <div class="hero">
     <div class="brand"><span class="mark">⇄</span> PROJECT SYNC</div>
-    <p>Bulutlarınız arasında dosya aktarın ve senkron kurun. Web sitesiyle aynı hesap, aynı anda güncellenir.</p>
+    <p>Move files between your clouds and set up syncs. Same account as the website, updated in real time.</p>
   </div>
   <form id="f">
-    <h1>Sunucu adresi</h1>
+    <h1>Server address</h1>
     <p class="error" id="err" hidden></p>
-    <label>Adres
-      <input id="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="url" placeholder="https://sync.sirketiniz.com" required>
+    <label>Address
+      <input id="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="url" placeholder="https://sync.yourcompany.com" required>
     </label>
-    <button type="submit">Bağlan</button>
-    <p class="hint">Şirketinizin PROJECT SYNC adresini girin. Pilot kurulumda bilgisayarınızın ağ adresi, örneğin <code>http://192.168.1.20:8080</code> (telefon aynı Wi-Fi ağında olmalı).</p>
+    <button type="submit">Connect</button>
+    <p class="hint">Enter your PROJECT SYNC address. For a local install, use the computer's network address, e.g. <code>http://192.168.1.20:8080</code> (the phone must be on the same Wi-Fi).</p>
   </form>
   <footer id="ver"></footer>
 <script>
@@ -44,7 +44,7 @@
   const url = document.getElementById("url");
   url.value = q.get("server") || info.server || "";
   if (q.get("error")) { const e = document.getElementById("err"); e.textContent = q.get("error"); e.hidden = false; }
-  if (info.version) document.getElementById("ver").textContent = "Sürüm " + info.version;
+  if (info.version) document.getElementById("ver").textContent = "Version " + info.version;
   document.getElementById("f").addEventListener("submit", (ev) => {
     ev.preventDefault();
     let v = url.value.trim();

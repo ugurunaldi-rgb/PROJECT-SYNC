@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-// Minimal client-side routing: "/" landing, "/giris", "/kayit", "/app", "/yonetim".
+// Minimal client-side routing: "/" landing, "/login", "/signup", "/app", "/admin"
+// (the old Turkish paths "/giris", "/kayit", "/yonetim" are kept as aliases in App.tsx).
 export function go(path: string) {
   if (window.location.pathname + window.location.search === path) return;
   window.history.pushState(null, "", path);

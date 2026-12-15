@@ -32,7 +32,7 @@ import org.json.JSONObject;
  * app and the site share one design, one account and one API. Changes made
  * on either show up on the other at once through the server's live event
  * stream. The server address is asked on first start and can be changed from
- * the app (Hesabım) later.
+ * the app (Account) later.
  *
  * Sign-in pages of cloud providers open in the phone's browser: Google and
  * others refuse embedded sign-in, and the new connection reaches the app
@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
         DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
         if (dm != null) {
             dm.enqueue(req);
-            Toast.makeText(this, name + " indiriliyor", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, name + " downloading", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
             if (req.isForMainFrame() && !req.getUrl().toString().startsWith("file:")) {
-                showSetup("Sunucuya bağlanılamadı (" + err.getDescription() + ")");
+                showSetup("Could not reach the server (" + err.getDescription() + ")");
             }
         }
     }

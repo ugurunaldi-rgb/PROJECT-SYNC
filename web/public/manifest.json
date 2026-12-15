@@ -1,8 +1,8 @@
 {
   "name": "PROJECT SYNC",
   "short_name": "PROJECT SYNC",
-  "description": "Bulutlarınız arasında dosya aktarın ve senkron kurun.",
-  "lang": "tr",
+  "description": "Transfer files and set up syncs between your clouds.",
+  "lang": "en",
   "id": "/app",
   "start_url": "/app",
   "scope": "/",
@@ -16,7 +16,7 @@
     { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Dosyalar", "url": "/app?tab=files" },
-    { "name": "Senkronlar", "url": "/app?tab=syncs" }
+    { "name": "Files", "url": "/app?tab=files" },
+    { "name": "Syncs", "url": "/app?tab=syncs" }
   ]
 }

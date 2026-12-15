@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { api, type AuditEntry } from "./api";
 
 const labels: Record<string, string> = {
-  "login.password": "Parola ile giriş", "login.fail": "Hatalı giriş", "login.mfa": "MFA doğrulandı",
-  "login.mfa_fail": "Hatalı MFA kodu", "mfa.enroll": "MFA kuruldu", "pair.create": "Çift eklendi",
-  "pair.update": "Çift güncellendi", "pair.delete": "Çift silindi", "pair.run": "Çalıştırma kuyruğa alındı",
-  "user.create": "Kullanıcı eklendi", "user.update": "Kullanıcı güncellendi", "user.delete": "Kullanıcı silindi",
-  "user.reset_mfa": "MFA sıfırlandı", "user.password": "Parola değişti",
-  "connection.create": "Bağlantı eklendi", "connection.delete": "Bağlantı silindi",
-  "connection.oauth_start": "Microsoft oturumu başlatıldı", "connection.oauth_fail": "Microsoft oturumu başarısız",
+  "login.password": "Signed in with password", "login.fail": "Failed sign-in", "login.mfa": "MFA verified",
+  "login.mfa_fail": "Invalid MFA code", "mfa.enroll": "MFA set up", "pair.create": "Pair added",
+  "pair.update": "Pair updated", "pair.delete": "Pair deleted", "pair.run": "Run queued",
+  "user.create": "User added", "user.update": "User updated", "user.delete": "User deleted",
+  "user.reset_mfa": "MFA reset", "user.password": "Password changed",
+  "connection.create": "Connection added", "connection.delete": "Connection deleted",
+  "connection.oauth_start": "Microsoft sign-in started", "connection.oauth_fail": "Microsoft sign-in failed",
 };
 
 export default function Audit({ onError }: { onError: (e: unknown) => void }) {
@@ -16,14 +16,14 @@ export default function Audit({ onError }: { onError: (e: unknown) => void }) {
   useEffect(() => { api.audit().then(setEntries, onError); }, [onError]);
   return (
     <section className="card">
-      <h2>Denetim kaydı</h2>
-      {!entries ? <p className="muted">Yükleniyor…</p> : (
+      <h2>Audit log</h2>
+      {!entries ? <p className="muted">Loading…</p> : (
         <table>
-          <thead><tr><th>Zaman</th><th>Kim</th><th>İşlem</th><th>Hedef</th><th>IP</th></tr></thead>
+          <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>IP</th></tr></thead>
           <tbody>
             {entries.map((e) => (
               <tr key={e.id}>
-                <td>{new Date(e.at).toLocaleString("tr-TR")}</td>
+                <td>{new Date(e.at).toLocaleString("en-US")}</td>
                 <td>{e.actor}</td>
                 <td>{labels[e.action] ?? e.action}</td>
                 <td className="uri">{e.target}</td>

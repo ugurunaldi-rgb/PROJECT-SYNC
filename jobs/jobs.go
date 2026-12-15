@@ -151,7 +151,7 @@ func conflictEvent(cfg pgstate.PairConfig, cs []syncer.Conflict) Event {
 		keys = append(keys, c.Key)
 	}
 	return Event{Event: "conflict", PairID: cfg.ID, PairName: cfg.Name, Src: cfg.Src, Dst: cfg.Dst, Time: time.Now().UTC(),
-		Error: fmt.Sprintf("%d çakışma çözüldü, kaybeden sürümler %s altında: %s", len(cs), syncer.ConflictDir, strings.Join(keys, ", "))}
+		Error: fmt.Sprintf("%d conflict(s) resolved, losing versions kept under %s: %s", len(cs), syncer.ConflictDir, strings.Join(keys, ", "))}
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) (*syncer.Result, error) {

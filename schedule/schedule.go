@@ -1,5 +1,5 @@
 // Package schedule parses cron schedules of sync pairs (MVP-SPEC §3:
-// "zamanlanmış çalışma (cron, min. 5 dk)").
+// "scheduled runs (cron, min. 5 min)").
 //
 // Expressions have five fields (minute hour day-of-month month day-of-week)
 // or a descriptor such as @daily, and may start with CRON_TZ=Area/City; the

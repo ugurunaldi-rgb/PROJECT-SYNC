@@ -9,7 +9,7 @@ type Side = "left" | "right";
 // What is being dragged: items of one pane's connection.
 interface Drag { side: Side; conn: string; items: TransferItem[] }
 
-// A drop waiting for the user's "Başlat". The target is either a folder, or
+// A drop waiting for the user's "Start". The target is either a folder, or
 // a pane: then it follows that pane's open folder until the user confirms
 // (on phones the user picks files, taps "send", then walks to the folder).
 interface Pending { from: Drag; to: Loc | Side }
@@ -145,31 +145,31 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, onUplo
     <div className={"pane" + (over === "" ? " over" : "")}
       onDragOver={(e) => dragOver(e, "")} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, path)}>
       <div className="pane-head">
-        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: conns.find((c) => c.name === e.target.value)?.root ?? "" })} aria-label="Bulut">
+        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: conns.find((c) => c.name === e.target.value)?.root ?? "" })} aria-label="Cloud">
           {conns.map((c) => <option key={c.name} value={c.name}>{kindIcon[c.kind] ?? "☁️"} {c.name}</option>)}
         </select>
-        <button className="secondary" onClick={load} title="Yenile">⟳</button>
+        <button className="secondary" onClick={load} title="Refresh">⟳</button>
         {operate && writable && (
           <>
-            <button className="secondary" onClick={() => fileInput.current?.click()} title="Bilgisayardan dosya yükle">⬆ Dosya</button>
-            <button className="secondary" onClick={() => folderInput.current?.click()} title="Bilgisayardan klasör yükle">⬆ Klasör</button>
+            <button className="secondary" onClick={() => fileInput.current?.click()} title="Upload files from your computer">⬆ Files</button>
+            <button className="secondary" onClick={() => folderInput.current?.click()} title="Upload a folder from your computer">⬆ Folder</button>
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
             <input ref={folderInput} type="file" hidden {...{ webkitdirectory: "" }} onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
           </>
         )}
       </div>
-      {kind && <div className="muted small">{kindLabel[kind]}{!writable && " · yalnızca görüntüleme"}</div>}
+      {kind && <div className="muted small">{kindLabel[kind]}{!writable && " · view only"}</div>}
       <div className="crumbs">
-        <button className="link" onClick={() => open(root)}>{root ? root.split("/").pop() : "Ana klasör"}</button>
+        <button className="link" onClick={() => open(root)}>{root ? root.split("/").pop() : "Home"}</button>
         {crumbs(path).filter((c) => c.path.length > root.length).map((c) => <span key={c.path}> / <button className="link" onClick={() => open(c.path)}>{c.name}</button></span>)}
       </div>
       <ul className="files">
         {path && path !== root && (
-          <li className="file up" onClick={() => open(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")}>⬆ Üst klasör</li>
+          <li className="file up" onClick={() => open(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")}>⬆ Parent folder</li>
         )}
-        {entries === null && <li className="muted">Yükleniyor…</li>}
+        {entries === null && <li className="muted">Loading…</li>}
         {error && <li className="error">{error}</li>}
-        {entries?.length === 0 && !error && <li className="muted empty">Bu klasör boş. Dosyaları buraya (bilgisayarınızdan da) sürükleyip bırakabilirsiniz.</li>}
+        {entries?.length === 0 && !error && <li className="muted empty">This folder is empty. Drag and drop files here, including from your computer.</li>}
         {entries?.map((en) => (
           <li key={en.path} className={"file" + (sel.has(en.path) ? " sel" : "") + (over === en.path ? " over" : "")}
             draggable={operate} onDragStart={(e) => dragStart(e, en)} onDragEnd={() => setDrag(null)}
@@ -177,21 +177,21 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, onUplo
             onDragLeave={en.dir ? () => setOver(null) : undefined}
             onDrop={en.dir ? (e) => drop(e, en.path) : undefined}
             onDoubleClick={() => en.dir && open(en.path)}>
-            {operate && <input type="checkbox" checked={sel.has(en.path)} onChange={() => toggle(en.path)} aria-label="Seç" />}
+            {operate && <input type="checkbox" checked={sel.has(en.path)} onChange={() => toggle(en.path)} aria-label="Select" />}
             <span className="icon">{en.dir ? "📁" : "📄"}</span>
             {en.dir ? <button className="link name" onClick={() => open(en.path)}>{en.name}</button> : <span className="name">{en.name}</span>}
             <span className="size">{en.size > 0 ? formatBytes(en.size) : ""}</span>
-            <a className="dl" href={api.downloadURL(conn, en.path)} download title={en.dir ? "Bilgisayara indir (.zip)" : "Bilgisayara indir"} onClick={(e) => e.stopPropagation()}>⬇</a>
+            <a className="dl" href={api.downloadURL(conn, en.path)} download title={en.dir ? "Download to your computer (.zip)" : "Download to your computer"} onClick={(e) => e.stopPropagation()}>⬇</a>
           </li>
         ))}
       </ul>
       {operate && sel.size > 0 && entries && (
         <div className="pane-foot">
-          <span>{sel.size} öğe seçili</span>
+          <span>{sel.size} selected</span>
           <button onClick={() => {
             onDrop({ side, conn, items: entries.filter((x) => sel.has(x.path)).map((x) => ({ path: x.path, dir: x.dir })) }, null);
-          }}><span className="wide-only">{side === "left" ? "Karşıya kopyala →" : "← Karşıya kopyala"}</span><span className="narrow-only">Diğer buluta gönder</span></button>
-          <button className="secondary" onClick={() => entries.filter((x) => sel.has(x.path)).forEach((x, i) => setTimeout(() => download(conn, x.path), i * 400))}>⬇ Bilgisayara indir</button>
+          }}><span className="wide-only">{side === "left" ? "Copy to other side →" : "← Copy to other side"}</span><span className="narrow-only">Send to other cloud</span></button>
+          <button className="secondary" onClick={() => entries.filter((x) => sel.has(x.path)).forEach((x, i) => setTimeout(() => download(conn, x.path), i * 400))}>⬇ Download</button>
         </div>
       )}
     </div>
@@ -200,7 +200,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, onUplo
 
 interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
 
-const upLabel: Record<Upload["state"], string> = { queued: "sırada", running: "yükleniyor", done: "tamamlandı", failed: "başarısız", canceled: "durduruldu" };
+const upLabel: Record<Upload["state"], string> = { queued: "queued", running: "uploading", done: "done", failed: "failed", canceled: "stopped" };
 const upClass: Record<Upload["state"], string> = { queued: "queued", running: "running", done: "ok", failed: "error", canceled: "" };
 
 function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => void; onClear: () => void }) {
@@ -213,17 +213,17 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
   return (
     <section className="card">
       <div className="row">
-        <h2>Bilgisayardan yükleme</h2>
-        {active ? <button className="danger" onClick={onCancel}>Durdur</button> : <button className="secondary" onClick={onClear}>Listeyi temizle</button>}
+        <h2>Uploads from your computer</h2>
+        {active ? <button className="danger" onClick={onCancel}>Stop</button> : <button className="secondary" onClick={onClear}>Clear list</button>}
       </div>
-      <div className="muted small">{done.toLocaleString("tr-TR")} / {list.length.toLocaleString("tr-TR")} dosya · {formatBytes(loaded)} / {formatBytes(size)}</div>
+      <div className="muted small">{done.toLocaleString("en-US")} / {list.length.toLocaleString("en-US")} files · {formatBytes(loaded)} / {formatBytes(size)}</div>
       <div className="bar"><div style={{ width: `${size > 0 ? Math.min(100, (loaded / size) * 100) : done === list.length ? 100 : 0}%` }} className={active ? "copying" : failed.length ? "partial" : "done"} /></div>
       <ul className="transfers">
         {list.filter((u) => u.state !== "done" || list.length <= 20).slice(0, 50).map((u) => (
           <li key={u.id}>
             <div className="row small">
               <span className="ellipsis" title={u.name}>{u.name}</span>
-              <span className={"badge " + upClass[u.state]}>{upLabel[u.state]}{u.renamed ? " (yeni adla)" : ""}</span>
+              <span className={"badge " + upClass[u.state]}>{upLabel[u.state]}{u.renamed ? " (renamed)" : ""}</span>
             </div>
             {u.state === "running" && <div className="bar"><div style={{ width: `${u.size ? (u.loaded / u.size) * 100 : 0}%` }} className="copying" /></div>}
             {u.error && <div className="error small">{u.error}</div>}
@@ -235,7 +235,7 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 }
 
 const stateLabel: Record<Transfer["state"], string> = {
-  listing: "hazırlanıyor", copying: "kopyalanıyor", done: "tamamlandı", partial: "kısmen tamamlandı", failed: "başarısız", canceled: "durduruldu",
+  listing: "preparing", copying: "copying", done: "done", partial: "partially done", failed: "failed", canceled: "stopped",
 };
 const stateClass: Record<Transfer["state"], string> = {
   listing: "queued", copying: "running", done: "ok", partial: "reauth", failed: "error", canceled: "",
@@ -253,7 +253,7 @@ function Transfers({ list, operate, onError }: { list: Transfer[]; operate: bool
   if (list.length === 0) return null;
   return (
     <section className="card">
-      <h2>Aktarımlar</h2>
+      <h2>Transfers</h2>
       <ul className="transfers">
         {list.map((t) => {
           const r = t.request;
@@ -268,17 +268,17 @@ function Transfers({ list, operate, onError }: { list: Transfer[]; operate: bool
               <Progress t={t} />
               <div className="row small">
                 <span>
-                  {(t.files_done + t.skipped).toLocaleString("tr-TR")} / {t.files.toLocaleString("tr-TR")} dosya · {formatBytes(t.bytes_done)}
+                  {(t.files_done + t.skipped).toLocaleString("en-US")} / {t.files.toLocaleString("en-US")} files · {formatBytes(t.bytes_done)}
                   {t.bytes > 0 && ` / ${formatBytes(t.bytes)}`}
-                  {t.skipped > 0 && ` · ${t.skipped} zaten vardı`}
+                  {t.skipped > 0 && ` · ${t.skipped} already existed`}
                 </span>
                 {!t.finished && operate && (
-                  <button className="danger" onClick={() => api.cancelTransfer(t.id).catch(onError)}>Durdur</button>
+                  <button className="danger" onClick={() => api.cancelTransfer(t.id).catch(onError)}>Stop</button>
                 )}
               </div>
               {t.current && !t.finished && <div className="muted small ellipsis">{t.current}</div>}
               {t.errors?.length ? (
-                <details className="error small"><summary>{t.errors.length} hata</summary><ul>{t.errors.map((e) => <li key={e}>{e}</li>)}</ul></details>
+                <details className="error small"><summary>{t.errors.length} {t.errors.length === 1 ? "error" : "errors"}</summary><ul>{t.errors.map((e) => <li key={e}>{e}</li>)}</ul></details>
               ) : null}
             </li>
           );
@@ -393,13 +393,13 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     }
   };
 
-  if (conns === null) return <p className="muted">Yükleniyor…</p>;
+  if (conns === null) return <p className="muted">Loading…</p>;
   if (conns.length === 0) {
     return (
       <section className="card">
-        <h2>Dosyalar</h2>
-        <p>{can.manage(role) ? <>Henüz bir bulut bağlantısı yok. <strong>Yönetim paneli → Bağlantılar</strong> sekmesinden OneDrive, Google Drive, S3 veya Azure ekleyin.</>
-          : "Size henüz bir bulut tanımlanmadı. Yöneticinizden yetki isteyin."}</p>
+        <h2>Files</h2>
+        <p>{can.manage(role) ? <>No cloud connections yet. Add OneDrive, Google Drive, S3, or Azure under <strong>Admin panel → Connections</strong>.</>
+          : "No clouds have been assigned to you yet. Ask your admin for access."}</p>
       </section>
     );
   }
@@ -408,28 +408,28 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
   return (
     <>
       <section className="card">
-        <h2>Dosyalar</h2>
+        <h2>Files</h2>
         <p className="muted wide-only">
-          {operate ? "Bir buluttaki dosya veya klasörü sürükleyip diğer buluttaki klasöre bırakın. Bilgisayarınızdaki dosya ve klasörleri de bir bulut paneline sürükleyebilir, ⬇ ile bilgisayarınıza indirebilirsiniz. Dosyalar doğrudan aktarılır, bizde kopyası tutulmaz."
-            : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
+          {operate ? "Drag a file or folder from one cloud and drop it into a folder in the other. You can also drag files and folders from your computer into a cloud pane, or use ⬇ to download them. Files are transferred directly; we never keep a copy."
+            : "You can browse files; transfers require the operator or admin role."}
         </p>
         <p className="muted narrow-only">
-          {operate ? "Dosyaları işaretleyin, \"Diğer buluta gönder\"e dokunun, sonra hedef klasörü açıp Başlat'a basın. ⬆ ile telefonunuzdan yükleyebilir, ⬇ ile indirebilirsiniz."
-            : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
+          {operate ? "Select files, tap \"Send to other cloud\", then open the destination folder and tap Start. Use ⬆ to upload from your phone and ⬇ to download."
+            : "You can browse files; transfers require the operator or admin role."}
         </p>
         <div className="pane-switch narrow-only" role="tablist">
           {(["left", "right"] as Side[]).map((side) => (
             <button key={side} role="tab" aria-selected={view === side} className={view === side ? "active" : ""} onClick={() => setView(side)}>
-              {kindIcon[conns.find((c) => c.name === loc[side].conn)?.kind ?? ""] ?? "☁️"} {loc[side].conn || (side === "left" ? "1. bulut" : "2. bulut")}
+              {kindIcon[conns.find((c) => c.name === loc[side].conn)?.kind ?? ""] ?? "☁️"} {loc[side].conn || (side === "left" ? "Cloud 1" : "Cloud 2")}
             </button>
           ))}
         </div>
         {pending && dst && (
           <div className="confirm">
-            <span><strong>{names}</strong> → <strong>{where(dst.conn, dst.path)}</strong> klasörüne kopyalansın mı?</span>
+            <span>Copy <strong>{names}</strong> to <strong>{where(dst.conn, dst.path)}</strong>?</span>
             <span className="form-actions">
-              <button onClick={start}>Başlat</button>
-              <button className="secondary" onClick={() => setPending(null)}>Vazgeç</button>
+              <button onClick={start}>Start</button>
+              <button className="secondary" onClick={() => setPending(null)}>Cancel</button>
             </span>
           </div>
         )}

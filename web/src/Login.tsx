@@ -28,26 +28,26 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
   return (
     <AuthShell>
       <form className="auth-card" onSubmit={submit}>
-        <h1>{signup ? "Ücretsiz hesap açın" : "Tekrar hoş geldiniz"}</h1>
-        <p className="muted">{signup ? "Bir dakikada başlayın; kredi kartı gerekmez." : "Bulutlarınıza erişmek için giriş yapın."}</p>
+        <h1>{signup ? "Create your free account" : "Welcome back"}</h1>
+        <p className="muted">{signup ? "Get started in a minute. No credit card required." : "Sign in to access your clouds."}</p>
         {signup && (
-          <div className="seg" role="radiogroup" aria-label="Hesap türü">
-            <button type="button" className={type === "personal" ? "on" : ""} onClick={() => setType("personal")}>Kişisel</button>
-            <button type="button" className={type === "company" ? "on" : ""} onClick={() => setType("company")}>Şirket</button>
+          <div className="seg" role="radiogroup" aria-label="Account type">
+            <button type="button" className={type === "personal" ? "on" : ""} onClick={() => setType("personal")}>Personal</button>
+            <button type="button" className={type === "company" ? "on" : ""} onClick={() => setType("company")}>Company</button>
           </div>
         )}
         {signup && type === "company" && (
-          <label>Şirket adı<input value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="organization" required /></label>
+          <label>Company name<input value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="organization" required /></label>
         )}
-        <label>E-posta<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
-        <label>Parola{signup && " (en az 12 karakter)"}
+        <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
+        <label>Password{signup && " (at least 12 characters)"}
           <input type="password" autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 12 : undefined}
             value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn primary" disabled={busy}>{signup ? "Hesap oluştur" : "Giriş yap"}</button>
+        <button type="submit" className="btn primary" disabled={busy}>{signup ? "Create account" : "Sign in"}</button>
         <p className="switch">
-          {signup ? <>Hesabınız var mı? <a {...link("/giris")}>Giriş yapın</a></> : <>Hesabınız yok mu? <a {...link("/kayit")}>Ücretsiz kaydolun</a></>}
+          {signup ? <>Already have an account? <a {...link("/login")}>Sign in</a></> : <>Don't have an account? <a {...link("/signup")}>Sign up free</a></>}
         </p>
       </form>
     </AuthShell>
@@ -60,10 +60,10 @@ export function AuthShell({ children }: { children: ReactNode }) {
       <aside className="auth-side">
         <a className="brand" {...link("/")}><span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC</a>
         <div>
-          <h2>Tüm bulutlarınız tek ekranda.</h2>
-          <p>OneDrive, Google Drive, Amazon S3 ve daha fazlası arasında dosyalarınızı sürükleyip bırakın. Dosyalarınız bizde saklanmaz.</p>
+          <h2>All your clouds in one place.</h2>
+          <p>Drag and drop files between OneDrive, Google Drive, Amazon S3, and more. We never store your files.</p>
         </div>
-        <p className="small">Güvenli bağlantı · İsteğe bağlı iki adımlı doğrulama</p>
+        <p className="small">Secure connection · Optional two-factor authentication</p>
       </aside>
       <main className="auth-main">{children}</main>
     </div>
@@ -101,31 +101,31 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
   return (
     <AuthShell>
     <form className="auth-card" onSubmit={submit}>
-      <h1>İki adımlı doğrulama</h1>
+      <h1>Two-factor authentication</h1>
       {!me.mfa_enrolled && (
         <>
           <p className="muted">
-            Hesabınız için iki adımlı doğrulama zorunlu. Google Authenticator, Microsoft Authenticator veya benzeri bir
-            uygulamayla bu kodu okutun:
+            Two-factor authentication is required for your account. Scan this code with Google Authenticator,
+            Microsoft Authenticator, or a similar app:
           </p>
           {setup ? (
             <>
-              <img className="qr" src={setup.qr} alt="MFA QR kodu" width={200} height={200} />
-              <p className="muted">Okutamıyorsanız anahtar: <code>{setup.secret}</code></p>
+              <img className="qr" src={setup.qr} alt="MFA QR code" width={200} height={200} />
+              <p className="muted">Can't scan it? Enter this key: <code>{setup.secret}</code></p>
             </>
           ) : (
-            <p className="muted">Hazırlanıyor…</p>
+            <p className="muted">Preparing…</p>
           )}
         </>
       )}
       <label>
-        Uygulamadaki 6 haneli kod
+        6-digit code from your app
         <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" value={code}
           onChange={(e) => setCode(e.target.value)} autoFocus required />
       </label>
       {error && <p className="error">{error}</p>}
-      <button type="submit" className="btn primary" disabled={busy}>Doğrula</button>
-      <button type="button" className="link" onClick={onCancel}>Farklı hesapla giriş</button>
+      <button type="submit" className="btn primary" disabled={busy}>Verify</button>
+      <button type="button" className="link" onClick={onCancel}>Sign in with a different account</button>
     </form>
     </AuthShell>
   );

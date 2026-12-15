@@ -51,7 +51,7 @@ export function fmtBytes(n: number) {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toLocaleString("tr-TR", { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
+  return `${n.toLocaleString("en-US", { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
 }
 
 export interface ConnSecret {
@@ -209,40 +209,41 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith("/auth/")) throw new Unauthorized(data.error ?? "Oturum gerekli");
+  if (res.status === 401 && !path.startsWith("/auth/")) throw new Unauthorized(data.error ?? "Sign-in required");
   if (!res.ok) throw new Error(translate(data.error) ?? `HTTP ${res.status}`);
   return data as T;
 }
 
+// Friendly wording for the server's error messages (unknown ones are shown as is).
 const messages: Record<string, string> = {
-  "wrong email or password": "E-posta veya parola hatalı",
-  "invalid code": "Kod geçersiz",
-  "too many failed attempts, try again later": "Çok fazla hatalı deneme, biraz sonra tekrar deneyin",
-  "too many failed codes, try again later": "Çok fazla hatalı kod, biraz sonra tekrar deneyin",
-  "your role does not allow this": "Rolünüz bu işleme izin vermiyor",
-  "this is the last admin": "Bu son yönetici, değiştirilemez",
-  "you cannot demote or disable yourself": "Kendi rolünüzü düşüremez veya hesabınızı kapatamazsınız",
-  "you cannot delete yourself": "Kendinizi silemezsiniz",
-  "current password is wrong": "Mevcut parola hatalı",
-  "this kind of connection is checked when a pair runs": "Bu bağlantı türü çift çalışırken denetlenir",
-  "connection not found": "Bağlantı bulunamadı",
-  "pair not found": "Çift bulunamadı",
-  "source and destination are required": "Kaynak ve hedef gerekli",
-  "source and destination must differ": "Kaynak ve hedef farklı olmalı",
-  "every_seconds: 0 (manual) or at least 60": "Sıklık 0 (elle) veya en az 1 dakika olmalı",
-  "a pair with this name exists": "Bu adda bir çift zaten var",
-  "you have no access to this connection or folder": "Bu bağlantıya veya klasöre erişim yetkiniz yok",
-  "an account with this email exists": "Bu e-posta ile bir hesap zaten var; giriş yapın",
-  "enter a valid email address": "Geçerli bir e-posta adresi girin",
-  "password must be at least 12 characters": "Parola en az 12 karakter olmalı",
-  "company name is required (at most 100 characters)": "Şirket adı gerekli (en çok 100 karakter)",
-  "sign-up is closed": "Yeni kayıtlar şu an kapalı",
-  "too many sign-ups from this address, try again later": "Bu adresten çok fazla kayıt denendi, biraz sonra tekrar deneyin",
-  "invalid file name": "Geçersiz dosya adı",
-  "choose a file or folder to download": "İndirmek için bir dosya veya klasör seçin",
-  "choose a bucket or folder first": "Önce bir kova (bucket) veya klasör açın",
-  "bad transfer request: nothing to transfer": "Aktarılacak öğe yok",
-  "bad transfer request: cannot transfer a whole connection; open it and select items": "Bağlantının tamamı aktarılamaz; içini açıp öğe seçin",
+  "wrong email or password": "Incorrect email or password",
+  "invalid code": "Invalid code",
+  "too many failed attempts, try again later": "Too many failed attempts. Please try again later.",
+  "too many failed codes, try again later": "Too many invalid codes. Please try again later.",
+  "your role does not allow this": "Your role doesn't allow this action",
+  "this is the last admin": "This is the last admin and can't be changed",
+  "you cannot demote or disable yourself": "You can't demote or disable your own account",
+  "you cannot delete yourself": "You can't delete your own account",
+  "current password is wrong": "Current password is incorrect",
+  "this kind of connection is checked when a pair runs": "This type of connection is checked when a pair runs",
+  "connection not found": "Connection not found",
+  "pair not found": "Pair not found",
+  "source and destination are required": "Source and destination are required",
+  "source and destination must differ": "Source and destination must be different",
+  "every_seconds: 0 (manual) or at least 60": "Frequency must be 0 (manual) or at least 1 minute",
+  "a pair with this name exists": "A pair with this name already exists",
+  "you have no access to this connection or folder": "You don't have access to this connection or folder",
+  "an account with this email exists": "An account with this email already exists. Please sign in.",
+  "enter a valid email address": "Enter a valid email address",
+  "password must be at least 12 characters": "Password must be at least 12 characters",
+  "company name is required (at most 100 characters)": "Company name is required (up to 100 characters)",
+  "sign-up is closed": "Sign-ups are currently closed",
+  "too many sign-ups from this address, try again later": "Too many sign-ups from this address. Please try again later.",
+  "invalid file name": "Invalid file name",
+  "choose a file or folder to download": "Choose a file or folder to download",
+  "choose a bucket or folder first": "Open a bucket or folder first",
+  "bad transfer request: nothing to transfer": "Nothing to transfer",
+  "bad transfer request: cannot transfer a whole connection; open it and select items": "You can't transfer an entire connection. Open it and select items.",
 };
 const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
 
@@ -312,12 +313,12 @@ export const api = {
       xhr.onload = () => {
         let data: { error?: string } = {};
         try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
-        if (xhr.status === 401) reject(new Unauthorized(data.error ?? "Oturum gerekli"));
+        if (xhr.status === 401) reject(new Unauthorized(data.error ?? "Sign-in required"));
         else if (xhr.status >= 300) reject(new Error(translate(data.error) ?? `HTTP ${xhr.status}`));
         else resolve(data as { path: string; size: number; renamed: boolean });
       };
-      xhr.onerror = () => reject(new Error("Bağlantı koptu"));
-      xhr.onabort = () => reject(new DOMException("Durduruldu", "AbortError"));
+      xhr.onerror = () => reject(new Error("Connection lost"));
+      xhr.onabort = () => reject(new DOMException("Stopped", "AbortError"));
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),

@@ -32,13 +32,13 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>Parola değiştir</h2>
+      <h2>Change password</h2>
       <div className="grid">
-        <label>Mevcut parola<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>
-        <label>Yeni parola (en az 12 karakter)<input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></label>
+        <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>
+        <label>New password (at least 12 characters)<input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></label>
       </div>
-      {done && <p className="notice">Parola değişti</p>}
-      <button type="submit">Kaydet</button>
+      {done && <p className="notice">Password changed</p>}
+      <button type="submit">Save</button>
     </form>
   );
 }
@@ -61,21 +61,21 @@ function InstallApp() {
   if (window.matchMedia("(display-mode: standalone)").matches) return null;
   if (psApp) return (
     <section className="card">
-      <h2>📱 PROJECT SYNC uygulaması</h2>
-      <p className="muted">Bağlı sunucu: <code>{(JSON.parse(psApp.info()) as { server?: string }).server}</code></p>
-      <button className="secondary" onClick={() => psApp?.changeServer()}>Sunucu adresini değiştir</button>
+      <h2>📱 PROJECT SYNC app</h2>
+      <p className="muted">Connected server: <code>{(JSON.parse(psApp.info()) as { server?: string }).server}</code></p>
+      <button className="secondary" onClick={() => psApp?.changeServer()}>Change server address</button>
     </section>
   );
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section className="card">
-      <h2>📱 Uygulamayı telefona yükle</h2>
+      <h2>📱 Install the app on your phone</h2>
       {can ? (
-        <button onClick={() => installEvent?.prompt().then(() => setCan(false))}>Ana ekrana ekle</button>
+        <button onClick={() => installEvent?.prompt().then(() => setCan(false))}>Add to Home Screen</button>
       ) : ios ? (
-        <p className="muted">Safari'de <strong>Paylaş</strong> düğmesine, sonra <strong>Ana Ekrana Ekle</strong>'ye dokunun.</p>
+        <p className="muted">In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
       ) : (
-        <p className="muted">Telefonunuzda bu sayfayı açın; tarayıcı menüsünden <strong>Uygulamayı yükle</strong> ya da <strong>Ana ekrana ekle</strong>'yi seçin.</p>
+        <p className="muted">Open this page on your phone, then choose <strong>Install app</strong> or <strong>Add to Home screen</strong> from the browser menu.</p>
       )}
     </section>
   );
@@ -86,7 +86,7 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { api.org().then(setOrg, onError); }, [onError]);
-  if (!org) return <p className="muted">Yükleniyor…</p>;
+  if (!org) return <p className="muted">Loading…</p>;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
@@ -98,22 +98,24 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>{org.kind === "company" ? "Şirket hesabı" : "Kişisel hesap"}</h2>
+      <h2>{org.kind === "company" ? "Company account" : "Personal account"}</h2>
       <div className="grid">
-        <label>{org.kind === "company" ? "Şirket adı" : "Hesap adı"}<input value={org.name} maxLength={100} onChange={(e) => { setOrg({ ...org, name: e.target.value }); setSaved(false); }} required /></label>
+        <label>{org.kind === "company" ? "Company name" : "Account name"}<input value={org.name} maxLength={100} onChange={(e) => { setOrg({ ...org, name: e.target.value }); setSaved(false); }} required /></label>
       </div>
       <label className="check"><input type="checkbox" checked={org.require_mfa} onChange={(e) => { setOrg({ ...org, require_mfa: e.target.checked }); setSaved(false); }} />
-        Tüm kullanıcılar için iki adımlı doğrulama zorunlu olsun (bir sonraki girişte kurarlar)</label>
-      {saved && <p className="notice">Kaydedildi</p>}
-      <button type="submit">Kaydet</button>
+        Require two-factor authentication for all users (they set it up at their next sign-in)</label>
+      {saved && <p className="notice">Saved</p>}
+      <button type="submit">Save</button>
     </form>
   );
 }
 
-// Routes: "/" public website, "/giris" and "/kayit" sign-in and sign-up,
-// "/app" the customer app (files, clouds), "/yonetim" the admin panel (pairs,
+// Routes: "/" public website, "/login" and "/signup" sign-in and sign-up,
+// "/app" the customer app (files, clouds), "/admin" the admin panel (pairs,
 // connections, usage, users and rights, account settings).
-const adminPath = "/yonetim";
+// The old Turkish paths ("/giris", "/kayit", "/yonetim") still work as aliases.
+const adminPath = "/admin";
+const legacyAdminPath = "/yonetim";
 
 // Icons for the customer app's tabs (a bottom bar on phones).
 const tabIcon: Partial<Record<Tab, string>> = { files: "📂", clouds: "☁️", syncs: "🔄", account: "👤" };
@@ -154,35 +156,37 @@ export default function App() {
   };
 
   if (path === "/" || path === "") return <Landing signedIn={!!me?.mfa_ok} />;
-  if (me === undefined) return <p className="muted center">Yükleniyor…</p>;
-  if (me === null || path === "/giris" || path === "/kayit") {
+  if (me === undefined) return <p className="muted center">Loading…</p>;
+  const isSignup = path === "/signup" || path === "/kayit";
+  const isLogin = path === "/login" || path === "/giris";
+  if (me === null || isLogin || isSignup) {
     if (me?.mfa_ok) { go("/app"); return null; }
     if (me && !me.mfa_ok) return <MFA me={me} onDone={signedIn} onCancel={logout} />;
-    return <AuthPage mode={path === "/kayit" ? "signup" : "login"} onDone={signedIn} />;
+    return <AuthPage mode={isSignup ? "signup" : "login"} onDone={signedIn} />;
   }
   if (!me.mfa_ok) return <MFA me={me} onDone={signedIn} onCancel={logout} />;
 
   // The admin panel is for admins and operators; everyone uses the customer app.
   const adminOK = can.operate(me.role);
-  const inAdmin = path.startsWith(adminPath) && adminOK;
+  const inAdmin = (path.startsWith(adminPath) || path.startsWith(legacyAdminPath)) && adminOK;
   const tabs: [Tab, string][] = inAdmin
-    ? [["pairs", "Senkron çiftleri"], ["connections", "Bağlantılar"], ["usage", "Kullanım"]]
-    : [["files", "Dosyalar"], ["clouds", "Bulutlarım"], ["syncs", "Senkronlar"], ["account", "Hesabım"]];
-  if (inAdmin && can.manage(me.role)) tabs.push(["users", "Kullanıcılar ve yetkiler"], ["audit", "Denetim kaydı"], ["org", "Hesap ayarları"]);
+    ? [["pairs", "Sync pairs"], ["connections", "Connections"], ["usage", "Usage"]]
+    : [["files", "Files"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["account", "My account"]];
+  if (inAdmin && can.manage(me.role)) tabs.push(["users", "Users and permissions"], ["audit", "Audit log"], ["org", "Account settings"]);
   const shown = tabs.some(([t]) => t === tab) ? (tab as Tab) : tabs[0][0];
 
   return (
     <div className="app-shell">
       <header className="app-top">
         <a className="brand" {...link(inAdmin ? adminPath : "/app")}><span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC</a>
-        {inAdmin && <span className="panel-tag">Yönetim paneli</span>}
+        {inAdmin && <span className="panel-tag">Admin panel</span>}
         <span className="spacer" />
         <div className="who">
           {adminOK && (inAdmin
-            ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>Uygulamaya dön</button>
-            : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>Yönetim paneli</button>)}
+            ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>Back to app</button>
+            : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>Admin panel</button>)}
           <span className="who-name">{me.org?.name ?? me.email} · {roleLabel(me.role)}</span>
-          <button className="link" onClick={logout}>Çıkış</button>
+          <button className="link" onClick={logout}>Sign out</button>
         </div>
       </header>
       <main className={inAdmin ? "admin" : "user"}>

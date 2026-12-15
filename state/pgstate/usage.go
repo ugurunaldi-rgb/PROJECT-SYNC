@@ -55,9 +55,11 @@ func (db *DB) MonthlyUsage(ctx context.Context, month time.Time) (UsageTotal, []
 	from := MonthStart(month)
 	to := from.AddDate(0, 1, 0)
 	rows, err := db.pool.Query(ctx, `
-		SELECT pair_id, pair_name, count(*), sum(bytes_copied)::bigint, sum(objects_copied)::bigint, sum(objects_deleted)::bigint
-		FROM usage WHERE run_at >= $1 AND run_at < $2 AND org_id = $3
-		GROUP BY pair_id, pair_name ORDER BY sum(bytes_copied) DESC, pair_name`, from, to, OrgOf(ctx))
+		SELECT pair_id, name, count(*), sum(bytes_copied)::bigint, sum(objects_copied)::bigint, sum(objects_deleted)::bigint
+		FROM (SELECT pair_id, bytes_copied, objects_copied, objects_deleted,
+			CASE WHEN pair_id IS NULL AND pair_name = $4 THEN $5 ELSE pair_name END AS name
+			FROM usage WHERE run_at >= $1 AND run_at < $2 AND org_id = $3) u
+		GROUP BY pair_id, name ORDER BY sum(bytes_copied) DESC, name`, from, to, OrgOf(ctx), legacyTransferUsageName, TransferUsageName)
 	if err != nil {
 		return UsageTotal{}, nil, err
 	}
@@ -108,7 +110,11 @@ func (db *DB) LastTransfers(ctx context.Context) (map[int64]LastTransfer, error)
 }
 
 // TransferUsageName is the usage row name of panel drag-and-drop transfers.
-const TransferUsageName = "Sürükle-bırak aktarımları"
+const TransferUsageName = "Drag-and-drop transfers"
+
+// legacyTransferUsageName is the name older transfer rows were stored under;
+// MonthlyUsage reports them as TransferUsageName.
+const legacyTransferUsageName = "S\u00fcr\u00fckle-b\u0131rak aktar\u0131mlar\u0131"
 
 // RecordTransfer meters a one-shot transfer from the panel's file browser
 // (no pair: pair_id is NULL, mode "transfer").
