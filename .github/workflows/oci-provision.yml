@@ -24,19 +24,24 @@ jobs:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
     steps:
       - uses: actions/checkout@v4
+      - name: Check secrets
+        id: chk
+        env: { OCI_KEY: "${{ secrets.OCI_KEY }}" }
+        run: '[ -n "$OCI_TENANCY" ] && [ -n "$OCI_KEY" ] && echo ok=1 >> "$GITHUB_OUTPUT" || echo "OCI secrets not set yet"'
       - name: OCI CLI
+        if: steps.chk.outputs.ok == '1'
         env:
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_KEY: ${{ secrets.OCI_KEY }}
         run: |
-          [ -n "$OCI_TENANCY" ] || { echo "OCI secrets not set"; exit 1; }
           pipx install oci-cli >/dev/null
           mkdir -p ~/.oci && umask 077
           printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
           printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' \
             "$OCI_USER" "$OCI_FINGERPRINT" "$OCI_TENANCY" "$OCI_REGION" ~/.oci/key.pem > ~/.oci/config
       - name: Provision (one pass over sizes and availability domains)
+        if: steps.chk.outputs.ok == '1'
         id: run
         run: |
           set +e
