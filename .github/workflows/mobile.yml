@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
       # Play upload key: ANDROID_KEYSTORE_B64 (base64 keystore), ANDROID_KEYSTORE_PASSWORD,
