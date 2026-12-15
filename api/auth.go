@@ -101,6 +101,19 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*principa
 		if s.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1 {
 			return &principal{actor: "api-token", role: auth.Admin, mfaOK: true}, true
 		}
+		// Mobile apps send their session token as a bearer token (no cookie,
+		// so no CSRF header either).
+		if got != "" {
+			hash := auth.HashToken(got)
+			sess, u, err := s.DB.Session(r.Context(), hash)
+			if err == nil {
+				return &principal{actor: u.Email, role: auth.Role(u.Role), user: &u, tokenHash: hash, mfaOK: sess.MFAOK}, true
+			}
+			if !errors.Is(err, pgstate.ErrUserNotFound) {
+				s.internal(w, err)
+				return nil, false
+			}
+		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="cloudsync"`)
 		fail(w, http.StatusUnauthorized, "invalid token")
 		return nil, false
@@ -205,7 +218,13 @@ type meResponse struct {
 	MFAEnrolled bool         `json:"mfa_enrolled"`
 	MFAOK       bool         `json:"mfa_ok"`
 	Org         *pgstate.Org `json:"org,omitempty"`
+	// SessionToken is returned instead of a cookie to the mobile apps
+	// (request header X-CloudSync-Client: app); they send it as a bearer token.
+	SessionToken string `json:"session_token,omitempty"`
 }
+
+// appClient reports a request from the mobile apps.
+func appClient(r *http.Request) bool { return r.Header.Get("X-CloudSync-Client") == "app" }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -263,9 +282,14 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u pgstate.
 			return
 		}
 	}
-	s.setCookie(w, token)
+	resp := meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, Org: &org}
+	if appClient(r) {
+		resp.SessionToken = token
+	} else {
+		s.setCookie(w, token)
+	}
 	_ = s.DB.Audit(ctx, u.Email, event, "", clientIP(r))
-	writeJSON(w, 200, meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, Org: &org})
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +313,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.clearCookie(w)
+	if !appClient(r) {
+		s.clearCookie(w)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -399,6 +425,43 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit1(r, "user.password", p.user.Email)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteAccount deletes the caller's own user (and the whole account when
+// they are its last user), confirmed with their password.
+func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil {
+		fail(w, http.StatusBadRequest, "not a user session")
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if !auth.CheckPassword(p.user.PasswordHash, in.Password) {
+		fail(w, http.StatusUnauthorized, "password is wrong")
+		return
+	}
+	orgDeleted, err := s.DB.DeleteAccount(r.Context(), p.user.ID)
+	switch {
+	case errors.Is(err, pgstate.ErrLastAdmin):
+		fail(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		s.internal(w, err)
+		return
+	}
+	if !orgDeleted {
+		s.audit1(r, "user.delete_self", p.user.Email)
+		s.announce(r.Context(), "users")
+	}
+	if !appClient(r) {
+		s.clearCookie(w)
+	}
+	writeJSON(w, 200, map[string]bool{"account_deleted": orgDeleted})
 }
 
 // ---- user management (admin) ----

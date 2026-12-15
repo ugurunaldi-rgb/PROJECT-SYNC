@@ -86,3 +86,36 @@ func TestSignupAndTenantIsolation(t *testing.T) {
 		c.do("DELETE", "/api/v1/connections/drive", nil)
 	}
 }
+
+// Users can delete their own account; the last user takes the account along,
+// and the only admin of a company with other users cannot leave it orphaned.
+func TestDeleteOwnAccount(t *testing.T) {
+	srv := setup(t)
+	pw := "a long enough password"
+	signup := func(kind, company string) *browser {
+		b := newBrowser(t, srv)
+		email := fmt.Sprintf("del-%s-%d@example.com", kind, time.Now().UnixNano())
+		if code, me := b.do("POST", "/api/v1/auth/signup", map[string]any{"email": email, "password": pw, "account_type": kind, "company": company}); code != 200 {
+			t.Fatalf("signup: %d %v", code, me)
+		}
+		return b
+	}
+	solo := signup("personal", "")
+	if code, _ := solo.do("DELETE", "/api/v1/auth/account", map[string]string{"password": "wrong password!!"}); code != 401 {
+		t.Fatalf("wrong password: %d", code)
+	}
+	if code, out := solo.do("DELETE", "/api/v1/auth/account", map[string]string{"password": pw}); code != 200 || out["account_deleted"] != true {
+		t.Fatalf("delete: %d %v", code, out)
+	}
+	if code, _ := solo.do("GET", "/api/v1/auth/me", nil); code != 401 {
+		t.Fatalf("me after delete: %d", code)
+	}
+
+	co := signup("company", fmt.Sprintf("Del Co %d", time.Now().UnixNano()))
+	if code, out := co.do("POST", "/api/v1/users", map[string]any{"email": fmt.Sprintf("member-%d@example.com", time.Now().UnixNano()), "password": pw, "role": "viewer"}); code != 201 {
+		t.Fatalf("add user: %d %v", code, out)
+	}
+	if code, _ := co.do("DELETE", "/api/v1/auth/account", map[string]string{"password": pw}); code != 409 {
+		t.Fatalf("last admin: %d", code)
+	}
+}

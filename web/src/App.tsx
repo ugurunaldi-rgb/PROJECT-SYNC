@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, can, Unauthorized, type Me, type Org } from "./api";
 import { AuthPage, MFA } from "./Login";
 import Landing from "./Landing";
+import Privacy from "./Privacy";
 import Clouds from "./Clouds";
 import { go, link, usePath } from "./nav";
 import { startLive, stopLive, useLive } from "./live";
@@ -43,10 +44,33 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
+// Delete your own account (the last user takes the whole account along).
+function DeleteAccount({ onDeleted, onError }: { onDeleted: () => void; onError: (e: unknown) => void }) {
+  const [pw, setPw] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!window.confirm("Delete your account? If you are its last user, all its syncs and cloud connections are deleted too. Files in your clouds are not touched. This can't be undone.")) return;
+    try {
+      await api.deleteAccount(pw);
+      onDeleted();
+    } catch (err) {
+      onError(err);
+    }
+  };
+  return (
+    <form className="card add" onSubmit={submit}>
+      <h2>Delete account</h2>
+      <p className="muted">Permanently delete your PROJECT SYNC account. Enter your password to confirm.</p>
+      <div className="grid">
+        <label>Password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+      </div>
+      <button type="submit" className="danger">Delete my account</button>
+    </form>
+  );
+}
+
 // "Install the app" card: Android/desktop Chrome offer a prompt; iOS needs
 // Share -> Add to Home Screen.
-// window.PSApp: present inside the Android app (android/).
-const psApp = (window as unknown as { PSApp?: { info: () => string; changeServer: () => void } }).PSApp;
 type InstallEvent = Event & { prompt: () => Promise<void> };
 let installEvent: InstallEvent | null = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e as InstallEvent; });
@@ -59,13 +83,6 @@ function InstallApp() {
     return () => window.removeEventListener("beforeinstallprompt", on);
   }, []);
   if (window.matchMedia("(display-mode: standalone)").matches) return null;
-  if (psApp) return (
-    <section className="card">
-      <h2>📱 PROJECT SYNC app</h2>
-      <p className="muted">Connected server: <code>{(JSON.parse(psApp.info()) as { server?: string }).server}</code></p>
-      <button className="secondary" onClick={() => psApp?.changeServer()}>Change server address</button>
-    </section>
-  );
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section className="card">
@@ -156,6 +173,7 @@ export default function App() {
   };
 
   if (path === "/" || path === "") return <Landing signedIn={!!me?.mfa_ok} />;
+  if (path === "/privacy") return <Privacy />;
   if (me === undefined) return <p className="muted center">Loading…</p>;
   const isSignup = path === "/signup" || path === "/kayit";
   const isLogin = path === "/login" || path === "/giris";
@@ -207,7 +225,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account onError={handle} /></>}
+        {shown === "account" && <><InstallApp /><Account onError={handle} /><DeleteAccount onDeleted={() => { setMe(null); go("/"); }} onError={handle} /></>}
       </main>
     </div>
   );

@@ -218,3 +218,58 @@ func TestLoginRateLimit(t *testing.T) {
 		t.Fatalf("not rate limited: %d", code)
 	}
 }
+
+// The mobile apps get a session token instead of a cookie and send it as a
+// bearer token; logging out ends it.
+func TestAppSessionToken(t *testing.T) {
+	srv := setup(t)
+	email, pw := mkUser(t, "viewer")
+	appCall := func(method, path, tok string, body any) (int, map[string]any) {
+		t.Helper()
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, srv.URL+path, &buf)
+		req.Header.Set("X-CloudSync-Client", "app")
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if len(resp.Cookies()) > 0 {
+			t.Fatalf("%s %s set a cookie for the app", method, path)
+		}
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	code, me := appCall("POST", "/api/v1/auth/login", "", map[string]string{"email": email, "password": pw})
+	tok, _ := me["session_token"].(string)
+	if code != 200 || tok == "" {
+		t.Fatalf("login: %d %v", code, me)
+	}
+	if code, _ := appCall("GET", "/api/v1/pairs", tok, nil); code != 401 { // MFA still pending
+		t.Fatalf("pairs before mfa: %d", code)
+	}
+	_, setup := appCall("POST", "/api/v1/auth/mfa/setup", tok, nil) // no CSRF header needed
+	otp, _ := auth.TOTPCode(setup["secret"].(string), time.Now())
+	if code, me := appCall("POST", "/api/v1/auth/mfa/verify", tok, map[string]string{"code": otp}); code != 200 || me["mfa_ok"] != true {
+		t.Fatalf("verify: %d %v", code, me)
+	}
+	if code, _ := appCall("GET", "/api/v1/pairs", tok, nil); code != 200 {
+		t.Fatalf("pairs: %d", code)
+	}
+	if code, _ := appCall("POST", "/api/v1/auth/logout", tok, nil); code >= 300 {
+		t.Fatalf("logout: %d", code)
+	}
+	if code, _ := appCall("GET", "/api/v1/auth/me", tok, nil); code != 401 {
+		t.Fatalf("me after logout: %d", code)
+	}
+	if code, _ := appCall("GET", "/api/v1/auth/me", "wrong-token", nil); code != 401 {
+		t.Fatalf("bad token: %d", code)
+	}
+}

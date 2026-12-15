@@ -1,0 +1,163 @@
+import * as SecureStore from "expo-secure-store";
+import Constants from "expo-constants";
+
+// Client for the PROJECT SYNC REST API. The app is its own client, separate
+// from the website: it signs in with a session token (no cookies) and sends
+// it as a bearer token. The token lives in the device's secure storage.
+
+export const DEFAULT_SERVER: string = (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? "https://app.projectsync.io";
+
+const TOKEN = "ps.session";
+const SERVER = "ps.server";
+
+let token: string | null = null;
+let server = DEFAULT_SERVER;
+
+export async function loadSession() {
+  token = await SecureStore.getItemAsync(TOKEN);
+  server = (await SecureStore.getItemAsync(SERVER)) || DEFAULT_SERVER;
+  return { token, server };
+}
+
+export function getServer() { return server; }
+export function getToken() { return token; }
+
+export async function setServer(url: string) {
+  let u = url.trim().replace(/\/+$/, "");
+  if (u && !/^https?:\/\//i.test(u)) u = "https://" + u;
+  server = u || DEFAULT_SERVER;
+  if (u && u !== DEFAULT_SERVER) await SecureStore.setItemAsync(SERVER, u);
+  else await SecureStore.deleteItemAsync(SERVER);
+}
+
+async function saveToken(t: string | null) {
+  token = t;
+  if (t) await SecureStore.setItemAsync(TOKEN, t);
+  else await SecureStore.deleteItemAsync(TOKEN);
+}
+
+export class Unauthorized extends Error {}
+
+export type Role = "admin" | "operator" | "viewer";
+export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; org?: Org; session_token?: string }
+export type ConnKind = string;
+export interface Connection {
+  name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
+  health?: "ok" | "reauth" | "error"; health_error?: string; access?: "read" | "write"; root?: string;
+}
+export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
+export interface TransferItem { path: string; dir: boolean }
+export interface Transfer {
+  id: string;
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
+  files: number; files_done: number; skipped: number; bytes: number; bytes_done: number;
+  current?: string; errors?: string[]; started: string; finished?: string;
+}
+export interface Pair {
+  name: string; source: string; destination: string; source_endpoint?: string; destination_endpoint?: string;
+  delete_missing: boolean; max_delete: number; every_seconds: number; cron?: string; next_run_at?: string; enabled: boolean;
+  last_synced_at?: string; last_status?: string; last_error?: string;
+  source_connection?: string; destination_connection?: string; source_folder?: string; destination_folder?: string;
+  mode?: string; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
+}
+
+export const can = {
+  operate: (r: Role) => r === "admin" || r === "operator",
+  manage: (r: Role) => r === "admin",
+};
+
+const browsableKinds = ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login"];
+export const browsable = (k: ConnKind) => browsableKinds.includes(k);
+
+export const kindLabel: Record<string, string> = {
+  onedrive_oauth: "OneDrive", onedrive_app: "Microsoft 365", gdrive_oauth: "Google Drive", dropbox_oauth: "Dropbox", box_oauth: "Box",
+  s3_keys: "Amazon S3", s3_role: "Amazon S3", gcs_service_account: "Google Cloud Storage", azblob_connstr: "Azure Blob Storage",
+  ftp_login: "FTP server", sftp_login: "SFTP server", encryption_key: "Encryption key",
+};
+export const signInKind: Record<string, "microsoft" | "google" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
+
+export function fmtBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  const u = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i]}`;
+}
+
+const headers = (json: boolean): Record<string, string> => {
+  const h: Record<string, string> = { "X-CloudSync-Client": "app", Accept: "application/json" };
+  if (json) h["Content-Type"] = "application/json";
+  if (token) h.Authorization = `Bearer ${token}`;
+  return h;
+};
+
+export const url = (path: string) => `${server}/api/v1${path}`;
+export const authHeaders = () => headers(false);
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url(path), { method, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new Error(`Can't reach ${server.replace(/^https?:\/\//, "")}. Check your internet connection.`);
+  }
+  const text = await res.text();
+  let data: unknown = undefined;
+  try { data = text ? JSON.parse(text) : undefined; } catch { /* not JSON */ }
+  if (res.status === 401) throw new Unauthorized((data as { error?: string })?.error ?? "Please sign in again");
+  if (!res.ok) throw new Error((data as { error?: string })?.error ?? `Request failed (HTTP ${res.status})`);
+  return data as T;
+}
+
+const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
+const c = (name: string) => `/connections/${encodeURIComponent(name)}`;
+
+export const api = {
+  async login(email: string, password: string) {
+    const me = await call<Me>("POST", "/auth/login", { email, password });
+    await saveToken(me.session_token ?? null);
+    return me;
+  },
+  async signup(email: string, password: string, account_type: "personal" | "company", company: string) {
+    const me = await call<Me>("POST", "/auth/signup", { email, password, account_type, company });
+    await saveToken(me.session_token ?? null);
+    return me;
+  },
+  async logout() {
+    await call<void>("POST", "/auth/logout").catch(() => undefined);
+    await saveToken(null);
+  },
+  forget: () => saveToken(null),
+  me: () => call<Me>("GET", "/auth/me"),
+  mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
+  mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
+  async deleteAccount(password: string) {
+    const r = await call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password });
+    await saveToken(null);
+    return r;
+  },
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
+  deleteConnection: (name: string) => call<void>("DELETE", c(name)),
+  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
+  reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
+  browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
+  transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+  cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
+  uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
+  downloadURL: (conn: string, path: string) => url(`${c(conn)}/download?path=${encodeURIComponent(path)}`),
+  pairs: () => call<Pair[]>("GET", "/pairs"),
+  createPair: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
+  updatePair: (pair: Pair) => {
+    const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
+    return call<Pair>("PUT", p(name), { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side });
+  },
+  removePair: (name: string) => call<void>("DELETE", p(name)),
+  runPair: (name: string) => call<{ queued: boolean }>("POST", `${p(name)}/run`),
+};
