@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
 import { formatBytes } from "./Usage";
 import { kindLabel } from "./Connections";
@@ -343,6 +344,13 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
       if (cs.length) setLoc({ left: home(cs[0]), right: home(cs[Math.min(1, cs.length - 1)]) });
     }, onError);
   }, [onError]);
+  // A cloud added or removed elsewhere (website, app): keep open folders.
+  useLive(["connections"], () => api.connections().then((r) => {
+    const cs = r.connections.filter((c) => browsable(c.kind));
+    setConns(cs);
+    const keep = (l: Loc, i: number) => cs.some((c) => c.name === l.conn) || !cs.length ? l : { conn: cs[Math.min(i, cs.length - 1)].name, path: cs[Math.min(i, cs.length - 1)].root ?? "" };
+    setLoc((x) => ({ left: keep(x.left, 0), right: keep(x.right, 1) }));
+  }, onError));
 
   const poll = useCallback(() => api.transfers().then((r) => {
     setTransfers(r.transfers);
@@ -358,6 +366,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
       }
     }
   }, onError), [onError]);
+  useLive(["transfers"], poll);
   const active = transfers.some((t) => !t.finished);
   useEffect(() => {
     poll();

@@ -3,3 +3,9 @@
 *.test
 coverage.out
 .env
+
+# Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties

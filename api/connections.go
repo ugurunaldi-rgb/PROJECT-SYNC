@@ -285,6 +285,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	if u, err := s.DB.UserByEmail(ctx, actor); err == nil && u.OrgID == c.OrgID && u.Role != string(auth.Admin) {
 		_ = s.DB.GrantAccess(ctx, u.ID, c.ID, pgstate.AccessWrite)
 	}
+	s.announce(ctx, "connections") // e.g. signed in on a phone's browser: the app updates
 	back("connected", c.Name)
 }
 

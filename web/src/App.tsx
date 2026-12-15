@@ -4,6 +4,7 @@ import { AuthPage, MFA } from "./Login";
 import Landing from "./Landing";
 import Clouds from "./Clouds";
 import { go, link, usePath } from "./nav";
+import { startLive, stopLive, useLive } from "./live";
 import Pairs from "./Pairs";
 import Users, { roleLabel } from "./Users";
 import Audit from "./Audit";
@@ -44,6 +45,8 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
 
 // "Install the app" card: Android/desktop Chrome offer a prompt; iOS needs
 // Share -> Add to Home Screen.
+// window.PSApp: present inside the Android app (android/).
+const psApp = (window as unknown as { PSApp?: { info: () => string; changeServer: () => void } }).PSApp;
 type InstallEvent = Event & { prompt: () => Promise<void> };
 let installEvent: InstallEvent | null = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e as InstallEvent; });
@@ -56,6 +59,13 @@ function InstallApp() {
     return () => window.removeEventListener("beforeinstallprompt", on);
   }, []);
   if (window.matchMedia("(display-mode: standalone)").matches) return null;
+  if (psApp) return (
+    <section className="card">
+      <h2>📱 PROJECT SYNC uygulaması</h2>
+      <p className="muted">Bağlı sunucu: <code>{(JSON.parse(psApp.info()) as { server?: string }).server}</code></p>
+      <button className="secondary" onClick={() => psApp?.changeServer()}>Sunucu adresini değiştir</button>
+    </section>
+  );
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section className="card">
@@ -122,6 +132,11 @@ export default function App() {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t) setTab(t as Tab);
   }, [path]);
+
+  useEffect(() => {
+    if (me?.mfa_ok) startLive(); else stopLive();
+  }, [me?.mfa_ok]);
+  useLive(["org", "users"], () => { if (me?.mfa_ok) api.me().then(setMe, () => undefined); });
 
   const handle = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) setMe(null);

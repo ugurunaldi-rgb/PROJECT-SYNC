@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLive } from "./live";
 import { api, browsable, can, signInKind, type Connection, type Role } from "./api";
 import { kindLabel } from "./Connections";
 import { go } from "./nav";
@@ -23,6 +24,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     setList(r.connections.filter((c) => browsable(c.kind) || c.kind === "onedrive_app"));
     setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in, box: !!r.box_sign_in });
   }, onError), [onError]);
+  useLive(["connections"], load);
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);

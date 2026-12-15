@@ -82,7 +82,17 @@ func (s *Server) need(action auth.Action, h http.HandlerFunc) http.Handler {
 		if p.user != nil {
 			org = p.user.OrgID
 		}
-		h(w, r.WithContext(pgstate.WithOrg(ctx, org)))
+		r = r.WithContext(pgstate.WithOrg(ctx, org))
+		topic := changeTopic(r)
+		if topic == "" {
+			h(w, r)
+			return
+		}
+		sw := &statusWriter{ResponseWriter: w}
+		h(sw, r)
+		if sw.code < 300 {
+			s.announce(r.Context(), topic)
+		}
 	})
 }
 

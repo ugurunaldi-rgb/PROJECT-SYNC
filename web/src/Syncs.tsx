@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Role } from "./api";
 
 // Customer "Senkronlar": pick two folders, a frequency and a direction.
@@ -109,6 +110,8 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const load = useCallback(() => api.pairs().then(setPairs, onError), [onError]);
+  useLive(["pairs"], load);
+  useLive(["connections"], () => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError));
   useEffect(() => {
     load();
     api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError);
