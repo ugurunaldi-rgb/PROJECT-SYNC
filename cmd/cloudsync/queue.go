@@ -343,7 +343,8 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 			ClientSecret: os.Getenv("CLOUDSYNC_DROPBOX_APP_SECRET")},
 		BoxCloud: connections.BoxApp{ClientID: os.Getenv("CLOUDSYNC_BOX_CLIENT_ID"),
 			ClientSecret: os.Getenv("CLOUDSYNC_BOX_CLIENT_SECRET")},
-		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT")}
+		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT"),
+		AllowPrivateHosts: os.Getenv("CLOUDSYNC_ALLOW_PRIVATE_HOSTS") == "1"}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
 		m.MS.RedirectURL = pub + "/api/v1/connections/oauth/callback"
 		m.Google.RedirectURL = m.MS.RedirectURL

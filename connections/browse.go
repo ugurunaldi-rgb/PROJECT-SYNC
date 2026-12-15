@@ -20,7 +20,7 @@ var ErrNeedFolder = errors.New("choose a bucket or folder first")
 // Browsable reports whether the file browser can open a connection kind.
 func Browsable(kind string) bool {
 	switch kind {
-	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount:
+	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount, FTPLogin, SFTPLogin:
 		return true
 	}
 	return false
@@ -62,6 +62,8 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		uri, rel = "dropbox://root/", p
 	case BoxOAuth:
 		uri, rel = "box://root/", p
+	case FTPLogin, SFTPLogin:
+		uri, rel = Scheme(c.Kind)+"://root/", p
 	case S3Keys, S3Role, AzureConnStr, GCSAccount:
 		if p == "" {
 			return nil, "", ErrNeedFolder
@@ -179,6 +181,8 @@ func URIFor(kind, folder string) (string, error) {
 		return "dropbox://root/" + p, nil
 	case BoxOAuth:
 		return "box://root/" + p, nil
+	case FTPLogin, SFTPLogin:
+		return Scheme(kind) + "://root/" + p, nil
 	case S3Keys, S3Role, AzureConnStr:
 		if p == "" {
 			return "", ErrNeedFolder
@@ -202,6 +206,8 @@ func FolderOf(kind, uri string) (string, bool) {
 		rest, found = strings.CutPrefix(uri, "dropbox://root/")
 	case BoxOAuth:
 		rest, found = strings.CutPrefix(uri, "box://root/")
+	case FTPLogin, SFTPLogin:
+		rest, found = strings.CutPrefix(uri, Scheme(kind)+"://root/")
 	case S3Keys, S3Role, AzureConnStr:
 		rest, found = strings.CutPrefix(uri, Scheme(kind)+"://")
 		if i := strings.IndexAny(rest, "?#"); i >= 0 {

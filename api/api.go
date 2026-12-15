@@ -269,6 +269,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("PUT /api/v1/connections/{name}/upload", s.need(auth.Operate, s.upload))
+	api.Handle("GET /api/v1/connections/{name}/download", s.need(auth.Read, s.download))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
@@ -304,6 +306,10 @@ func secureHeaders(h http.Handler) http.Handler {
 
 func limitBody(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/upload") {
+			h.ServeHTTP(w, r) // file uploads stream to the cloud (any size)
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		h.ServeHTTP(w, r)
 	})

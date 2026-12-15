@@ -132,6 +132,9 @@ func (s *Server) createConn(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, pgstate.ErrConnExists):
 		fail(w, http.StatusConflict, err.Error())
 		return
+	case errors.Is(err, connections.ErrConnect):
+		fail(w, http.StatusBadRequest, err.Error())
+		return
 	case err != nil:
 		s.internal(w, err)
 		return

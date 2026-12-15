@@ -1,0 +1,212 @@
+package api
+
+import (
+	"archive/zip"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
+)
+
+// Transfers between a user's own computer and a connection, through the
+// browser. Content streams straight through this server (ADR-0002): an
+// upload's request body goes into the cloud's Put, a download is the cloud's
+// Get copied into the response; nothing is written to our disk.
+//
+//	PUT /api/v1/connections/{name}/upload?path=FOLDER&name=REL/FILE   body = file
+//	GET /api/v1/connections/{name}/download?path=FILE_OR_FOLDER        file, or .zip of a folder
+
+// maxZipFiles caps a folder download.
+const maxZipFiles = 20000
+
+// cleanRel checks a file name sent by the browser (may hold sub-folders of a
+// dropped folder) and returns it '/'-separated, without "." or "..".
+func cleanRel(name string) (string, bool) {
+	name = strings.Trim(strings.ReplaceAll(name, "\\", "/"), "/")
+	if name == "" || len(name) > 1024 {
+		return "", false
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, "\x00\r\n") {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	conn, folder := r.PathValue("name"), strings.Trim(r.URL.Query().Get("path"), "/")
+	rel, ok := cleanRel(r.URL.Query().Get("name"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid file name")
+		return
+	}
+	if _, ok := s.allowed(w, r, conn, path.Join(folder, rel), pgstate.AccessWrite); !ok {
+		return
+	}
+	dst, base, err := s.Conns.OpenAt(r.Context(), conn, folder)
+	if !s.openOK(w, err) {
+		return
+	}
+	key, _, err := transfer.FreeKey(r.Context(), dst, path.Join(base, rel), -1)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	size := r.ContentLength
+	if size < 0 {
+		size = -1
+	}
+	cr := &countingReader{r: r.Body}
+	o, err := dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if s.Transfers != nil && s.Transfers.Meter != nil {
+		_ = s.Transfers.Meter(r.Context(), cr.n, 1)
+	}
+	browserPath := path.Join(folder, strings.TrimPrefix(strings.TrimPrefix(key, base), "/"))
+	s.audit1(r, "upload", conn+":/"+browserPath)
+	writeJSON(w, http.StatusCreated, map[string]any{"path": browserPath, "size": o.Size, "renamed": key != path.Join(base, rel)})
+}
+
+// openOK writes the error of Conns.OpenAt, if any.
+func (s *Server) openOK(w http.ResponseWriter, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, connections.ErrNeedFolder):
+		fail(w, http.StatusBadRequest, err.Error())
+	default:
+		fail(w, http.StatusBadGateway, err.Error())
+	}
+	return false
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n += int64(n)
+	return n, err
+}
+
+func attachment(name string) string {
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+		return v
+	}
+	return "attachment"
+}
+
+func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	conn, p := r.PathValue("name"), strings.Trim(r.URL.Query().Get("path"), "/")
+	if _, ok := s.allowed(w, r, conn, p, pgstate.AccessRead); !ok {
+		return
+	}
+	src, key, err := s.Conns.OpenAt(r.Context(), conn, p)
+	if errors.Is(err, connections.ErrNeedFolder) {
+		fail(w, http.StatusBadRequest, "choose a file or folder to download")
+		return
+	}
+	if !s.openOK(w, err) {
+		return
+	}
+	ctx := r.Context()
+	name := path.Base("/" + p)
+	if p == "" {
+		name = conn
+	}
+	if key != "" {
+		rc, o, err := src.Get(ctx, key, nil)
+		if err == nil {
+			defer rc.Close()
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", attachment(name))
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if o.Size >= 0 {
+				w.Header().Set("Content-Length", strconv.FormatInt(o.Size, 10))
+			}
+			n, _ := io.Copy(w, rc)
+			s.meterDownload(r, n, 1, conn, p)
+			return
+		}
+		if !errors.Is(err, provider.ErrNotFound) {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
+	// A folder: stream it as a zip.
+	prefix := ""
+	if key != "" {
+		prefix = key + "/"
+	}
+	objs, err := provider.ListAll(ctx, src, prefix)
+	switch {
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	case len(objs) == 0:
+		fail(w, http.StatusNotFound, "no such file or folder")
+		return
+	case len(objs) > maxZipFiles:
+		fail(w, http.StatusBadRequest, "folder has more than "+strconv.Itoa(maxZipFiles)+" files; download a sub-folder or sync it to another cloud")
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", attachment(name+".zip"))
+	zw := zip.NewWriter(w)
+	var total int64
+	var files int64
+	for _, o := range objs {
+		if o.IsDir {
+			continue
+		}
+		rc, _, err := src.Get(ctx, o.Path, nil)
+		if err != nil {
+			log.Printf("download %s:%s: %v", conn, o.Path, err)
+			panic(http.ErrAbortHandler) // the browser shows a failed download, not a broken zip
+		}
+		fw, err := zw.CreateHeader(&zip.FileHeader{Name: strings.TrimPrefix(o.Path, prefix), Method: zip.Store, Modified: o.ModTime})
+		if err == nil {
+			var n int64
+			n, err = io.Copy(fw, rc)
+			total += n
+		}
+		rc.Close()
+		if err != nil {
+			s.meterDownload(r, total, files, conn, p)
+			panic(http.ErrAbortHandler)
+		}
+		files++
+	}
+	zw.Close()
+	s.meterDownload(r, total, files, conn, p)
+}
+
+func (s *Server) meterDownload(r *http.Request, bytes, files int64, conn, p string) {
+	if s.Transfers != nil && s.Transfers.Meter != nil && bytes > 0 {
+		_ = s.Transfers.Meter(r.Context(), bytes, files)
+	}
+	s.audit1(r, "download", conn+":/"+p)
+}
