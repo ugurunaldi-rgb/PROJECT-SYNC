@@ -1,0 +1,59 @@
+# Keeps asking Oracle Cloud for a free Ampere A1 server until one is created
+# (Always Free A1 capacity in Frankfurt is often full). Runs deploy/oci/provision.sh
+# once per schedule; when the server exists it sends an ntfy message and turns itself off.
+# Secrets: OCI_USER, OCI_TENANCY, OCI_FINGERPRINT, OCI_KEY (API signing key, PEM),
+# OCI_REGION, NTFY_URL, SSH_PUB.
+name: oci-provision
+on:
+  schedule: [{ cron: "*/15 * * * *" }]
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+concurrency: { group: oci-provision, cancel-in-progress: false }
+jobs:
+  provision:
+    if: github.repository == 'ugurunaldi-rgb/PROJECT-SYNC'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+      OCI_REGION: ${{ secrets.OCI_REGION }}
+      NTFY_URL: ${{ secrets.NTFY_URL }}
+      SSH_PUB: ${{ secrets.SSH_PUB }}
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        id: chk
+        env: { OCI_KEY: "${{ secrets.OCI_KEY }}" }
+        run: '[ -n "$OCI_TENANCY" ] && [ -n "$OCI_KEY" ] && echo ok=1 >> "$GITHUB_OUTPUT" || echo "OCI secrets not set yet"'
+      - name: OCI CLI
+        if: steps.chk.outputs.ok == '1'
+        env:
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+        run: |
+          pipx install oci-cli >/dev/null
+          mkdir -p ~/.oci && umask 077
+          printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=%s\n' \
+            "$OCI_USER" "$OCI_FINGERPRINT" "$OCI_TENANCY" "$OCI_REGION" ~/.oci/key.pem > ~/.oci/config
+      - name: Provision (one pass over sizes and availability domains)
+        if: steps.chk.outputs.ok == '1'
+        id: run
+        run: |
+          set +e
+          TRIES=1 bash deploy/oci/provision.sh 2>&1 | tee out.txt
+          code=${PIPESTATUS[0]}
+          [ $code -eq 75 ] && exit 0
+          [ $code -eq 0 ] && echo "done=1" >> "$GITHUB_OUTPUT"
+          exit $code
+      - name: Notify and stop retrying
+        if: steps.run.outputs.done == '1'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          msg=$(grep '== ready' out.txt | sed 's/== ready: //')
+          [ -n "$NTFY_URL" ] && curl -fsS -d "PROJECT SYNC Oracle sunucusu hazir: $msg" "$NTFY_URL" >/dev/null || true
+          gh workflow disable oci-provision.yml -R "$GITHUB_REPOSITORY"
