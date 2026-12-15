@@ -3,6 +3,7 @@ import { useLive } from "./live";
 import { api, browsable, can, signInKind, type Connection, type Role } from "./api";
 import { kindLabel } from "./Connections";
 import { go } from "./nav";
+import ServerForm from "./ServerForm";
 
 // Customer-facing "Bulutlarım": connect a cloud by signing in, see health, reconnect.
 const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string; color: string; base: string }[] = [
@@ -12,7 +13,7 @@ const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string
   { id: "box", label: "Box", color: "#0061d5", base: "Box" },
 ];
 
-const color: Record<string, string> = { onedrive_oauth: "#0078d4", onedrive_app: "#038387", gdrive_oauth: "#1fa463", dropbox_oauth: "#0061ff", box_oauth: "#0061d5", s3_keys: "#ff9900", s3_role: "#ff9900", azblob_connstr: "#0089d6" };
+const color: Record<string, string> = { onedrive_oauth: "#0078d4", onedrive_app: "#038387", gdrive_oauth: "#1fa463", dropbox_oauth: "#0061ff", box_oauth: "#0061d5", s3_keys: "#ff9900", s3_role: "#ff9900", azblob_connstr: "#0089d6", ftp_login: "#6e7781", sftp_login: "#24292f" };
 
 export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [list, setList] = useState<Connection[] | null>(null);
@@ -89,6 +90,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                   {c.access === "read" && <span className="badge">yalnızca görüntüleme</span>}
                   <span className="spacer" />
                   {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>Yeniden bağlan</button>}
+                  {operate && (c.kind === "ftp_login" || c.kind === "sftp_login") && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>Test et</button>}
                   {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>Kaldır</button>}
                 </div>
               </div>
@@ -112,6 +114,12 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
               );
             })}
           </div>
+          {can.manage(role) && list && (
+            <details className="server-add">
+              <summary>FTP / SFTP sunucusu bağla</summary>
+              <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" bağlandı. Artık Dosyalar ekranında görebilirsiniz.`); load(); }} />
+            </details>
+          )}
           {can.manage(role) && (
             <p className="hint">Amazon S3, Azure Blob veya Google Cloud Storage için erişim anahtarı ile bağlantıyı{" "}
               <button className="link" onClick={() => go("/yonetim?tab=connections")}>Yönetim paneli → Bağlantılar</button> bölümünden ekleyin.</p>

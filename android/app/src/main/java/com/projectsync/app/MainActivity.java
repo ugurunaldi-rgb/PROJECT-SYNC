@@ -1,6 +1,7 @@
 package com.projectsync.app;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -11,8 +12,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.Toast;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -72,6 +75,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "PSApp");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
+        web.setDownloadListener(this::download);
 
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -113,6 +117,25 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         CookieManager.getInstance().flush(); // stay signed in
+    }
+
+    /** File downloads from the server go to Downloads, with the session cookie. */
+    private void download(String url, String ua, String disposition, String mime, long length) {
+        Uri u = Uri.parse(url);
+        if (!ours(u)) return;
+        String name = URLUtil.guessFileName(url, disposition, mime);
+        DownloadManager.Request req = new DownloadManager.Request(u)
+                .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url))
+                .addRequestHeader("User-Agent", ua)
+                .setMimeType(mime)
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name);
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        if (dm != null) {
+            dm.enqueue(req);
+            Toast.makeText(this, name + " indiriliyor", Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** True when url is on the configured server (or the bundled setup page). */

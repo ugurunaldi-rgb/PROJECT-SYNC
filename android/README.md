@@ -11,7 +11,7 @@ other at once through the server's live event stream (`GET /api/v1/events`).
   browser, since Google refuses sign-in inside apps' web views. The OAuth
   redirect URI registered with each provider must be reachable from the
   phone, so this needs the server's public HTTPS address.
-- `<input type=file>` works (uploads from the phone).
+- `<input type=file>` works (uploads from the phone); downloads go to the Downloads folder.
 
 Build: `gradle -p android assembleRelease` (JDK 17+, Android SDK 36).
 CI (`.github/workflows/android.yml`) builds every change and publishes

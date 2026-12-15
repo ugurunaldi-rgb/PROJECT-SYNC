@@ -434,3 +434,9 @@ func freeKey(ctx context.Context, dst provider.Provider, f file) (key string, sa
 	}
 	return "", false, errors.New("too many copies with this name at the destination")
 }
+
+// FreeKey picks where an upload of size bytes to key goes: key if free,
+// same=true if a file of that size is already there, else "name (2).ext"...
+func FreeKey(ctx context.Context, dst provider.Provider, key string, size int64) (string, bool, error) {
+	return freeKey(ctx, dst, file{dstKey: key, size: size})
+}
