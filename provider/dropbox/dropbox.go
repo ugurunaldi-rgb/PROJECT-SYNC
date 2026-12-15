@@ -503,3 +503,17 @@ func Account(ctx context.Context, hc *http.Client, api string) string {
 	}
 	return a.Email
 }
+
+// Space reports the account's used and allocated storage.
+func (s *Store) Space(ctx context.Context) (provider.Space, error) {
+	var u struct {
+		Used       int64 `json:"used"`
+		Allocation struct {
+			Allocated int64 `json:"allocated"`
+		} `json:"allocation"`
+	}
+	if err := s.rpc(ctx, "/users/get_space_usage", nil, &u); err != nil {
+		return provider.Space{}, err
+	}
+	return provider.Space{Used: u.Used, Total: u.Allocation.Allocated}, nil
+}

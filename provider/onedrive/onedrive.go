@@ -572,3 +572,17 @@ func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, err
 	}
 	return out, nil
 }
+
+// Space reports the drive's quota.
+func (s *Store) Space(ctx context.Context) (provider.Space, error) {
+	var d struct {
+		Quota struct {
+			Used  int64 `json:"used"`
+			Total int64 `json:"total"`
+		} `json:"quota"`
+	}
+	if err := s.call(ctx, http.MethodGet, s.drive+"?$select=quota", nil, nil, &d); err != nil {
+		return provider.Space{}, err
+	}
+	return provider.Space{Used: d.Quota.Used, Total: d.Quota.Total}, nil
+}
