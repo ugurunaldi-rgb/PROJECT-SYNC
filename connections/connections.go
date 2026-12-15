@@ -49,6 +49,8 @@ const (
 	GCSAccount    = "gcs_service_account" // Google Cloud service account key and/or impersonation (MVP-SPEC §6)
 	DropboxOAuth  = "dropbox_oauth"       // a user's Dropbox sign-in (refresh token)
 	BoxOAuth      = "box_oauth"           // a user's Box sign-in (rotating refresh token)
+	FTPLogin      = "ftp_login"           // FTP / FTPS server, user name and password
+	SFTPLogin     = "sftp_login"          // SFTP (SSH) server, password or private key
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -68,6 +70,10 @@ func Scheme(kind string) string {
 		return "box"
 	case GCSAccount:
 		return "gs"
+	case FTPLogin:
+		return "ftp"
+	case SFTPLogin:
+		return "sftp"
 	}
 	return ""
 }
@@ -81,6 +87,9 @@ type Secret struct {
 	ConnectionString   string `json:"connection_string,omitempty"`
 	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
 	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
+	Password           string `json:"password,omitempty"`             // FTP / SFTP
+	PrivateKey         string `json:"private_key,omitempty"`          // SFTP, PEM
+	Passphrase         string `json:"passphrase,omitempty"`           // of an encrypted private_key
 }
 
 // decodeKey parses an encryption key (standard or URL base64, 32 bytes).
@@ -168,6 +177,9 @@ type Manager struct {
 	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
 	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
 	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
+	// AllowPrivateHosts lets FTP/SFTP connections reach private networks
+	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
+	AllowPrivateHosts bool
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -226,7 +238,8 @@ func Validate(in Input) error {
 	}
 	for k := range in.Meta {
 		switch k {
-		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id", "kms_key_arn":
+		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id", "kms_key_arn",
+			"host", "port", "username", "folder", "tls", "tls_insecure", "host_key":
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -290,6 +303,8 @@ func Validate(in Input) error {
 		if _, err := parseServiceAccount(in.Secret.ServiceAccountJSON); err != nil {
 			return err
 		}
+	case FTPLogin, SFTPLogin:
+		return validateRemote(in)
 	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
@@ -333,6 +348,11 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 		}
 		if imp := c.Meta["impersonate"]; imp != "" {
 			c.Meta["account"] = imp
+		}
+	}
+	if in.Kind == FTPLogin || in.Kind == SFTPLogin {
+		if err := m.prepareRemote(ctx, &c, in.Secret); err != nil {
+			return c, fmt.Errorf("%w: %w", ErrConnect, err)
 		}
 	}
 	id, err := m.DB.CreateConnection(ctx, c)
@@ -407,6 +427,8 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 		st := dropbox.New(oauth2.NewClient(ctx, ts), u.Path)
 		st.SetEndpoint(cmp.Or(endpoint, m.DropboxAPI))
 		return st, nil
+	case FTPLogin, SFTPLogin:
+		return m.openRemote(c, sec, u)
 	case BoxOAuth:
 		if m.BoxCloud.ClientID == "" {
 			return nil, errors.New("Box connections need CLOUDSYNC_BOX_CLIENT_ID/SECRET on the worker")
@@ -607,6 +629,8 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 			return c, errors.New("Box sign-in is not configured on the server")
 		}
 		ts = m.refreshing(ctx, c, sec, m.boxConfig())
+	case FTPLogin, SFTPLogin:
+		return m.checkRemote(ctx, c, sec)
 	default:
 		return c, ErrNotCheckable
 	}

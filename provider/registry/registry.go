@@ -5,6 +5,7 @@
 //	or onedrive://DRIVE_ID/folder,
 //	gdrive://root/folder or gdrive://FOLDER_OR_SHARED_DRIVE_ID/folder,
 //	dropbox://root/folder, box://root/folder or box://FOLDER_ID/folder,
+//	ftp://root/folder and sftp://root/folder (stored connections only),
 //	file:///path or a plain local path.
 package registry
 
@@ -57,6 +58,8 @@ func Open(ctx context.Context, uri, endpoint string) (provider.Provider, error) 
 		return dropbox.Open(u.Host, u.Path, endpoint)
 	case "box":
 		return box.Open(u.Host, u.Path, endpoint)
+	case "ftp", "sftp":
+		return nil, fmt.Errorf("%s URIs need a stored connection (server, user and password)", u.Scheme)
 	}
 	return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 }
@@ -77,6 +80,11 @@ func Validate(uri string) error {
 		}
 		return nil
 	case "box":
+		return nil
+	case "ftp", "sftp":
+		if u.Host != "root" {
+			return fmt.Errorf("%s URIs start with %s://root/", u.Scheme, u.Scheme)
+		}
 		return nil
 	case "s3", "gs", "az", "gdrive":
 		if u.Host == "" {

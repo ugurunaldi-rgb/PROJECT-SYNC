@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import ServerForm from "./ServerForm";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
 
 export const kindLabel: Record<ConnKind, string> = {
@@ -8,6 +9,8 @@ export const kindLabel: Record<ConnKind, string> = {
   azblob_connstr: "Azure Blob (bağlantı dizesi)",
   gdrive_oauth: "Google Drive (Google oturumu)",
   dropbox_oauth: "Dropbox (Dropbox oturumu)",
+  ftp_login: "FTP / FTPS sunucusu",
+  sftp_login: "SFTP sunucusu (SSH)",
   box_oauth: "Box (Box oturumu)",
   encryption_key: "Şifreleme anahtarı (uçtan uca)",
   s3_role: "Amazon S3 (IAM rolü, önerilen)",
@@ -36,7 +39,7 @@ roles/iam.serviceAccountTokenCreator verin; böylece müşteri tarafında uzun �
 // newKey makes a random 256-bit key in the browser (base64).
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
-type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth"> | "microsoft_sign_in" | "google_sign_in";
+type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login"> | "microsoft_sign_in" | "google_sign_in";
 const signInLabel = { microsoft_sign_in: "Microsoft ile oturum aç", google_sign_in: "Google ile oturum aç" };
 
 function details(c: Connection) {
@@ -253,6 +256,12 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   return (
     <>
       {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
+      {manage && list && (
+        <section className="card add">
+          <h2>FTP / SFTP sunucusu</h2>
+          <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />
+        </section>
+      )}
       <section className="card">
         <h2>Bağlantılar</h2>
         {notice && <p className="notice">{notice}</p>}

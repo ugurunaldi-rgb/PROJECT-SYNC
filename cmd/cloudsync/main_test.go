@@ -74,7 +74,7 @@ func TestMaxDeleteExitCode(t *testing.T) {
 }
 
 func TestBadArgs(t *testing.T) {
-	if code, _, errOut := cli("sync", "ftp://x/y", t.TempDir()); code != 2 || !strings.Contains(errOut, "unsupported") {
+	if code, _, errOut := cli("sync", "gopher://x/y", t.TempDir()); code != 2 || !strings.Contains(errOut, "unsupported") {
 		t.Fatalf("code=%d err=%q", code, errOut)
 	}
 	if code, _, _ := cli("sync", "only-one"); code != 2 {

@@ -11,7 +11,7 @@ interface Drag { side: Side; conn: string; items: TransferItem[] }
 // A drop waiting for the user's "Başlat".
 interface Pending { from: Drag; conn: string; path: string }
 
-const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", s3_keys: "🪣", s3_role: "🪣", gcs_service_account: "🪣", azblob_connstr: "🔷" };
+const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", s3_keys: "🪣", s3_role: "🪣", gcs_service_account: "🪣", azblob_connstr: "🔷", ftp_login: "🖧", sftp_login: "🔐" };
 
 const crumbs = (path: string) => {
   const segs = path ? path.split("/") : [];
@@ -22,7 +22,45 @@ const where = (conn: string, path: string) => `${conn}${path ? " / " + path.spli
 
 interface Loc { conn: string; path: string }
 
-function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload, onError }: {
+// A file from the user's computer, with its path inside a dropped folder.
+interface LocalFile { file: File; rel: string }
+
+// Walks dropped files and folders (Chrome, Edge, Firefox and Safari support webkitGetAsEntry).
+async function droppedFiles(dt: DataTransfer): Promise<LocalFile[]> {
+  const entries = Array.from(dt.items ?? []).map((i) => i.webkitGetAsEntry?.()).filter((e): e is FileSystemEntry => !!e);
+  if (entries.length === 0) return Array.from(dt.files).map((file) => ({ file, rel: file.name }));
+  const out: LocalFile[] = [];
+  const walk = async (e: FileSystemEntry, prefix: string): Promise<void> => {
+    if (e.isFile) {
+      const file = await new Promise<File>((res, rej) => (e as FileSystemFileEntry).file(res, rej));
+      out.push({ file, rel: prefix + e.name });
+    } else if (e.isDirectory) {
+      const reader = (e as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej));
+        if (batch.length === 0) break;
+        for (const c of batch) await walk(c, prefix + e.name + "/");
+      }
+    }
+  };
+  for (const e of entries) await walk(e, "");
+  return out;
+}
+
+const pickedFiles = (list: FileList | null): LocalFile[] =>
+  Array.from(list ?? []).map((file) => ({ file, rel: file.webkitRelativePath || file.name }));
+
+// Starts a browser download of a file, or of a folder as .zip.
+function download(conn: string, path: string) {
+  const a = document.createElement("a");
+  a.href = api.downloadURL(conn, path);
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, onUpload, reload, onError }: {
   side: Side;
   conns: Connection[];
   loc: Loc;
@@ -31,6 +69,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
   drag: Drag | null;
   setDrag: (d: Drag | null) => void;
   onDrop: (d: Drag, target: Loc | null) => void; // null = the other pane's open folder
+  onUpload: (target: Loc, files: LocalFile[]) => void; // files from the user's computer
   reload: number;
   onError: (e: unknown) => void;
 }) {
@@ -71,16 +110,26 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
     e.dataTransfer.setData("text/plain", picked.map((x) => x.name).join(", "));
     setDrag(d);
   };
-  // Drops are accepted from the other pane, or between connections.
+  // Drops are accepted from the other pane, between connections, or files from the computer.
+  const fromPC = (e: DragEvent) => drag === null && operate && writable && e.dataTransfer.types.includes("Files");
   const accepts = drag !== null && writable && (drag.side !== side || drag.conn !== conn);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const dragOver = (e: DragEvent, target: string) => {
-    if (!accepts) return;
+    if (!accepts && !fromPC(e)) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "copy";
     setOver(target);
   };
   const drop = (e: DragEvent, target: string) => {
+    if (fromPC(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(null);
+      droppedFiles(e.dataTransfer).then((fs) => fs.length && onUpload({ conn, path: target }, fs), onError);
+      return;
+    }
     if (!accepts) return;
     e.preventDefault();
     e.stopPropagation();
@@ -97,6 +146,14 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
           {conns.map((c) => <option key={c.name} value={c.name}>{kindIcon[c.kind] ?? "☁️"} {c.name}</option>)}
         </select>
         <button className="secondary" onClick={load} title="Yenile">⟳</button>
+        {operate && writable && (
+          <>
+            <button className="secondary" onClick={() => fileInput.current?.click()} title="Bilgisayardan dosya yükle">⬆ Dosya</button>
+            <button className="secondary" onClick={() => folderInput.current?.click()} title="Bilgisayardan klasör yükle">⬆ Klasör</button>
+            <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
+            <input ref={folderInput} type="file" hidden {...{ webkitdirectory: "" }} onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
+          </>
+        )}
       </div>
       {kind && <div className="muted small">{kindLabel[kind]}{!writable && " · yalnızca görüntüleme"}</div>}
       <div className="crumbs">
@@ -109,7 +166,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
         )}
         {entries === null && <li className="muted">Yükleniyor…</li>}
         {error && <li className="error">{error}</li>}
-        {entries?.length === 0 && !error && <li className="muted empty">Bu klasör boş. Dosyaları buraya sürükleyip bırakabilirsiniz.</li>}
+        {entries?.length === 0 && !error && <li className="muted empty">Bu klasör boş. Dosyaları buraya (bilgisayarınızdan da) sürükleyip bırakabilirsiniz.</li>}
         {entries?.map((en) => (
           <li key={en.path} className={"file" + (sel.has(en.path) ? " sel" : "") + (over === en.path ? " over" : "")}
             draggable={operate} onDragStart={(e) => dragStart(e, en)} onDragEnd={() => setDrag(null)}
@@ -121,6 +178,7 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
             <span className="icon">{en.dir ? "📁" : "📄"}</span>
             {en.dir ? <button className="link name" onClick={() => open(en.path)}>{en.name}</button> : <span className="name">{en.name}</span>}
             <span className="size">{en.size > 0 ? formatBytes(en.size) : ""}</span>
+            <a className="dl" href={api.downloadURL(conn, en.path)} download title={en.dir ? "Bilgisayara indir (.zip)" : "Bilgisayara indir"} onClick={(e) => e.stopPropagation()}>⬇</a>
           </li>
         ))}
       </ul>
@@ -130,9 +188,46 @@ function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, reload
           <button onClick={() => {
             onDrop({ side, conn, items: entries.filter((x) => sel.has(x.path)).map((x) => ({ path: x.path, dir: x.dir })) }, null);
           }}>{side === "left" ? "Karşıya kopyala →" : "← Karşıya kopyala"}</button>
+          <button className="secondary" onClick={() => entries.filter((x) => sel.has(x.path)).forEach((x, i) => setTimeout(() => download(conn, x.path), i * 400))}>⬇ Bilgisayara indir</button>
         </div>
       )}
     </div>
+  );
+}
+
+interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
+
+const upLabel: Record<Upload["state"], string> = { queued: "sırada", running: "yükleniyor", done: "tamamlandı", failed: "başarısız", canceled: "durduruldu" };
+const upClass: Record<Upload["state"], string> = { queued: "queued", running: "running", done: "ok", failed: "error", canceled: "" };
+
+function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => void; onClear: () => void }) {
+  if (list.length === 0) return null;
+  const size = list.reduce((a, u) => a + u.size, 0);
+  const loaded = list.reduce((a, u) => a + (u.state === "done" ? u.size : u.loaded), 0);
+  const active = list.some((u) => u.state === "queued" || u.state === "running");
+  const failed = list.filter((u) => u.state === "failed");
+  const done = list.filter((u) => u.state === "done").length;
+  return (
+    <section className="card">
+      <div className="row">
+        <h2>Bilgisayardan yükleme</h2>
+        {active ? <button className="danger" onClick={onCancel}>Durdur</button> : <button className="secondary" onClick={onClear}>Listeyi temizle</button>}
+      </div>
+      <div className="muted small">{done.toLocaleString("tr-TR")} / {list.length.toLocaleString("tr-TR")} dosya · {formatBytes(loaded)} / {formatBytes(size)}</div>
+      <div className="bar"><div style={{ width: `${size > 0 ? Math.min(100, (loaded / size) * 100) : done === list.length ? 100 : 0}%` }} className={active ? "copying" : failed.length ? "partial" : "done"} /></div>
+      <ul className="transfers">
+        {list.filter((u) => u.state !== "done" || list.length <= 20).slice(0, 50).map((u) => (
+          <li key={u.id}>
+            <div className="row small">
+              <span className="ellipsis" title={u.name}>{u.name}</span>
+              <span className={"badge " + upClass[u.state]}>{upLabel[u.state]}{u.renamed ? " (yeni adla)" : ""}</span>
+            </div>
+            {u.state === "running" && <div className="bar"><div style={{ width: `${u.size ? (u.loaded / u.size) * 100 : 0}%` }} className="copying" /></div>}
+            {u.error && <div className="error small">{u.error}</div>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -201,6 +296,41 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
   const locRef = useRef(loc);
   locRef.current = loc;
   const seen = useRef<Set<string> | null>(null); // finished transfers already handled
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const upAbort = useRef<AbortController | null>(null);
+  const nextID = useRef(1);
+
+  const refresh = (conn: string) => {
+    for (const side of ["left", "right"] as Side[]) {
+      if (locRef.current[side].conn === conn) setReload((x) => ({ ...x, [side]: x[side] + 1 }));
+    }
+  };
+  // Uploads files from the user's computer, three at a time, each streamed to the cloud.
+  const upload = async (target: Loc, files: LocalFile[]) => {
+    const batch: Upload[] = files.map((f) => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
+    const byID = new Map(batch.map((u, i) => [u.id, files[i]]));
+    setUploads((l) => [...l.filter((u) => u.state !== "done"), ...batch]);
+    const ctl = upAbort.current && !upAbort.current.signal.aborted ? upAbort.current : (upAbort.current = new AbortController());
+    const patch = (id: number, p: Partial<Upload>) => setUploads((l) => l.map((u) => (u.id === id ? { ...u, ...p } : u)));
+    const queue = [...batch];
+    const worker = async () => {
+      for (let u = queue.shift(); u; u = queue.shift()) {
+        if (ctl.signal.aborted) { patch(u.id, { state: "canceled" }); continue; }
+        const f = byID.get(u.id)!;
+        patch(u.id, { state: "running" });
+        try {
+          const id = u.id;
+          const r = await api.upload(u.conn, u.folder, f.rel, f.file, (loaded) => patch(id, { loaded }), ctl.signal);
+          patch(u.id, { state: "done", loaded: u.size, renamed: r.renamed });
+        } catch (e) {
+          if (e instanceof Unauthorized) onError(e);
+          patch(u.id, ctl.signal.aborted ? { state: "canceled" } : { state: "failed", error: (e as Error).message });
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    refresh(target.conn);
+  };
 
   useEffect(() => {
     api.connections().then((r) => {
@@ -265,7 +395,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
       <section className="card">
         <h2>Dosyalar</h2>
         <p className="muted">
-          {operate ? "Bir buluttaki dosya veya klasörü sürükleyip diğer buluttaki klasöre bırakın. Dosyalar doğrudan buluttan buluta aktarılır, bizde kopyası tutulmaz."
+          {operate ? "Bir buluttaki dosya veya klasörü sürükleyip diğer buluttaki klasöre bırakın. Bilgisayarınızdaki dosya ve klasörleri de bir bulut paneline sürükleyebilir, ⬇ ile bilgisayarınıza indirebilirsiniz. Dosyalar doğrudan aktarılır, bizde kopyası tutulmaz."
             : "Dosyalara göz atabilirsiniz; aktarım için operatör veya yönetici rolü gerekir."}
         </p>
         {pending && (
@@ -280,10 +410,11 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
         <div className="panes">
           {(["left", "right"] as Side[]).map((side) => (
             <Pane key={side} side={side} conns={conns} loc={loc[side]} setLoc={(l) => setLoc((x) => ({ ...x, [side]: l }))} operate={operate} drag={drag} setDrag={setDrag} onDrop={onDrop(side)}
-              reload={reload[side]} onError={onError} />
+              onUpload={upload} reload={reload[side]} onError={onError} />
           ))}
         </div>
       </section>
+      <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
       <Transfers list={transfers} operate={operate} onError={onError} />
     </>
   );

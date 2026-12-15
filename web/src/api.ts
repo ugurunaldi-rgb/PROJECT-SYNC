@@ -25,7 +25,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login";
 
 export interface Connection {
   name: string;
@@ -45,7 +45,7 @@ export interface Access { connection: string; level: "read" | "write"; root: str
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
 export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
-export const checkable = (k: ConnKind) => k === "onedrive_app" || k in signInKind;
+export const checkable = (k: ConnKind) => k === "onedrive_app" || k === "ftp_login" || k === "sftp_login" || k in signInKind;
 
 export function fmtBytes(n: number) {
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -61,11 +61,14 @@ export interface ConnSecret {
   connection_string?: string;
   encryption_key?: string;
   service_account_json?: string;
+  password?: string;
+  private_key?: string;
+  passphrase?: string;
 }
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -185,7 +188,7 @@ export interface Transfer {
 }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login"].includes(k);
 
 export class Unauthorized extends Error {}
 
@@ -235,6 +238,8 @@ const messages: Record<string, string> = {
   "company name is required (at most 100 characters)": "Şirket adı gerekli (en çok 100 karakter)",
   "sign-up is closed": "Yeni kayıtlar şu an kapalı",
   "too many sign-ups from this address, try again later": "Bu adresten çok fazla kayıt denendi, biraz sonra tekrar deneyin",
+  "invalid file name": "Geçersiz dosya adı",
+  "choose a file or folder to download": "İndirmek için bir dosya veya klasör seçin",
   "choose a bucket or folder first": "Önce bir kova (bucket) veya klasör açın",
   "bad transfer request: nothing to transfer": "Aktarılacak öğe yok",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "Bağlantının tamamı aktarılamaz; içini açıp öğe seçin",
@@ -295,6 +300,27 @@ export const api = {
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+  downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
+  // upload streams one file from the user's computer into folder of conn (XHR for progress).
+  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal) =>
+    new Promise<{ path: string; size: number; renamed: boolean }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}`);
+      xhr.setRequestHeader("X-CloudSync", "1");
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (e) => onProgress(e.loaded);
+      xhr.onload = () => {
+        let data: { error?: string } = {};
+        try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+        if (xhr.status === 401) reject(new Unauthorized(data.error ?? "Oturum gerekli"));
+        else if (xhr.status >= 300) reject(new Error(translate(data.error) ?? `HTTP ${xhr.status}`));
+        else resolve(data as { path: string; size: number; renamed: boolean });
+      };
+      xhr.onerror = () => reject(new Error("Bağlantı koptu"));
+      xhr.onabort = () => reject(new DOMException("Durduruldu", "AbortError"));
+      signal?.addEventListener("abort", () => xhr.abort());
+      xhr.send(file);
+    }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
 };
