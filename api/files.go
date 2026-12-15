@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -13,6 +15,8 @@ import (
 // File browser and drag-and-drop transfers:
 //
 //	GET  /api/v1/connections/{name}/browse?path=   one folder level
+//	GET  /api/v1/connections/{name}/space          account quota (used/total)
+//	GET  /api/v1/connections/{name}/size?path=     total size of a folder
 //	GET  /api/v1/transfers                         latest transfers with progress
 //	POST /api/v1/transfers                         start one (transfer.Request)
 //	POST /api/v1/transfers/{id}/cancel             stop it
@@ -112,4 +116,63 @@ func (s *Server) cancelTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit1(r, "transfer.cancel", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// space reports a connection's quota. Users limited to a folder see only
+// that folder's size, not the account's.
+func (s *Server) space(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	name := r.PathValue("name")
+	a, ok := s.allowed(w, r, name, "", pgstate.AccessRead)
+	if !ok {
+		return
+	}
+	if a.Root != "" {
+		writeJSON(w, 200, map[string]any{"known": false})
+		return
+	}
+	sp, known, err := s.Conns.Space(r.Context(), name)
+	switch {
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		writeJSON(w, 200, map[string]any{"known": known, "used": sp.Used, "total": sp.Total})
+	}
+}
+
+// sizeTimeout bounds one folder size walk; the answer is then partial.
+var sizeTimeout = 45 * time.Second
+
+func (s *Server) size(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	name, p := r.PathValue("name"), r.URL.Query().Get("path")
+	a, ok, err := s.right(r, name)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if ok && p == "" {
+		p = a.Root
+	}
+	if !ok || !within(a.Root, p) {
+		fail(w, http.StatusForbidden, errNoAccess.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sizeTimeout)
+	defer cancel()
+	sz, err := s.Conns.Size(ctx, name, p)
+	switch {
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		writeJSON(w, 200, map[string]any{"path": p, "bytes": sz.Bytes, "files": sz.Files, "partial": sz.Partial})
+	}
 }

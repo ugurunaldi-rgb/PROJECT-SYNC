@@ -603,3 +603,15 @@ func Account(ctx context.Context, hc *http.Client, api string) string {
 	}
 	return me.Login
 }
+
+// Space reports the user's used and total storage.
+func (s *Store) Space(ctx context.Context) (provider.Space, error) {
+	var u struct {
+		Amount int64 `json:"space_amount"`
+		Used   int64 `json:"space_used"`
+	}
+	if err := s.call(ctx, http.MethodGet, s.API+"/users/me?fields=space_amount,space_used", nil, nil, &u); err != nil {
+		return provider.Space{}, err
+	}
+	return provider.Space{Used: u.Used, Total: u.Amount}, nil
+}

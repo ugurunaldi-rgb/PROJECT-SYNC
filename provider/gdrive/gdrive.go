@@ -544,3 +544,15 @@ func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, err
 		}
 	}
 }
+
+// Space reports the account's storage quota (Total 0 = unlimited).
+func (s *Store) Space(ctx context.Context) (provider.Space, error) {
+	a, err := s.svc.About.Get().Fields("storageQuota").Context(ctx).Do()
+	if err != nil {
+		return provider.Space{}, mapErr(err)
+	}
+	if a.StorageQuota == nil {
+		return provider.Space{}, nil
+	}
+	return provider.Space{Used: a.StorageQuota.Usage, Total: a.StorageQuota.Limit}, nil
+}

@@ -180,3 +180,16 @@ func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
 	}
 	return out, nil
 }
+
+// Space is an account's storage quota in bytes. Total is 0 when the provider
+// reports no limit.
+type Space struct {
+	Used  int64 `json:"used"`
+	Total int64 `json:"total"`
+}
+
+// SpaceReporter is optionally implemented by adapters that can report the
+// account's used and total storage (OneDrive, Google Drive, Dropbox, Box).
+type SpaceReporter interface {
+	Space(ctx context.Context) (Space, error)
+}

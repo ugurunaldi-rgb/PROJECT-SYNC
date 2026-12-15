@@ -25,6 +25,12 @@ func TestBrowseAndTransfer(t *testing.T) {
 	if code, body := call(t, srv, "GET", "/api/v1/connections/"+a+"/browse?path=files/"+stamp, token, nil); code != 200 || !strings.Contains(string(body), `"entries":[]`) {
 		t.Fatalf("browse empty: %d %s", code, body)
 	}
+	if code, body := call(t, srv, "GET", "/api/v1/connections/"+a+"/size?path=files/"+stamp, token, nil); code != 200 || !strings.Contains(string(body), `"bytes":0`) {
+		t.Fatalf("size empty: %d %s", code, body)
+	}
+	if code, body := call(t, srv, "GET", "/api/v1/connections/"+a+"/space", token, nil); code != 200 || !strings.Contains(string(body), `"known":false`) {
+		t.Fatalf("space of S3: %d %s", code, body)
+	}
 	if code, _ := call(t, srv, "GET", "/api/v1/connections/nope-x/browse", token, nil); code != 404 {
 		t.Fatalf("browse missing connection: %d", code)
 	}

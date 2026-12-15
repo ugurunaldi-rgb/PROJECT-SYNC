@@ -276,6 +276,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))
 	api.Handle("PUT /api/v1/connections/{name}/upload", s.need(auth.Operate, s.upload))
 	api.Handle("GET /api/v1/connections/{name}/download", s.need(auth.Read, s.download))
+	api.Handle("GET /api/v1/connections/{name}/space", s.need(auth.Read, s.space))
+	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))

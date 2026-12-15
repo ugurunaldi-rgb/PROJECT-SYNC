@@ -220,3 +220,91 @@ func FolderOf(kind, uri string) (string, bool) {
 	p, err := cleanPath(rest)
 	return p, err == nil
 }
+
+// Space reports connection name's account quota; ok is false when the
+// provider has none to report (S3, Azure, FTP...).
+func (m *Manager) Space(ctx context.Context, name string) (sp provider.Space, ok bool, err error) {
+	pr, _, err := m.OpenAt(ctx, name, "")
+	if errors.Is(err, ErrNeedFolder) {
+		return sp, false, nil
+	}
+	if err != nil {
+		return sp, false, err
+	}
+	r, ok := pr.(provider.SpaceReporter)
+	if !ok {
+		return sp, false, nil
+	}
+	sp, err = r.Space(ctx)
+	return sp, err == nil, err
+}
+
+// FolderSize is the total of the files under a folder.
+type FolderSize struct {
+	Bytes   int64 `json:"bytes"`
+	Files   int64 `json:"files"`
+	Partial bool  `json:"partial,omitempty"` // stopped at MaxSizeObjects or the deadline
+}
+
+// MaxSizeObjects caps how many objects one Size call counts.
+var MaxSizeObjects int64 = 500_000
+
+// Size adds up every file under folder p of connection name (the whole
+// connection at ""). It stops early, marking the result Partial, when ctx
+// ends or after MaxSizeObjects objects.
+func (m *Manager) Size(ctx context.Context, name, p string) (FolderSize, error) {
+	var out FolderSize
+	pr, rel, err := m.OpenAt(ctx, name, p)
+	if errors.Is(err, ErrNeedFolder) { // S3/Azure/GCS root: every bucket
+		roots, err := m.roots(ctx, name)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range roots {
+			s, err := m.Size(ctx, name, r.Path)
+			if err != nil {
+				return out, err
+			}
+			out.Bytes, out.Files, out.Partial = out.Bytes+s.Bytes, out.Files+s.Files, out.Partial || s.Partial
+			if out.Partial {
+				break
+			}
+		}
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	prefix := strings.Trim(rel, "/")
+	if prefix != "" {
+		prefix += "/"
+	}
+	cursor := ""
+	for {
+		page, err := pr.List(ctx, prefix, cursor)
+		if ctx.Err() != nil {
+			out.Partial = true
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		for _, o := range page.Objects {
+			if o.IsDir || strings.HasPrefix(o.Path, ".cloudsync/") || strings.Contains(o.Path, "/.cloudsync/") {
+				continue
+			}
+			if o.Size > 0 {
+				out.Bytes += o.Size
+			}
+			out.Files++
+		}
+		if out.Files >= MaxSizeObjects {
+			out.Partial = page.NextCursor != ""
+			return out, nil
+		}
+		if page.NextCursor == "" {
+			return out, nil
+		}
+		cursor = page.NextCursor
+	}
+}
