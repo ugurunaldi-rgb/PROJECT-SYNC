@@ -2,9 +2,9 @@ import type { ExpoConfig } from "expo/config";
 
 // PROJECT SYNC mobile app (Android + iOS). The API address is fixed at build
 // time (APP_API_URL); company servers can be entered on the sign-in screen.
-const apiUrl = process.env.APP_API_URL ?? "https://app.projectsync.io";
-const version = process.env.APP_VERSION ?? "1.0.0";
-const build = Number(process.env.APP_BUILD ?? "1");
+const apiUrl = process.env.APP_API_URL || "https://app.projectsync.io";
+const version = process.env.APP_VERSION || "1.0.0";
+const build = Number(process.env.APP_BUILD || "1");
 
 const config: ExpoConfig = {
   name: "PROJECT SYNC",
@@ -15,7 +15,6 @@ const config: ExpoConfig = {
   icon: "./assets/icon.png",
   userInterfaceStyle: "light",
   backgroundColor: "#f6f8fa",
-  splash: { image: "./assets/splash-icon.png", resizeMode: "contain", backgroundColor: "#ffffff" },
   ios: {
     bundleIdentifier: "com.projectsync.app",
     buildNumber: String(build),
@@ -34,6 +33,7 @@ const config: ExpoConfig = {
   },
   web: { favicon: "./assets/favicon.png" },
   plugins: [
+    ["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 160, resizeMode: "contain", backgroundColor: "#ffffff" }],
     "expo-secure-store",
     "expo-web-browser",
     "expo-sharing",
