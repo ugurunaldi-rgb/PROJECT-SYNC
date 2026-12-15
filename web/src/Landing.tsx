@@ -14,7 +14,7 @@ const clouds: { name: string; color: string; soon?: boolean }[] = [
 ];
 
 const features = [
-  { icon: "🖱️", title: "Sürükle ve bırak", text: "İki bulutu yan yana açın, dosya ya da klasörü diğerine sürükleyin. Bu kadar." },
+  { icon: "🖱️", title: "Sürükle ve bırak", text: "İki bulutu yan yana açın, dosya ya da klasörü diğerine sürükleyin. Telefonda seçip \"gönder\"e dokunmanız yeterli." },
   { icon: "🔁", title: "Zamanlanmış senkron", text: "İki klasörü eşleştirin; saatlik, günlük ya da istediğiniz sıklıkta otomatik eşitlensin." },
   { icon: "⚡", title: "Buluttan buluta, doğrudan", text: "Dosyalar bilgisayarınıza inmeden, bulutlar arasında akarak taşınır." },
   { icon: "🛡️", title: "Verinizi saklamayız", text: "İçerik bizim sunucularımızda durmaz. Yalnızca aktarım için gereken kayıtları tutarız." },

@@ -136,3 +136,52 @@ li.file:hover .dl, li.file.sel .dl, li.file .dl:focus { visibility: visible; }
 .server-add { margin-top: 12px; }
 .server-add > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+
+/* Mobile (phones and small tablets) */
+.narrow-only { display: none; }
+.tab-ic { margin-right: 6px; }
+.pane-switch { display: none; }
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]) { min-height: 40px; }
+  input[type=checkbox] { width: 20px; height: 20px; }
+  li.file { padding: 10px; cursor: default; }
+}
+@media (max-width: 640px) {
+  .narrow-only { display: revert; }
+  .wide-only { display: none; }
+  input, select, textarea { font-size: 16px; } /* keeps iOS from zooming in */
+  main { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
+  main.admin { padding-bottom: 24px; }
+  .card { padding: 12px; border-radius: 12px; }
+  .app-top { padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); flex-wrap: wrap; gap: 8px; }
+  .who { gap: 8px; }
+  .who-name { display: none; }
+  .panel-tag { display: none; }
+  table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  td.actions { display: table-cell; }
+  td.actions button { margin: 2px; }
+  .grid { grid-template-columns: 1fr; }
+  .form-actions { flex-wrap: wrap; }
+  /* Admin tabs scroll sideways; the customer app gets a bottom tab bar. */
+  nav { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  main.admin nav button.tab { flex: none; }
+  main.user nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; margin: 0; background: #fff; border-top: 1px solid #d0d7de; border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 14px rgba(15, 23, 42, .06); }
+  main.user nav button.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; font-size: 11px; border-bottom: 0; border-top: 2px solid transparent; }
+  main.user nav button.tab.active { border-top-color: #4f46e5; color: #4f46e5; }
+  main.user nav .tab-ic { margin: 0; font-size: 20px; }
+  /* Files: one pane at a time, switched by the segmented control. */
+  .pane-switch { display: flex; gap: 4px; padding: 4px; background: #eaeef2; border-radius: 10px; margin-bottom: 10px; }
+  .pane-switch button { flex: 1; background: none; border: 0; color: #57606a; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pane-switch button.active { background: #fff; color: #1f2328; font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+  .panes.show-left > .pane:nth-child(2), .panes.show-right > .pane:nth-child(1) { display: none; }
+  .pane { min-height: 0; padding: 8px; }
+  ul.files { max-height: none; }
+  .pane-foot { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); background: #f6f8fa; padding: 8px 0; }
+  .confirm { position: sticky; top: 60px; z-index: 4; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+  .hbars li { grid-template-columns: minmax(80px, 1fr) 1.2fr auto; }
+  .cloud-grid, .connect-grid { grid-template-columns: 1fr; }
+  .login { margin: 8vh 16px; }
+}
+@media (display-mode: standalone) { .app-top { padding-top: max(12px, env(safe-area-inset-top)); } }
+@media (max-width: 640px) { .pane-head { flex-wrap: wrap; } .pane-head select { flex-basis: 100%; } }

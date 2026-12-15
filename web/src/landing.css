@@ -116,3 +116,13 @@
 @media (max-width: 860px) { .auth-page { grid-template-columns: 1fr; } .auth-side { display: none; } }
 .l-nav nav { border-bottom: none; margin: 0; }
 .auth-main { max-width: none; margin: 0; }
+@media (max-width: 560px) {
+  .l-nav { padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); }
+  .l-actions .btn { padding: 8px 12px; font-size: 14px; }
+  .hero { padding: 28px 16px 32px; gap: 28px; }
+  .hero p { font-size: 16px; }
+  .hero-cta .btn { flex: 1; }
+  .mock { grid-template-columns: 1fr; padding: 14px; }
+  .m-arrow { justify-self: center; transform: rotate(90deg); }
+  .section { padding: 48px 16px; }
+}

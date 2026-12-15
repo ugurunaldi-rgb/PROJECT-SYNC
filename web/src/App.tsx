@@ -42,6 +42,35 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
+// "Install the app" card: Android/desktop Chrome offer a prompt; iOS needs
+// Share -> Add to Home Screen.
+type InstallEvent = Event & { prompt: () => Promise<void> };
+let installEvent: InstallEvent | null = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e as InstallEvent; });
+
+function InstallApp() {
+  const [can, setCan] = useState(!!installEvent);
+  useEffect(() => {
+    const on = () => setCan(true);
+    window.addEventListener("beforeinstallprompt", on);
+    return () => window.removeEventListener("beforeinstallprompt", on);
+  }, []);
+  if (window.matchMedia("(display-mode: standalone)").matches) return null;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  return (
+    <section className="card">
+      <h2>📱 Uygulamayı telefona yükle</h2>
+      {can ? (
+        <button onClick={() => installEvent?.prompt().then(() => setCan(false))}>Ana ekrana ekle</button>
+      ) : ios ? (
+        <p className="muted">Safari'de <strong>Paylaş</strong> düğmesine, sonra <strong>Ana Ekrana Ekle</strong>'ye dokunun.</p>
+      ) : (
+        <p className="muted">Telefonunuzda bu sayfayı açın; tarayıcı menüsünden <strong>Uygulamayı yükle</strong> ya da <strong>Ana ekrana ekle</strong>'yi seçin.</p>
+      )}
+    </section>
+  );
+}
+
 // Company or personal account settings (admins).
 function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   const [org, setOrg] = useState<Org | null>(null);
@@ -75,6 +104,9 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
 // "/app" the customer app (files, clouds), "/yonetim" the admin panel (pairs,
 // connections, usage, users and rights, account settings).
 const adminPath = "/yonetim";
+
+// Icons for the customer app's tabs (a bottom bar on phones).
+const tabIcon: Partial<Record<Tab, string>> = { files: "📂", clouds: "☁️", syncs: "🔄", account: "👤" };
 
 export default function App() {
   const path = usePath();
@@ -134,14 +166,16 @@ export default function App() {
           {adminOK && (inAdmin
             ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>Uygulamaya dön</button>
             : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>Yönetim paneli</button>)}
-          <span>{me.org?.name ?? me.email} · {roleLabel(me.role)}</span>
+          <span className="who-name">{me.org?.name ?? me.email} · {roleLabel(me.role)}</span>
           <button className="link" onClick={logout}>Çıkış</button>
         </div>
       </header>
       <main className={inAdmin ? "admin" : "user"}>
         <nav>
           {tabs.map(([t, label]) => (
-            <button key={t} className={shown === t ? "tab active" : "tab"} onClick={() => { setTab(t); setError(""); }}>{label}</button>
+            <button key={t} className={shown === t ? "tab active" : "tab"} onClick={() => { setTab(t); setError(""); }}>
+              {tabIcon[t] && <span className="tab-ic" aria-hidden>{tabIcon[t]}</span>}<span className="tab-label">{label}</span>
+            </button>
           ))}
         </nav>
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
@@ -154,7 +188,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <Account onError={handle} />}
+        {shown === "account" && <><InstallApp /><Account onError={handle} /></>}
       </main>
     </div>
   );
