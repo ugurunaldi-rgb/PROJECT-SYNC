@@ -257,6 +257,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/auth/mfa/verify", s.need(preMFA, s.mfaVerify))
 	// full sessions, by role
 	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
+	api.Handle("DELETE /api/v1/auth/account", s.need(auth.Read, s.deleteAccount))
 	api.Handle("GET /api/v1/pairs", s.need(auth.Read, s.list))
 	api.Handle("POST /api/v1/pairs", s.need(auth.Operate, s.create))
 	api.Handle("GET /api/v1/pairs/{name}", s.need(auth.Read, s.get))

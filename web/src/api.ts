@@ -259,15 +259,16 @@ export const api = {
   logout: () => call<void>("POST", "/auth/logout"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  deleteAccount: (password: string) => call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
 
   pairs: () => call<Pair[]>("GET", "/pairs"),
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
-    const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
+    const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
       source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
-    return call<Pair>("PUT", p(name), {
-      name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, enabled,
+    return call<Pair>("PUT", p(name), { // cron too: leaving it out would drop the schedule
+      name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
       source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side,
     });
   },

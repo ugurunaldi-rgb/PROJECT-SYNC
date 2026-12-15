@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import { api, can, kindLabel, signInKind, type Connection, type Role } from "../api";
+import { useLive } from "../live";
+import { Badge, Button, Card, colors, H2, Muted, Notice } from "../ui";
+
+const providers = [
+  { id: "microsoft", label: "Microsoft OneDrive", color: "#0078d4", base: "OneDrive", key: "microsoft_sign_in" },
+  { id: "google", label: "Google Drive", color: "#1fa463", base: "Google Drive", key: "google_sign_in" },
+  { id: "dropbox", label: "Dropbox", color: "#0061ff", base: "Dropbox", key: "dropbox_sign_in" },
+  { id: "box", label: "Box", color: "#0061d5", base: "Box", key: "box_sign_in" },
+] as const;
+
+// "Clouds": the accounts connected to PROJECT SYNC. Signing in to a cloud
+// happens in the system browser (providers refuse sign-in inside apps); the
+// new connection appears here as soon as the server has it.
+export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
+  const [list, setList] = useState<Connection[] | null>(null);
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+  const [notice, setNotice] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const operate = can.operate(role);
+
+  const load = useCallback(() => api.connections().then((r) => {
+    setList(r.connections.filter((c) => c.kind !== "encryption_key"));
+    setEnabled({ microsoft_sign_in: r.microsoft_sign_in, google_sign_in: r.google_sign_in, dropbox_sign_in: !!r.dropbox_sign_in, box_sign_in: !!r.box_sign_in });
+  }, onError), [onError]);
+  useEffect(() => { load(); }, [load]);
+  useLive(["connections"], load);
+
+  const open = async (url: string) => {
+    await WebBrowser.openBrowserAsync(url);
+    load();
+  };
+  const connect = async (p: (typeof providers)[number]) => {
+    const taken = new Set(list?.map((c) => c.name));
+    let name: string = p.base;
+    for (let i = 2; taken.has(name); i++) name = `${p.base} ${i}`;
+    try {
+      const { url } = await api.startSignIn(name, p.id);
+      setNotice(`Sign in to ${p.label} in the browser. "${name}" appears here when you're done.`);
+      await open(url);
+    } catch (e) { onError(e); }
+  };
+  const remove = (c: Connection) => Alert.alert(`Remove "${c.name}"?`, "Your files in the cloud won't be deleted.", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Remove", style: "destructive", onPress: () => api.deleteConnection(c.name).then(load, onError) },
+  ]);
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+      <Notice text={notice} />
+      <Card>
+        <H2>My clouds</H2>
+        {list?.length === 0 && <Muted>No clouds connected yet.</Muted>}
+        {list?.map((c) => (
+          <View key={c.name} style={st.cloud}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={st.name}>{c.name}</Text>
+              <Muted style={{ fontSize: 12 }}>{kindLabel[c.kind] ?? c.kind}{c.access === "read" ? " · view only" : ""}</Muted>
+              <Badge text={c.health === "reauth" ? "sign in again" : c.health === "error" ? "error" : "connected"} tone={c.health === "reauth" ? "warn" : c.health === "error" ? "error" : "ok"} />
+            </View>
+            <View style={{ gap: 6 }}>
+              {operate && c.kind in signInKind && <Button small kind="secondary" title="Reconnect" onPress={() => api.reconnect(c.name).then((r) => open(r.url), onError)} />}
+              {can.manage(role) && <Button small kind="danger" title="Remove" onPress={() => remove(c)} />}
+            </View>
+          </View>
+        ))}
+      </Card>
+      {operate && (
+        <Card>
+          <H2>Connect a cloud</H2>
+          <Muted>Sign in with your account and grant access. We never see your password, and you can revoke access at any time.</Muted>
+          {providers.map((p) => (
+            <Pressable key={p.id} disabled={!enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.brand }]}>
+              <View style={[st.dot, { backgroundColor: p.color }]} />
+              <Text style={st.name}>{p.label}</Text>
+              <Text style={st.soon}>{enabled[p.key] ? "Connect ›" : "Not available"}</Text>
+            </Pressable>
+          ))}
+          <Muted style={{ fontSize: 12 }}>FTP/SFTP servers and business storage (S3, Azure, Google Cloud) can be added on the website.</Muted>
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+const st = StyleSheet.create({
+  cloud: { flexDirection: "row", gap: 12, alignItems: "center", borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
+  name: { fontSize: 16, fontWeight: "700", color: colors.ink, flexShrink: 1 },
+  provider: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 14, padding: 14 },
+  dot: { width: 14, height: 14, borderRadius: 7 },
+  soon: { marginLeft: "auto", color: colors.muted, fontSize: 13 },
+});

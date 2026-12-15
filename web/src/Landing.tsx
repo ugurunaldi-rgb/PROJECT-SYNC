@@ -41,7 +41,7 @@ const faq = [
   { q: "What can employees at my company see?", a: "Only the clouds and folders an admin has shared with them. Permissions are set per user, as view-only or send." },
 ];
 
-function Logo() {
+export function Logo() {
   return (
     <a className="brand" {...link("/")}>
       <span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC
@@ -176,6 +176,7 @@ export default function Landing({ signedIn }: { signedIn: boolean }) {
       <footer className="l-foot">
         <Logo />
         <span>© {new Date().getFullYear()} PROJECT SYNC · Your files, cloud to cloud, with no copy left behind.</span>
+        <a {...link("/privacy")}>Privacy policy</a>
       </footer>
     </div>
   );
