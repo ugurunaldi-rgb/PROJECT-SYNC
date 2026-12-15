@@ -196,7 +196,13 @@ ul.tree.root::before { content: ""; position: absolute; left: 50%; top: -13px; h
 .tree-row.over { background: #dafbe1; outline: 2px solid #1f883d; outline-offset: -2px; }
 .tree-row .caret { width: 12px; color: #57606a; font-size: 11px; flex: none; }
 .tree-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-row .size { color: #57606a; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tree-row .size { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; background: #1f2328; border-radius: 10px; padding: 1px 8px; opacity: 0; transition: opacity .15s; }
+.tree-row .size:empty { display: none; }
+.tree-row:hover .size, .tree-row:focus-within .size { opacity: 1; }
+.tree-row .size button.link { color: #fff; }
+.cloud-head .quota { opacity: 0; transition: opacity .15s; }
+.cloud-head:hover .quota, .cloud-head:focus-within .quota { opacity: 1; }
+@media (hover: none) { .tree-row .size { opacity: 1; color: #57606a; background: none; padding: 0; } .tree-row .size button.link { color: #0969da; } .cloud-head .quota { opacity: 1; } }
 .tree-row .act { text-decoration: none; color: #57606a; padding: 0 3px; visibility: hidden; font-size: 13px; }
 .tree-row:hover .act, .tree-row.sel .act, .tree-row .act:focus { visibility: visible; }
 @media (hover: none) { .tree-row .act { visibility: visible; } }

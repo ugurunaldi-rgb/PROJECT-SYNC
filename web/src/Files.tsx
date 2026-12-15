@@ -279,6 +279,8 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
   const box = useRef<HTMLDivElement>(null);
   const listsRef = useRef(lists);
   listsRef.current = lists;
+  const sizesRef = useRef(sizes);
+  sizesRef.current = sizes;
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const upTarget = useRef<Loc | null>(null);
@@ -330,7 +332,6 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     setOpen(s);
     const root = c.root ?? "";
     if (!lists[keyOf(c.name, root)]) load(c.name, root);
-    if (sizes[keyOf(c.name, root)] === undefined && spaces[c.name] == null) measure(c.name, root);
   };
 
   const toggleFolder = (conn: string, path: string) => {
@@ -341,33 +342,15 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     setExpanded(s);
   };
 
-  // Top-level folders of an opened cloud get their sizes measured, two at a
-  // time, when the provider does not report folder sizes itself.
-  const queue = useRef<Loc[]>([]);
-  const running = useRef(0);
-  const pump = useCallback(() => {
-    while (running.current < 2 && queue.current.length) {
-      const l = queue.current.shift()!;
-      running.current++;
-      const k = keyOf(l.conn, l.path);
-      setSizes((x) => ({ ...x, [k]: "loading" }));
-      api.size(l.conn, l.path).then((r) => setSizes((x) => ({ ...x, [k]: r })), () => setSizes((x) => ({ ...x, [k]: "error" })))
-        .finally(() => { running.current--; pump(); });
-    }
-  }, []);
-  useEffect(() => {
-    if (!conns) return;
-    for (const c of conns) {
-      if (!open.has(c.name) || bucketKinds.includes(c.kind)) continue;
-      const l = lists[keyOf(c.name, c.root ?? "")];
-      if (!Array.isArray(l)) continue;
-      for (const e of l.filter((e) => e.dir && e.size <= 0).slice(0, 20)) {
-        const k = keyOf(c.name, e.path);
-        if (sizes[k] === undefined && !queue.current.some((q) => keyOf(q.conn, q.path) === k)) queue.current.push({ conn: c.name, path: e.path });
-      }
-    }
-    pump();
-  }, [conns, open, lists, sizes, pump]);
+  // Sizes show when the pointer rests on a cloud or row; folders whose size
+  // the provider does not report are measured then (once).
+  const hoverTimer = useRef(0);
+  const hoverIn = (conn: string, path: string, need: boolean) => {
+    clearTimeout(hoverTimer.current);
+    if (!need) return;
+    hoverTimer.current = window.setTimeout(() => { if (sizesRef.current[keyOf(conn, path)] === undefined) measure(conn, path); }, 300);
+  };
+  const hoverOut = () => clearTimeout(hoverTimer.current);
 
   // ---- transfers ----
   const poll = useCallback(() => api.transfers().then((r) => {
@@ -514,6 +497,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
           <div ref={reg(ek)} className={"tree-row" + (selected ? " sel" : "") + (isOver(loc) ? " over" : "") + (en.dir ? " dir" : "")} style={{ paddingLeft: 6 + depth * 18 }}
             draggable={operate} onDragStart={(e) => { const d = { conn: c.name, items: itemsFor(c.name, en) }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", d.items.map((i) => baseName(i.path)).join(", ")); setDrag(d); }}
             onDragEnd={() => { setDrag(null); setOver(null); }} {...drops}
+            onMouseEnter={() => hoverIn(c.name, en.path, en.dir && en.size <= 0)} onMouseLeave={hoverOut}
             onClick={() => en.dir && !picking && toggleFolder(c.name, en.path)}>
             <span className="caret">{en.dir ? (exp ? "▾" : "▸") : ""}</span>
             {operate && !picking && <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(c.name, en.path)} aria-label="Select" />}
@@ -590,7 +574,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
             const flowing = transfers.some((t) => !t.finished && (t.request.source_connection === c.name || t.request.destination_connection === c.name));
             return (
               <div key={c.name} className={"cloud-col" + (isOpen ? " open" : "")} style={{ ["--brand" as string]: b.color, ["--tint" as string]: b.tint }}>
-                <div ref={reg(cloudKey(c.name))} className={"cloud-head" + (isOver(rootLoc) ? " over" : "") + (flowing ? " flowing" : "")} {...drops}>
+                <div ref={reg(cloudKey(c.name))} onMouseEnter={() => hoverIn(c.name, root, spaces[c.name] === null)} onMouseLeave={hoverOut} className={"cloud-head" + (isOver(rootLoc) ? " over" : "") + (flowing ? " flowing" : "")} {...drops}>
                   <button className="cloud-btn" onClick={() => toggleCloud(c)} aria-expanded={isOpen} title={isOpen ? "Close" : "Open"}>
                     <CloudBadge kind={c.kind} active={isOpen || isOver(rootLoc)} />
                     <span className="cloud-name">{c.name}</span>
@@ -604,7 +588,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
                   ) : (
                     <div className="quota small">
                       {rs !== undefined ? <span>{sizeText(rs)}{rs !== "loading" && rs !== "error" && ` in ${rs.files.toLocaleString("en-US")} files`}</span>
-                        : spaces[c.name] === null ? <button className="link" onClick={() => measure(c.name, root)}>Calculate size</button> : <span className="muted">…</span>}
+                        : spaces[c.name] === null ? <button className="link" onClick={() => measure(c.name, root)}>Size</button> : <span className="muted">…</span>}
                     </div>
                   )}
                   <div className="cloud-actions">
