@@ -541,6 +541,12 @@ func TestBrowseS3(t *testing.T) {
 	if _, _, err := m.OpenAt(ctx, c.Name, ""); !errors.Is(err, connections.ErrNeedFolder) {
 		t.Fatalf("root open: %v", err)
 	}
+	if n, err := m.Size(ctx, c.Name, "bkt/Docs"); err != nil || n != (connections.FolderSize{Bytes: 2, Files: 2, Complete: true}) {
+		t.Fatalf("size = %+v, %v", n, err)
+	}
+	if _, err := m.Quota(ctx, c.Name); !errors.Is(err, connections.ErrNoQuota) {
+		t.Fatalf("S3 quota: %v", err)
+	}
 }
 
 func TestS3RoleValidate(t *testing.T) {
@@ -620,6 +626,9 @@ func TestDropboxOAuthConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	roundTrip(t, p)
+	if q, err := m.Quota(ctx, c.Name); err != nil || q.Used != 2048 || q.Total != 2<<30 {
+		t.Fatalf("quota = %+v, %v", q, err)
+	}
 	if uri, _ := connections.URIFor(c.Kind, "a/b"); uri != "dropbox://root/a/b" {
 		t.Fatalf("URIFor = %q", uri)
 	}
@@ -680,5 +689,8 @@ func TestBoxOAuthConnection(t *testing.T) {
 		if refreshes != i+1 { // +1: the account lookup at sign-in already refreshed (expires_in 1)
 			t.Fatalf("open %d: %d refreshes", i, refreshes)
 		}
+	}
+	if q, err := m.Quota(ctx, c.Name); err != nil || q.Used != 4096 || q.Total != 10<<30 {
+		t.Fatalf("quota = %+v, %v", q, err)
 	}
 }

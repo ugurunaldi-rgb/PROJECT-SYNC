@@ -164,3 +164,11 @@ func TestGoogleDocsExported(t *testing.T) {
 		t.Fatalf("destination view = %+v, %v", objs, err)
 	}
 }
+
+func TestQuota(t *testing.T) {
+	_, svc := drivefake.New(t)
+	q, err := gdrive.New(svc, "root", "").Quota(context.Background())
+	if err != nil || q.Used != 3072 || q.Total != 15<<30 {
+		t.Fatalf("quota = %+v, %v", q, err)
+	}
+}

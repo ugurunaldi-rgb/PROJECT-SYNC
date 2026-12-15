@@ -47,6 +47,12 @@ type upload struct {
 	buf  []byte
 }
 
+// Storage use the fake reports for the drive.
+const (
+	QuotaUsed  = 1 << 30
+	QuotaTotal = 5 << 30
+)
+
 func New(t testing.TB) *Server {
 	s := &Server{PageSize: 2, nodes: map[string]*node{"root": {id: "root", dir: true}}, uploads: map[string]*upload{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
@@ -180,6 +186,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	p = strings.TrimPrefix(p, "/v1.0/me/drive")
 	switch {
+	case p == "":
+		reply(w, 200, map[string]any{"id": "drive", "quota": map[string]int64{"used": QuotaUsed, "total": QuotaTotal}})
 	case p == "/root":
 		reply(w, 200, s.json(s.nodes["root"]))
 	case p == "/root/children":

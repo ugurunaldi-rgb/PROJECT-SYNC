@@ -169,6 +169,11 @@ export interface Entry {
   modified?: string;
 }
 
+// Storage use of a cloud account; total 0 = no limit reported.
+export interface Quota { used: number; total: number }
+// Files under a folder; complete is false when the count was cut short.
+export interface FolderSize { bytes: number; files: number; complete: boolean }
+
 export interface TransferItem { path: string; dir: boolean }
 
 export interface Transfer {
@@ -299,6 +304,9 @@ export const api = {
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
   browse: (conn: string, path: string) =>
     call<{ path: string; entries: Entry[] }>("GET", `/connections/${encodeURIComponent(conn)}/browse?path=${encodeURIComponent(path)}`),
+  quota: (conn: string) => call<Quota | undefined>("GET", `/connections/${encodeURIComponent(conn)}/quota`), // undefined: not reported
+  folderSize: (conn: string, path: string) =>
+    call<FolderSize>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),

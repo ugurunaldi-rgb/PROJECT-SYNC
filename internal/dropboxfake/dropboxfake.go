@@ -178,6 +178,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	str := func(k string) string { v, _ := in[k].(string); return v }
 	path := strings.ToLower(str("path"))
 	switch strings.TrimPrefix(r.URL.Path, "/2") {
+	case "/users/get_space_usage":
+		reply(w, map[string]any{"used": 2048, "allocation": map[string]any{".tag": "individual", "allocated": 2 << 30}})
 	case "/users/get_current_account":
 		reply(w, map[string]string{"email": "fake@dropbox.test"})
 	case "/files/list_folder", "/files/list_folder/get_latest_cursor":

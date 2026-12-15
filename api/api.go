@@ -273,6 +273,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("GET /api/v1/connections/{name}/quota", s.need(auth.Read, s.quota))
+	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.folderSize))
 	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))
 	api.Handle("PUT /api/v1/connections/{name}/upload", s.need(auth.Operate, s.upload))
 	api.Handle("GET /api/v1/connections/{name}/download", s.need(auth.Read, s.download))

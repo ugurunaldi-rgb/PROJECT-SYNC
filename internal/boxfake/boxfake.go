@@ -163,6 +163,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		key += " _"
 	}
 	switch {
+	case !upload && key == "GET users _" && strings.Contains(r.URL.RawQuery, "space_used"):
+		reply(w, 200, map[string]any{"space_used": 4096, "space_amount": 10 << 30})
 	case !upload && key == "GET users _":
 		reply(w, 200, map[string]string{"login": "fake@box.test"})
 	case !upload && key == "GET folders _ items":

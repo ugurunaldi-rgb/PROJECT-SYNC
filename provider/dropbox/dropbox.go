@@ -503,3 +503,18 @@ func Account(ctx context.Context, hc *http.Client, api string) string {
 	}
 	return a.Email
 }
+
+// Quota reports the account's storage use (users/get_space_usage; team
+// accounts report the team allocation).
+func (s *Store) Quota(ctx context.Context) (provider.Quota, error) {
+	var res struct {
+		Used       int64 `json:"used"`
+		Allocation struct {
+			Allocated int64 `json:"allocated"`
+		} `json:"allocation"`
+	}
+	if err := s.rpc(ctx, "/users/get_space_usage", nil, &res); err != nil {
+		return provider.Quota{}, err
+	}
+	return provider.Quota{Used: res.Used, Total: res.Allocation.Allocated}, nil
+}

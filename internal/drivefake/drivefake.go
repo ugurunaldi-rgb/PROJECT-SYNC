@@ -152,6 +152,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	p, q := r.URL.Path, r.URL.Query()
 	switch {
+	case p == "/drive/v3/about":
+		reply(w, 200, map[string]any{"storageQuota": map[string]string{"usage": "3072", "limit": "16106127360"}})
 	case p == "/drive/v3/changes/startPageToken":
 		reply(w, 200, map[string]any{"startPageToken": strconv.FormatInt(s.seq, 10)})
 	case p == "/drive/v3/changes":

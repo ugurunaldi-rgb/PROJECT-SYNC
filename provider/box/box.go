@@ -603,3 +603,19 @@ func Account(ctx context.Context, hc *http.Client, api string) string {
 	}
 	return me.Login
 }
+
+// Quota reports the user's storage use (space_amount is huge on unlimited plans).
+func (s *Store) Quota(ctx context.Context) (provider.Quota, error) {
+	var u struct {
+		Used   int64   `json:"space_used"`
+		Amount float64 `json:"space_amount"`
+	}
+	if err := s.call(ctx, http.MethodGet, s.API+"/users/me?fields=space_used,space_amount", nil, nil, &u); err != nil {
+		return provider.Quota{}, err
+	}
+	q := provider.Quota{Used: u.Used}
+	if u.Amount > 0 && u.Amount < 1<<62 {
+		q.Total = int64(u.Amount)
+	}
+	return q, nil
+}

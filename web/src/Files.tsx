@@ -1,27 +1,30 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from "react";
 import { useLive } from "./live";
-import { api, browsable, can, type Connection, type Entry, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
+import { api, browsable, can, type Connection, type ConnKind, type Entry, type FolderSize, type Quota, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
 import { formatBytes } from "./Usage";
 import { kindLabel } from "./Connections";
+import { CloudIcon, kindColor } from "./CloudLogo";
 
-type Side = "left" | "right";
+// The Files screen is a cloud map: every connected storage is a cloud with
+// its provider's mark; opening one shows its folders right beneath it.
+// Dragging files or folders onto a folder of another cloud starts a transfer,
+// drawn as a line between the two; while it runs, colored dashes flow from
+// source to destination. Hovering a cloud shows its storage use, hovering a
+// folder or file its size. On phones: select, "Send to another cloud", tap
+// the destination folder, Start.
 
-// What is being dragged: items of one pane's connection.
-interface Drag { side: Side; conn: string; items: TransferItem[] }
-
-// A drop waiting for the user's "Start". The target is either a folder, or
-// a pane: then it follows that pane's open folder until the user confirms
-// (on phones the user picks files, taps "send", then walks to the folder).
-interface Pending { from: Drag; to: Loc | Side }
-
-const kindIcon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", s3_keys: "🪣", s3_role: "🪣", gcs_service_account: "🪣", azblob_connstr: "🔷", ftp_login: "🖧", sftp_login: "🔐" };
-
-const crumbs = (path: string) => {
-  const segs = path ? path.split("/") : [];
-  return segs.map((name, i) => ({ name, path: segs.slice(0, i + 1).join("/") }));
-};
+// What is being dragged or sent: items of one cloud.
+interface Drag { conn: string; items: TransferItem[] }
 
 const where = (conn: string, path: string) => `${conn}${path ? " / " + path.split("/").join(" / ") : ""}`;
+const nodeKey = (conn: string, path: string) => `${conn}::${path}`;
+const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+const baseName = (p: string) => p.split("/").pop() ?? p;
+
+// Kinds whose top level is a list of buckets or containers (no files there).
+const bucketKinds: ConnKind[] = ["s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"];
+
+const flowColors = ["#0969da", "#8250df", "#bf3989", "#1a7f37", "#bc4c00", "#0598bc"];
 
 interface Loc { conn: string; path: string }
 
@@ -63,140 +66,6 @@ function download(conn: string, path: string) {
   a.remove();
 }
 
-function Pane({ side, conns, loc, setLoc, operate, drag, setDrag, onDrop, onUpload, reload, onError }: {
-  side: Side;
-  conns: Connection[];
-  loc: Loc;
-  setLoc: (l: Loc) => void;
-  operate: boolean;
-  drag: Drag | null;
-  setDrag: (d: Drag | null) => void;
-  onDrop: (d: Drag, target: Loc | null) => void; // null = the other pane's open folder
-  onUpload: (target: Loc, files: LocalFile[]) => void; // files from the user's computer
-  reload: number;
-  onError: (e: unknown) => void;
-}) {
-  const { conn, path } = loc;
-  const cur = conns.find((c) => c.name === conn);
-  const kind = cur?.kind;
-  const root = cur?.root ?? ""; // a limited user's home folder
-  const writable = cur?.access !== "read";
-  const setPath = (p: string) => setLoc({ conn, path: p });
-  const [entries, setEntries] = useState<Entry[] | null>(null);
-  const [error, setError] = useState("");
-  const [sel, setSel] = useState<Set<string>>(new Set());
-  const [over, setOver] = useState<string | null>(null); // drop highlight: folder path, or "" for this folder
-
-  const load = useCallback(() => {
-    if (!conn) return;
-    setEntries(null);
-    setError("");
-    api.browse(conn, path).then((r) => setEntries(r.entries), (e) => {
-      if (e instanceof Unauthorized) onError(e);
-      setError((e as Error).message);
-      setEntries([]);
-    });
-  }, [conn, path, onError]);
-  useEffect(() => { load(); setSel(new Set()); }, [load, reload]);
-
-  const open = (p: string) => setPath(p);
-  const toggle = (p: string) => {
-    const s = new Set(sel);
-    if (s.has(p)) s.delete(p); else s.add(p);
-    setSel(s);
-  };
-
-  const dragStart = (e: DragEvent, en: Entry) => {
-    const picked = sel.has(en.path) && entries ? entries.filter((x) => sel.has(x.path)) : [en];
-    const d = { side, conn, items: picked.map((x) => ({ path: x.path, dir: x.dir })) };
-    e.dataTransfer.effectAllowed = "copy";
-    e.dataTransfer.setData("text/plain", picked.map((x) => x.name).join(", "));
-    setDrag(d);
-  };
-  // Drops are accepted from the other pane, between connections, or files from the computer.
-  const fromPC = (e: DragEvent) => drag === null && operate && writable && e.dataTransfer.types.includes("Files");
-  const accepts = drag !== null && writable && (drag.side !== side || drag.conn !== conn);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
-  const dragOver = (e: DragEvent, target: string) => {
-    if (!accepts && !fromPC(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = "copy";
-    setOver(target);
-  };
-  const drop = (e: DragEvent, target: string) => {
-    if (fromPC(e)) {
-      e.preventDefault();
-      e.stopPropagation();
-      setOver(null);
-      droppedFiles(e.dataTransfer).then((fs) => fs.length && onUpload({ conn, path: target }, fs), onError);
-      return;
-    }
-    if (!accepts) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setOver(null);
-    if (drag) onDrop(drag, { conn, path: target });
-    setDrag(null);
-  };
-
-  return (
-    <div className={"pane" + (over === "" ? " over" : "")}
-      onDragOver={(e) => dragOver(e, "")} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, path)}>
-      <div className="pane-head">
-        <select value={conn} onChange={(e) => setLoc({ conn: e.target.value, path: conns.find((c) => c.name === e.target.value)?.root ?? "" })} aria-label="Cloud">
-          {conns.map((c) => <option key={c.name} value={c.name}>{kindIcon[c.kind] ?? "☁️"} {c.name}</option>)}
-        </select>
-        <button className="secondary" onClick={load} title="Refresh">⟳</button>
-        {operate && writable && (
-          <>
-            <button className="secondary" onClick={() => fileInput.current?.click()} title="Upload files from your computer">⬆ Files</button>
-            <button className="secondary" onClick={() => folderInput.current?.click()} title="Upload a folder from your computer">⬆ Folder</button>
-            <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
-            <input ref={folderInput} type="file" hidden {...{ webkitdirectory: "" }} onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) onUpload({ conn, path }, fs); }} />
-          </>
-        )}
-      </div>
-      {kind && <div className="muted small">{kindLabel[kind]}{!writable && " · view only"}</div>}
-      <div className="crumbs">
-        <button className="link" onClick={() => open(root)}>{root ? root.split("/").pop() : "Home"}</button>
-        {crumbs(path).filter((c) => c.path.length > root.length).map((c) => <span key={c.path}> / <button className="link" onClick={() => open(c.path)}>{c.name}</button></span>)}
-      </div>
-      <ul className="files">
-        {path && path !== root && (
-          <li className="file up" onClick={() => open(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")}>⬆ Parent folder</li>
-        )}
-        {entries === null && <li className="muted">Loading…</li>}
-        {error && <li className="error">{error}</li>}
-        {entries?.length === 0 && !error && <li className="muted empty">This folder is empty. Drag and drop files here, including from your computer.</li>}
-        {entries?.map((en) => (
-          <li key={en.path} className={"file" + (sel.has(en.path) ? " sel" : "") + (over === en.path ? " over" : "")}
-            draggable={operate} onDragStart={(e) => dragStart(e, en)} onDragEnd={() => setDrag(null)}
-            onDragOver={en.dir ? (e) => dragOver(e, en.path) : undefined}
-            onDragLeave={en.dir ? () => setOver(null) : undefined}
-            onDrop={en.dir ? (e) => drop(e, en.path) : undefined}
-            onDoubleClick={() => en.dir && open(en.path)}>
-            {operate && <input type="checkbox" checked={sel.has(en.path)} onChange={() => toggle(en.path)} aria-label="Select" />}
-            <span className="icon">{en.dir ? "📁" : "📄"}</span>
-            {en.dir ? <button className="link name" onClick={() => open(en.path)}>{en.name}</button> : <span className="name">{en.name}</span>}
-            <span className="size">{en.size > 0 ? formatBytes(en.size) : ""}</span>
-            <a className="dl" href={api.downloadURL(conn, en.path)} download title={en.dir ? "Download to your computer (.zip)" : "Download to your computer"} onClick={(e) => e.stopPropagation()}>⬇</a>
-          </li>
-        ))}
-      </ul>
-      {operate && sel.size > 0 && entries && (
-        <div className="pane-foot">
-          <span>{sel.size} selected</span>
-          <button onClick={() => {
-            onDrop({ side, conn, items: entries.filter((x) => sel.has(x.path)).map((x) => ({ path: x.path, dir: x.dir })) }, null);
-          }}><span className="wide-only">{side === "left" ? "Copy to other side →" : "← Copy to other side"}</span><span className="narrow-only">Send to other cloud</span></button>
-          <button className="secondary" onClick={() => entries.filter((x) => sel.has(x.path)).forEach((x, i) => setTimeout(() => download(conn, x.path), i * 400))}>⬇ Download</button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
 
@@ -288,27 +157,181 @@ function Transfers({ list, operate, onError }: { list: Transfer[]; operate: bool
   );
 }
 
+// A line on the map: from a source item to a destination folder, or to the
+// pointer while dragging.
+interface Flow { id: string; from: Loc; to: Loc | { x: number; y: number }; color: string; state: "active" | "done" | "failed" | "drag" }
+
+// anchor finds the visible element of a map node: the item itself, else its
+// nearest open parent folder, else the cloud.
+function anchor(map: HTMLElement, conn: string, path: string): DOMRect | null {
+  const cloud = map.querySelector<HTMLElement>(`[data-cloud="${CSS.escape(conn)}"]`);
+  for (let p = path; ; p = parentOf(p)) {
+    const el = map.querySelector<HTMLElement>(`[data-node="${CSS.escape(nodeKey(conn, p))}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const box = el.closest(".tree")?.getBoundingClientRect();
+      if (!box || (r.bottom > box.top + 4 && r.top < box.bottom - 4)) return r;
+      break; // scrolled out of its cloud's list
+    }
+    if (!p) break;
+  }
+  return cloud?.getBoundingClientRect() ?? null;
+}
+
+function Lines({ map, flows }: { map: RefObject<HTMLDivElement | null>; flows: Flow[] }) {
+  const [paths, setPaths] = useState<{ id: string; d: string; color: string; state: Flow["state"] }[]>([]);
+  const ref = useRef(flows);
+  ref.current = flows;
+  const has = flows.length > 0;
+  useEffect(() => {
+    if (!has) { setPaths([]); return; }
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      const m = map.current;
+      if (m) {
+        const base = m.getBoundingClientRect();
+        const out = [];
+        for (const f of ref.current) {
+          const a = anchor(m, f.from.conn, f.from.path);
+          const b = "conn" in f.to ? anchor(m, f.to.conn, f.to.path) : new DOMRect(f.to.x, f.to.y, 0, 0);
+          if (!a || !b) continue;
+          const ac = { x: a.left + a.width / 2 - base.left, y: a.top + a.height / 2 - base.top };
+          const bc = { x: b.left + b.width / 2 - base.left, y: b.top + b.height / 2 - base.top };
+          let d: string;
+          if (Math.abs(bc.x - ac.x) > Math.max(a.width, b.width) / 2 + 20) { // side by side: leave and enter sideways
+            const dir = bc.x > ac.x ? 1 : -1;
+            const x1 = ac.x + (dir * a.width) / 2, x2 = bc.x - (dir * b.width) / 2;
+            const c = Math.max(40, Math.abs(x2 - x1) / 2);
+            d = `M${x1} ${ac.y} C${x1 + dir * c} ${ac.y} ${x2 - dir * c} ${bc.y} ${x2} ${bc.y}`;
+          } else { // stacked (phones): loop along the right edge, inside the map
+            const x1 = ac.x + a.width / 2 - 14, x2 = bc.x + b.width / 2 - 14;
+            const c = Math.min(28, 10 + Math.abs(bc.y - ac.y) / 10);
+            d = `M${x1} ${ac.y} C${x1 + c} ${ac.y} ${x2 + c} ${bc.y} ${x2} ${bc.y}`;
+          }
+          out.push({ id: f.id, d, color: f.color, state: f.state });
+        }
+        const s = JSON.stringify(out);
+        if (s !== last) { last = s; setPaths(out); }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [has, map]);
+  if (!paths.length) return null;
+  return (
+    <svg className="flows" aria-hidden="true">
+      <defs>
+        {paths.map((p) => (
+          <marker key={p.id} id={"arrow-" + p.id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10z" fill={p.color} />
+          </marker>
+        ))}
+      </defs>
+      {paths.map((p) => (
+        <g key={p.id} className={"flow " + p.state}>
+          <path d={p.d} className="track" stroke={p.color} />
+          <path d={p.d} className="dash" stroke={p.color} markerEnd={`url(#arrow-${p.id})`} />
+          {p.state === "active" && (
+            <circle r="4" fill={p.color}><animateMotion dur="1.6s" repeatCount="indefinite" path={p.d} /></circle>
+          )}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// What the pointer rests on, for the size tooltip.
+type Hover = { x: number; y: number } & ({ kind: "cloud"; conn: Connection } | { kind: "entry"; conn: string; entry: Entry });
+
+interface Folder { entries: Entry[] | null; error?: string }
+
 export default function Files({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
+  const [openClouds, setOpenClouds] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [folders, setFolders] = useState<Record<string, Folder>>({});
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
+  const [quotas, setQuotas] = useState<Record<string, Quota | null>>({});
+  const [sizes, setSizes] = useState<Record<string, FolderSize | "loading" | "error">>({});
+  const [hover, setHover] = useState<Hover | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [over, setOver] = useState<string | null>(null); // node key under a drag
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  const [sel, setSel] = useState<{ conn: string; items: Map<string, boolean> } | null>(null); // path -> dir
+  const [picking, setPicking] = useState(false); // tap flow: choosing the destination
+  const [pending, setPending] = useState<{ from: Drag; to: Loc } | null>(null);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
-  const [reload, setReload] = useState({ left: 0, right: 0 });
-  const [view, setView] = useState<Side>("left"); // the pane shown on narrow screens
-  const [loc, setLoc] = useState<Record<Side, Loc>>({ left: { conn: "", path: "" }, right: { conn: "", path: "" } });
-  const locRef = useRef(loc);
-  locRef.current = loc;
   const seen = useRef<Set<string> | null>(null); // finished transfers already handled
   const [uploads, setUploads] = useState<Upload[]>([]);
   const upAbort = useRef<AbortController | null>(null);
   const nextID = useRef(1);
+  const upTarget = useRef<Loc>({ conn: "", path: "" });
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const map = useRef<HTMLDivElement>(null);
 
-  const refresh = (conn: string) => {
-    for (const side of ["left", "right"] as Side[]) {
-      if (locRef.current[side].conn === conn) setReload((x) => ({ ...x, [side]: x[side] + 1 }));
-    }
+  const connOf = (name: string) => conns?.find((c) => c.name === name);
+  const rootOf = (c?: Connection) => c?.root ?? "";
+  const writable = (name: string) => connOf(name)?.access !== "read";
+  // Files can be written at a folder: not at the bucket list of S3, Azure or GCS.
+  const droppable = (name: string, path: string) => {
+    const c = connOf(name);
+    return !!c && operate && writable(name) && (path !== "" || !bucketKinds.includes(c.kind));
   };
+
+  const load = useCallback((conn: string, path: string) => {
+    const k = nodeKey(conn, path);
+    setFolders((f) => ({ ...f, [k]: { entries: f[k]?.entries ?? null } }));
+    api.browse(conn, path).then((r) => setFolders((f) => ({ ...f, [k]: { entries: r.entries } })), (e) => {
+      if (e instanceof Unauthorized) onError(e);
+      setFolders((f) => ({ ...f, [k]: { entries: [], error: (e as Error).message } }));
+    });
+  }, [onError]);
+  // Reloads a folder if it was opened before (after a transfer or upload).
+  const refresh = useCallback((conn: string, path: string) => {
+    if (foldersRef.current[nodeKey(conn, path)]) load(conn, path);
+    setSizes((s) => {
+      const n = { ...s };
+      for (const k of Object.keys(n)) if (k.startsWith(conn + "::")) delete n[k];
+      return n;
+    });
+  }, [load]);
+
+  const loadConns = useCallback(() => api.connections().then((r) => {
+    const cs = r.connections.filter((c) => browsable(c.kind));
+    setConns(cs);
+    for (const c of cs) {
+      api.quota(c.name).then((q) => setQuotas((x) => ({ ...x, [c.name]: q ?? null })), () => setQuotas((x) => ({ ...x, [c.name]: null })));
+    }
+  }, onError), [onError]);
+  useEffect(() => { loadConns(); }, [loadConns]);
+  useLive(["connections"], loadConns); // a cloud added or removed elsewhere (website, app)
+
+  const toggleCloud = (c: Connection) => {
+    const s = new Set(openClouds);
+    if (s.has(c.name)) s.delete(c.name);
+    else {
+      s.add(c.name);
+      if (!folders[nodeKey(c.name, rootOf(c))]) load(c.name, rootOf(c));
+    }
+    setOpenClouds(s);
+  };
+  const toggleFolder = (conn: string, path: string) => {
+    const k = nodeKey(conn, path);
+    const s = new Set(expanded);
+    if (s.has(k)) s.delete(k);
+    else {
+      s.add(k);
+      if (!folders[k]) load(conn, path);
+    }
+    setExpanded(s);
+  };
+
   // Uploads files from the user's computer, three at a time, each streamed to the cloud.
   const upload = async (target: Loc, files: LocalFile[]) => {
     const batch: Upload[] = files.map((f) => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
@@ -333,113 +356,293 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
       }
     };
     await Promise.all([worker(), worker(), worker()]);
-    refresh(target.conn);
+    refresh(target.conn, target.path);
   };
-
-  useEffect(() => {
-    api.connections().then((r) => {
-      const cs = r.connections.filter((c) => browsable(c.kind));
-      setConns(cs);
-      const home = (c: Connection) => ({ conn: c.name, path: c.root ?? "" });
-      if (cs.length) setLoc({ left: home(cs[0]), right: home(cs[Math.min(1, cs.length - 1)]) });
-    }, onError);
-  }, [onError]);
-  // A cloud added or removed elsewhere (website, app): keep open folders.
-  useLive(["connections"], () => api.connections().then((r) => {
-    const cs = r.connections.filter((c) => browsable(c.kind));
-    setConns(cs);
-    const keep = (l: Loc, i: number) => cs.some((c) => c.name === l.conn) || !cs.length ? l : { conn: cs[Math.min(i, cs.length - 1)].name, path: cs[Math.min(i, cs.length - 1)].root ?? "" };
-    setLoc((x) => ({ left: keep(x.left, 0), right: keep(x.right, 1) }));
-  }, onError));
+  const pickUpload = (target: Loc, folder: boolean) => {
+    upTarget.current = target;
+    (folder ? folderInput : fileInput).current?.click();
+  };
 
   const poll = useCallback(() => api.transfers().then((r) => {
     setTransfers(r.transfers);
-    // When a transfer ends, refresh the pane showing its destination.
+    // When a transfer ends, reload its destination folder.
     const first = seen.current === null;
     seen.current ??= new Set();
     for (const t of r.transfers) {
       if (!t.finished || seen.current.has(t.id)) continue;
       seen.current.add(t.id);
-      if (first) continue;
-      for (const side of ["left", "right"] as Side[]) {
-        if (locRef.current[side].conn === t.request.destination_connection) setReload((x) => ({ ...x, [side]: x[side] + 1 }));
-      }
+      if (!first) refresh(t.request.destination_connection, t.request.destination_path);
     }
-  }, onError), [onError]);
+  }, onError), [onError, refresh]);
   useLive(["transfers"], poll);
   const active = transfers.some((t) => !t.finished);
   useEffect(() => {
     poll();
-    const id = setInterval(poll, active ? 1500 : 10000);
+    const id = setInterval(poll, active ? 1500 : 5000);
     return () => clearInterval(id);
   }, [poll, active]);
 
-  const onDrop = (side: Side) => (d: Drag, target: Loc | null) => {
-    const other: Side = side === "left" ? "right" : "left";
-    setPending({ from: d, to: target ?? other });
-    if (!target) setView(other);
-  };
-
-  const start = async () => {
-    if (!pending) return;
-    const p = pending;
-    const t = typeof p.to === "string" ? loc[p.to] : p.to;
-    setPending(null);
+  const send = async (from: Drag, to: Loc) => {
     try {
-      await api.startTransfer(p.from.conn, p.from.items, t.conn, t.path);
+      await api.startTransfer(from.conn, from.items, to.conn, to.path);
       poll();
     } catch (e) {
       onError(e);
     }
   };
 
+  // Drag and drop: items onto a folder of another cloud, or files from the computer.
+  const fromPC = (e: DragEvent) => drag === null && e.dataTransfer.types.includes("Files");
+  const accepts = (e: DragEvent, conn: string, path: string) =>
+    droppable(conn, path) && (fromPC(e) || (drag !== null && drag.conn !== conn));
+  const dragStart = (e: DragEvent, conn: string, en: Entry) => {
+    const picked = sel?.conn === conn && sel.items.has(en.path) ? [...sel.items].map(([path, dir]) => ({ path, dir })) : [{ path: en.path, dir: en.dir }];
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("text/plain", picked.map((x) => baseName(x.path)).join(", "));
+    setHover(null);
+    setDrag({ conn, items: picked });
+  };
+  const dropProps = (conn: string, path: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!accepts(e, conn, path)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "copy";
+      setOver(nodeKey(conn, path));
+    },
+    onDragLeave: () => setOver((o) => (o === nodeKey(conn, path) ? null : o)),
+    onDrop: (e: DragEvent) => {
+      if (!accepts(e, conn, path)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(null);
+      if (fromPC(e)) {
+        droppedFiles(e.dataTransfer).then((fs) => { if (fs.length) upload({ conn, path }, fs); }, onError);
+        return;
+      }
+      if (drag) send(drag, { conn, path });
+      setDrag(null);
+    },
+  });
+  useEffect(() => { // the drag line follows the pointer
+    if (!drag) { setPointer(null); return; }
+    const move = (e: globalThis.DragEvent) => setPointer({ x: e.clientX, y: e.clientY });
+    document.addEventListener("dragover", move);
+    return () => document.removeEventListener("dragover", move);
+  }, [drag]);
+
+  // Selection (and the tap flow on phones): items of one cloud at a time.
+  const toggleSel = (conn: string, en: Entry) => {
+    const items = new Map(sel?.conn === conn ? sel.items : []);
+    if (items.has(en.path)) items.delete(en.path); else items.set(en.path, en.dir);
+    setSel(items.size ? { conn, items } : null);
+    if (!items.size) setPicking(false);
+  };
+  const selDrag = (): Drag | null => sel && { conn: sel.conn, items: [...sel.items].map(([path, dir]) => ({ path, dir })) };
+  const pickTarget = (conn: string, path: string) => {
+    const d = selDrag();
+    if (d) setPending({ from: d, to: { conn, path } });
+    setPicking(false);
+  };
+
+  // Hover sizes: a folder's size is counted on the server after a short rest.
+  const enter = (e: MouseEvent, h: Hover) => {
+    if (drag || matchMedia("(hover: none)").matches) return; // touch screens show sizes inline
+    setHover(h);
+    clearTimeout(hoverTimer.current);
+    if (h.kind === "entry" && h.entry.dir && h.entry.size <= 0) {
+      const k = nodeKey(h.conn, h.entry.path);
+      if (sizes[k] && sizes[k] !== "error") return;
+      hoverTimer.current = setTimeout(() => {
+        setSizes((s) => ({ ...s, [k]: "loading" }));
+        api.folderSize(h.conn, h.entry.path).then((n) => setSizes((s) => ({ ...s, [k]: n })), () => setSizes((s) => ({ ...s, [k]: "error" })));
+      }, 300);
+    }
+    void e;
+  };
+  const moveTip = (e: MouseEvent) => setHover((h) => (h ? { ...h, x: e.clientX, y: e.clientY } : h));
+  const leave = () => { clearTimeout(hoverTimer.current); setHover(null); };
+
+  // Lines: running and recently finished transfers, and the one being dragged.
+  const now = Date.now();
+  const flows: Flow[] = [];
+  {
+    const out = flows;
+    let n = 0; // running transfers get distinct colors in start order
+    for (const t of [...transfers].sort((a, b) => a.started.localeCompare(b.started))) {
+      const recent = t.finished && now - Date.parse(t.finished) < 30_000;
+      if (t.finished && !recent) continue;
+      const r = t.request;
+      out.push({
+        id: t.id, color: t.finished ? (t.state === "done" ? "#1a7f37" : "#cf222e") : flowColors[n++ % flowColors.length],
+        from: { conn: r.source_connection, path: r.items[0]?.path ?? "" }, to: { conn: r.destination_connection, path: r.destination_path },
+        state: !t.finished ? "active" : t.state === "done" ? "done" : "failed",
+      });
+    }
+    if (drag && drag.items[0]) {
+      const to = over ? { conn: over.slice(0, over.indexOf("::")), path: over.slice(over.indexOf("::") + 2) } : pointer;
+      if (to) out.push({ id: "drag", color: "#57606a", from: { conn: drag.conn, path: drag.items[0].path }, to, state: "drag" });
+    }
+  }
+  const busy = useMemo(() => {
+    const s = new Set<string>(); // node keys with a running transfer (source or destination)
+    for (const t of transfers) {
+      if (t.finished) continue;
+      s.add(nodeKey(t.request.destination_connection, t.request.destination_path));
+      for (const i of t.request.items) s.add(nodeKey(t.request.source_connection, i.path));
+    }
+    return s;
+  }, [transfers]);
+
   if (conns === null) return <p className="muted">Loading…</p>;
   if (conns.length === 0) {
     return (
       <section className="card">
         <h2>Files</h2>
-        <p>{can.manage(role) ? <>No cloud connections yet. Add OneDrive, Google Drive, S3, or Azure under <strong>Admin panel → Connections</strong>.</>
+        <p>{can.manage(role) ? <>No clouds connected yet. Add OneDrive, Google Drive, Dropbox, S3 and more under <strong>My clouds</strong>.</>
           : "No clouds have been assigned to you yet. Ask your admin for access."}</p>
       </section>
     );
   }
-  const dst = pending && (typeof pending.to === "string" ? loc[pending.to] : pending.to);
-  const names = pending?.from.items.map((i) => i.path.split("/").pop()).join(", ");
+
+  const tree = (conn: string, path: string, depth: number): React.ReactNode => {
+    const f = folders[nodeKey(conn, path)];
+    if (!f || f.entries === null) return <div className="tree-row muted" style={{ paddingLeft: 8 + depth * 16 }}>Loading…</div>;
+    if (f.error) return <div className="tree-row error" style={{ paddingLeft: 8 + depth * 16 }}>{f.error}</div>;
+    if (f.entries.length === 0) return <div className="tree-row muted empty" style={{ paddingLeft: 8 + depth * 16 }}>Empty folder</div>;
+    return f.entries.map((en) => {
+      const k = nodeKey(conn, en.path);
+      const isOpen = en.dir && expanded.has(k);
+      const target = picking && en.dir && sel?.conn !== conn && droppable(conn, en.path);
+      return (
+        <div key={en.path} className="tree-node">
+          <div data-node={k}
+            className={"tree-row" + (en.dir ? " dir" : "") + (over === k ? " over" : "") + (sel?.conn === conn && sel.items.has(en.path) ? " sel" : "") + (busy.has(k) ? " busy" : "")}
+            style={{ paddingLeft: 8 + depth * 16 }}
+            draggable={operate} onDragStart={(e) => dragStart(e, conn, en)} onDragEnd={() => { setDrag(null); setOver(null); }}
+            {...(en.dir ? dropProps(conn, en.path) : {})}
+            onMouseEnter={(e) => enter(e, { kind: "entry", conn, entry: en, x: e.clientX, y: e.clientY })} onMouseMove={moveTip} onMouseLeave={leave}
+            onClick={() => en.dir && toggleFolder(conn, en.path)}>
+            {operate && <input type="checkbox" checked={sel?.conn === conn && sel.items.has(en.path)} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(conn, en)} aria-label={"Select " + en.name} />}
+            <span className="caret">{en.dir ? (isOpen ? "▾" : "▸") : ""}</span>
+            <span className="icon">{en.dir ? (isOpen ? "📂" : "📁") : "📄"}</span>
+            <span className="name" title={en.name}>{en.name}</span>
+            {(!en.dir || en.size > 0) && en.size >= 0 && <span className="size touch-only">{formatBytes(en.size)}</span>}
+            {target ? <button className="send-here" onClick={(e) => { e.stopPropagation(); pickTarget(conn, en.path); }}>Send here</button> : (
+              <span className="acts">
+                {en.dir && droppable(conn, en.path) && <button className="icon-btn" title="Upload files from your computer here" onClick={(e) => { e.stopPropagation(); pickUpload({ conn, path: en.path }, false); }}>⬆</button>}
+                <a className="icon-btn" href={api.downloadURL(conn, en.path)} download title={en.dir ? "Download (.zip)" : "Download"} onClick={(e) => e.stopPropagation()}>⬇</a>
+              </span>
+            )}
+          </div>
+          {isOpen && <div className="tree-children">{tree(conn, en.path, depth + 1)}</div>}
+        </div>
+      );
+    });
+  };
+
+  const tip = hover && (() => {
+    if (hover.kind === "cloud") {
+      const c = hover.conn;
+      const q = quotas[c.name];
+      return (<>
+        <strong>{c.name}</strong>
+        <div>{kindLabel[c.kind]}{c.meta.account ? ` · ${c.meta.account}` : ""}</div>
+        {q === undefined ? <div>Checking storage…</div>
+          : q === null ? <div>This cloud doesn't report its storage use. Hover a folder to see its size.</div>
+          : q.total > 0 ? <div>{formatBytes(q.used)} used of {formatBytes(q.total)} ({((q.used / q.total) * 100).toFixed(0)}%) · {formatBytes(Math.max(0, q.total - q.used))} free</div>
+          : <div>{formatBytes(q.used)} used</div>}
+      </>);
+    }
+    const en = hover.entry;
+    const s = sizes[nodeKey(hover.conn, en.path)];
+    return (<>
+      <strong>{en.name}</strong>
+      {!en.dir ? <div>{en.size >= 0 ? formatBytes(en.size) : "Size unknown (Google document)"}</div>
+        : en.size > 0 ? <div>{formatBytes(en.size)}</div>
+        : s === undefined || s === "loading" ? <div>Calculating size…</div>
+        : s === "error" ? <div>Size unavailable</div>
+        : <div>{s.complete ? "" : "At least "}{formatBytes(s.bytes)} · {s.files.toLocaleString("en-US")} {s.files === 1 ? "file" : "files"}</div>}
+      {en.modified && <div className="muted-tip">Modified {new Date(en.modified).toLocaleString("en-US")}</div>}
+    </>);
+  })();
+
+  const selNames = sel ? [...sel.items.keys()].map(baseName).join(", ") : "";
+  const pendNames = pending?.from.items.map((i) => baseName(i.path)).join(", ");
   return (
     <>
       <section className="card">
-        <h2>Files</h2>
-        <p className="muted wide-only">
-          {operate ? "Drag a file or folder from one cloud and drop it into a folder in the other. You can also drag files and folders from your computer into a cloud pane, or use ⬇ to download them. Files are transferred directly; we never keep a copy."
-            : "You can browse files; transfers require the operator or admin role."}
-        </p>
-        <p className="muted narrow-only">
-          {operate ? "Select files, tap \"Send to other cloud\", then open the destination folder and tap Start. Use ⬆ to upload from your phone and ⬇ to download."
-            : "You can browse files; transfers require the operator or admin role."}
-        </p>
-        <div className="pane-switch narrow-only" role="tablist">
-          {(["left", "right"] as Side[]).map((side) => (
-            <button key={side} role="tab" aria-selected={view === side} className={view === side ? "active" : ""} onClick={() => setView(side)}>
-              {kindIcon[conns.find((c) => c.name === loc[side].conn)?.kind ?? ""] ?? "☁️"} {loc[side].conn || (side === "left" ? "Cloud 1" : "Cloud 2")}
-            </button>
-          ))}
+        <div className="row">
+          <h2>Files</h2>
+          <span className="muted small wide-only">{operate ? "Open a cloud, then drag files or folders onto a folder in another cloud. Files go directly between clouds; we never keep a copy." : "You can browse files; transfers require the operator or admin role."}</span>
         </div>
-        {pending && dst && (
+        <p className="muted narrow-only">{operate ? "Tap a cloud to open it. Select files, tap \"Send to another cloud\", then tap the destination folder." : "You can browse files; transfers require the operator or admin role."}</p>
+        {pending && (
           <div className="confirm">
-            <span>Copy <strong>{names}</strong> to <strong>{where(dst.conn, dst.path)}</strong>?</span>
+            <span>Copy <strong>{pendNames}</strong> to <strong>{where(pending.to.conn, pending.to.path)}</strong>?</span>
             <span className="form-actions">
-              <button onClick={start}>Start</button>
+              <button onClick={() => { const p = pending; setPending(null); setSel(null); send(p.from, p.to); }}>Start</button>
               <button className="secondary" onClick={() => setPending(null)}>Cancel</button>
             </span>
           </div>
         )}
-        <div className={"panes show-" + view}>
-          {(["left", "right"] as Side[]).map((side) => (
-            <Pane key={side} side={side} conns={conns} loc={loc[side]} setLoc={(l) => setLoc((x) => ({ ...x, [side]: l }))} operate={operate} drag={drag} setDrag={setDrag} onDrop={onDrop(side)}
-              onUpload={upload} reload={reload[side]} onError={onError} />
-          ))}
+        {picking && sel && !pending && (
+          <div className="confirm">
+            <span>Open another cloud and tap <strong>Send here</strong> on the destination folder for <strong>{selNames}</strong>.</span>
+            <button className="secondary" onClick={() => setPicking(false)}>Cancel</button>
+          </div>
+        )}
+        <div className="cloudmap" ref={map}>
+          {conns.map((c) => {
+            const isOpen = openClouds.has(c.name);
+            const root = rootOf(c);
+            const q = quotas[c.name];
+            const k = nodeKey(c.name, root);
+            const color = kindColor[c.kind] ?? "#57606a";
+            const target = picking && sel?.conn !== c.name && droppable(c.name, root);
+            return (
+              <div key={c.name} className={"cloud" + (isOpen ? " open" : "")} style={{ ["--cloud" as string]: color }}>
+                <button data-cloud={c.name} data-node={k} className={"cloud-head" + (over === k ? " over" : "") + (busy.has(k) ? " busy" : "")}
+                  onClick={() => toggleCloud(c)} aria-expanded={isOpen} {...dropProps(c.name, root)}
+                  onMouseEnter={(e) => enter(e, { kind: "cloud", conn: c, x: e.clientX, y: e.clientY })} onMouseMove={moveTip} onMouseLeave={leave}>
+                  <CloudIcon kind={c.kind} open={isOpen} />
+                  <span className="cloud-name">{c.name}{c.access === "read" && <span className="muted small"> · view only</span>}</span>
+                  {q && q.total > 0 && <span className="quota" title=""><span style={{ width: `${Math.min(100, (q.used / q.total) * 100)}%` }} /></span>}
+                  {q && <span className="muted small touch-only">{formatBytes(q.used)}{q.total > 0 && ` of ${formatBytes(q.total)}`} used</span>}
+                  {root && <span className="muted small">/{root}</span>}
+                </button>
+                {target && <button className="send-here cloud-send" onClick={() => pickTarget(c.name, root)}>Send here</button>}
+                {isOpen && (
+                  <div className="cloud-body">
+                    <div className="cloud-tools">
+                      <button className="icon-btn" title="Refresh" onClick={() => { for (const key of Object.keys(folders)) if (key.startsWith(c.name + "::")) load(c.name, key.slice(c.name.length + 2)); }}>⟳</button>
+                      {droppable(c.name, root) && <>
+                        <button className="icon-btn" title="Upload files from your computer" onClick={() => pickUpload({ conn: c.name, path: root }, false)}>⬆ Files</button>
+                        <button className="icon-btn" title="Upload a folder from your computer" onClick={() => pickUpload({ conn: c.name, path: root }, true)}>⬆ Folder</button>
+                      </>}
+                    </div>
+                    <div className="tree">{tree(c.name, root, 0)}</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <Lines map={map} flows={flows} />
         </div>
+        {operate && sel && !picking && !pending && (
+          <div className="pane-foot">
+            <span className="ellipsis" title={selNames}>{sel.items.size} selected in {sel.conn}</span>
+            <span className="form-actions">
+              <button onClick={() => setPicking(true)}>Send to another cloud</button>
+              <button className="secondary" onClick={() => [...sel.items.keys()].forEach((p, i) => setTimeout(() => download(sel.conn, p), i * 400))}>⬇ Download</button>
+              <button className="secondary" onClick={() => setSel(null)}>Clear</button>
+            </span>
+          </div>
+        )}
+        <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) upload(upTarget.current, fs); }} />
+        <input ref={folderInput} type="file" hidden {...{ webkitdirectory: "" }} onChange={(e) => { const fs = pickedFiles(e.target.files); e.target.value = ""; if (fs.length) upload(upTarget.current, fs); }} />
       </section>
+      {tip && hover && <div className="tip" style={{ left: hover.x + 14, top: hover.y + 16 }}>{tip}</div>}
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
       <Transfers list={transfers} operate={operate} onError={onError} />
     </>

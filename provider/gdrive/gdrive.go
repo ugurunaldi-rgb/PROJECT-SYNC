@@ -544,3 +544,16 @@ func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, err
 		}
 	}
 }
+
+// Quota reports the account's storage use (about.storageQuota; no limit on
+// unlimited plans).
+func (s *Store) Quota(ctx context.Context) (provider.Quota, error) {
+	a, err := s.svc.About.Get().Fields("storageQuota").Context(ctx).Do()
+	if err != nil {
+		return provider.Quota{}, mapErr(err)
+	}
+	if a.StorageQuota == nil {
+		return provider.Quota{}, nil
+	}
+	return provider.Quota{Used: a.StorageQuota.Usage, Total: a.StorageQuota.Limit}, nil
+}

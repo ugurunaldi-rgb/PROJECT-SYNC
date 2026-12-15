@@ -60,12 +60,6 @@ tr.editing > td { background: #f6f8fa; }
 .preview ul.keys { max-height: 14rem; overflow: auto; font-family: monospace; font-size: 0.85rem; margin: 0.25rem 0; }
 
 /* File browser (Files) */
-.panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-@media (max-width: 800px) { .panes { grid-template-columns: 1fr; } }
-.pane { border: 2px dashed transparent; border-radius: 8px; background: #f6f8fa; padding: 10px; min-height: 360px; display: flex; flex-direction: column; gap: 6px; }
-.pane.over { border-color: #1f883d; background: #dafbe1; }
-.pane-head { display: flex; gap: 6px; }
-.pane-head select { flex: 1; font-size: 15px; }
 .crumbs { font-size: 13px; overflow-wrap: anywhere; }
 ul.files { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; flex: 1; max-height: 55vh; overflow: auto; }
 li.file { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid #eaeef2; cursor: grab; user-select: none; font-size: 14px; }
@@ -132,7 +126,6 @@ main.user nav button.tab.active { border-bottom-color: #4f46e5; }
 li.file .dl { text-decoration: none; color: #57606a; padding: 0 4px; visibility: hidden; }
 li.file:hover .dl, li.file.sel .dl, li.file .dl:focus { visibility: visible; }
 @media (hover: none) { li.file .dl { visibility: visible; } }
-.pane-head button.secondary { white-space: nowrap; }
 .server-add { margin-top: 12px; }
 .server-add > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
@@ -140,7 +133,6 @@ label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
 /* Mobile (phones and small tablets) */
 .narrow-only { display: none; }
 .tab-ic { margin-right: 6px; }
-.pane-switch { display: none; }
 @media (pointer: coarse) {
   button, select, input:not([type=checkbox]) { min-height: 40px; }
   input[type=checkbox] { width: 20px; height: 20px; }
@@ -170,12 +162,6 @@ label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
   main.user nav button.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; font-size: 11px; border-bottom: 0; border-top: 2px solid transparent; }
   main.user nav button.tab.active { border-top-color: #4f46e5; color: #4f46e5; }
   main.user nav .tab-ic { margin: 0; font-size: 20px; }
-  /* Files: one pane at a time, switched by the segmented control. */
-  .pane-switch { display: flex; gap: 4px; padding: 4px; background: #eaeef2; border-radius: 10px; margin-bottom: 10px; }
-  .pane-switch button { flex: 1; background: none; border: 0; color: #57606a; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pane-switch button.active { background: #fff; color: #1f2328; font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-  .panes.show-left > .pane:nth-child(2), .panes.show-right > .pane:nth-child(1) { display: none; }
-  .pane { min-height: 0; padding: 8px; }
   ul.files { max-height: none; }
   .pane-foot { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); background: #f6f8fa; padding: 8px 0; }
   .confirm { position: sticky; top: 60px; z-index: 4; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
@@ -184,4 +170,57 @@ label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
   .login { margin: 8vh 16px; }
 }
 @media (display-mode: standalone) { .app-top { padding-top: max(12px, env(safe-area-inset-top)); } }
-@media (max-width: 640px) { .pane-head { flex-wrap: wrap; } .pane-head select { flex-basis: 100%; } }
+
+/* Files: the cloud map. */
+.cloudmap { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 28px 40px; align-items: start; padding: 8px 4px 16px; }
+.cloud { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cloud-head { display: flex; flex-direction: column; align-items: center; gap: 4px; flex-wrap: wrap; background: none; border: 2px dashed transparent; border-radius: 14px; color: #1f2328; padding: 6px 8px 10px; transition: transform .15s, background .15s; }
+.cloud-head:hover { background: #f6f8fa; transform: translateY(-2px); }
+.cloud-head.over { border-color: #1f883d; background: #dafbe1; }
+.cloud-head.busy .cloud-icon svg path { stroke-dasharray: 10 6; animation: flow 0.9s linear infinite; }
+.cloud-icon { position: relative; width: 132px; height: 88px; display: block; }
+.cloud-icon svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 6px rgba(31, 35, 40, .12)); }
+.cloud-mark { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); display: flex; }
+.cloud-name { font-weight: 600; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quota { width: 110px; height: 5px; border-radius: 3px; background: #eaeef2; overflow: hidden; }
+.quota span { display: block; height: 100%; background: var(--cloud); border-radius: 3px; }
+.cloud-body { border: 1px solid #d0d7de; border-top: 3px solid var(--cloud); border-radius: 10px; background: #fff; position: relative; }
+.cloud-tools { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid #eaeef2; }
+.tree { max-height: 60vh; overflow: auto; padding: 4px 0; }
+.tree-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 13px; cursor: grab; user-select: none; border-radius: 6px; margin: 0 4px; }
+.tree-row.dir { cursor: pointer; }
+.tree-row:hover { background: #f6f8fa; }
+.tree-row.sel { background: #ddf4ff; }
+.tree-row.over { background: #dafbe1; outline: 2px solid #1f883d; outline-offset: -2px; }
+.tree-row.busy { box-shadow: inset 3px 0 0 #0969da; }
+.tree-row.muted, .tree-row.error { cursor: default; }
+.tree-row .caret { width: 10px; color: #57606a; font-size: 11px; }
+.tree-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-row input[type="checkbox"] { margin: 0; }
+.tree-row .acts { display: flex; gap: 2px; visibility: hidden; }
+.tree-row:hover .acts, .tree-row.sel .acts { visibility: visible; }
+@media (hover: none) { .tree-row .acts { visibility: visible; } .tree-row { cursor: default; padding: 9px 8px; } }
+.icon-btn { background: none; border: 1px solid transparent; color: #57606a; padding: 2px 6px; border-radius: 6px; font-size: 12px; text-decoration: none; cursor: pointer; }
+.icon-btn:hover { border-color: #d0d7de; background: #fff; color: #1f2328; }
+.send-here { padding: 2px 10px; font-size: 12px; }
+.cloud-send { align-self: center; }
+svg.flows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+.cloud { position: relative; z-index: 1; } /* lines pass behind other clouds' lists */
+.touch-only { display: none; }
+@media (hover: none) { .touch-only { display: revert; } .tree-row .size { color: #57606a; font-size: 12px; } }
+.flow path { fill: none; stroke-linecap: round; }
+.flow .track { stroke-width: 6; opacity: .14; }
+.flow .dash { stroke-width: 2.5; stroke-dasharray: 9 9; animation: flow .8s linear infinite; }
+.flow.done .dash, .flow.failed .dash { animation: none; stroke-dasharray: none; opacity: .8; }
+.flow.drag .dash { stroke-dasharray: 4 6; animation-duration: .5s; }
+@keyframes flow { to { stroke-dashoffset: -18; } }
+@media (prefers-reduced-motion: reduce) { .flow .dash, .cloud-head.busy .cloud-icon svg path { animation: none; } .flow circle { display: none; } }
+.tip { position: fixed; z-index: 50; pointer-events: none; background: #1f2328; color: #fff; font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; max-width: 300px; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
+.tip strong { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tip .muted-tip { color: #c9d1d9; }
+@media (max-width: 640px) {
+  .cloudmap { grid-template-columns: 1fr; gap: 16px; }
+  .cloud-head { flex-direction: row; justify-content: flex-start; gap: 12px; }
+  .cloud-icon { width: 84px; height: 56px; }
+  .cloud-mark svg { width: 24px; height: 24px; }
+}

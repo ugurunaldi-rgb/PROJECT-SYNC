@@ -103,3 +103,11 @@ func paths(cs provider.ChangeSet) string {
 	}
 	return strings.Join(out, ",")
 }
+
+func TestQuota(t *testing.T) {
+	s, _ := newStore(t, "")
+	q, err := s.Quota(context.Background())
+	if err != nil || q.Used != graphfake.QuotaUsed || q.Total != graphfake.QuotaTotal {
+		t.Fatalf("quota = %+v, %v", q, err)
+	}
+}

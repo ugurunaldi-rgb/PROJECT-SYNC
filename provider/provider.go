@@ -180,3 +180,16 @@ func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
 	}
 	return out, nil
 }
+
+// Quota is the storage use of the account behind a connection. Total is 0
+// when the account has no limit or the provider does not report one.
+type Quota struct {
+	Used  int64 `json:"used"`
+	Total int64 `json:"total"`
+}
+
+// QuotaReporter is optionally implemented by adapters whose provider reports
+// the account's storage use (OneDrive, Google Drive, Dropbox, Box).
+type QuotaReporter interface {
+	Quota(ctx context.Context) (Quota, error)
+}
