@@ -1,0 +1,43 @@
+plugins {
+    id "com.android.application"
+}
+
+// Signing: CI passes the release keystore through environment variables
+// (GitHub secrets). Without them the release build uses the debug key.
+def ks = System.getenv("ANDROID_KEYSTORE_FILE")
+
+android {
+    namespace "com.projectsync.app"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.projectsync.app"
+        minSdk 26
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
+        versionName System.getenv("VERSION_NAME") ?: "1.0"
+    }
+
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "projectsync"
+                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

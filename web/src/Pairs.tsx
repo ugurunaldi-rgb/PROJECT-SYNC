@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { useLive } from "./live";
 import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type RunRecord } from "./api";
 
 const fmtTime = (s?: string) => (s ? new Date(s).toLocaleString("tr-TR") : "—");
@@ -290,6 +291,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
     api.pairs().then(setPairs, handle);
     api.connections().then((r) => setConns(r.connections), () => setConns([]));
   }, [handle]);
+  useLive(["pairs", "connections"], load);
 
   useEffect(() => {
     load();

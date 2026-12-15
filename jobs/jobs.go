@@ -90,6 +90,8 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 		return river.JobSnooze(30 * time.Second)
 	}
 	defer unlock()
+	_ = w.db.NotifyPair(ctx, cfg.ID) // panels and apps show the run at once
+	defer func() { _ = w.db.NotifyPair(context.WithoutCancel(ctx), cfg.ID) }()
 
 	started := time.Now()
 	res, err := w.run(ctx, cfg, pair, job.Args)

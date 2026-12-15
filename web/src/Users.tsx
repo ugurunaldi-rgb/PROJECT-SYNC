@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { useLive } from "./live";
 import { api, browsable, type Access, type Connection, type Role, type User } from "./api";
 import { kindLabel } from "./Connections";
 
@@ -63,6 +64,7 @@ export default function Users({ myEmail, onError }: { myEmail: string; onError: 
   const [editing, setEditing] = useState<number | null>(null);
   const load = useCallback(() => api.users().then(setUsers, onError), [onError]);
   useEffect(() => { load(); }, [load]);
+  useLive(["users"], load);
   useEffect(() => { api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError); }, [onError]);
 
   const act = async (fn: () => Promise<unknown>, msg: string) => {

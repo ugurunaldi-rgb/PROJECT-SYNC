@@ -265,7 +265,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			TrustProxy: os.Getenv("CLOUDSYNC_TRUST_PROXY") == "1"}
 		if conns != nil {
 			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer,
-				Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
+				Finished: func(st transfer.Status) { _ = db.Notify(context.Background(), st.Request.Org, "transfers") },
+				Logf:     func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
 		}
 		note := ""
 		if panel == nil {

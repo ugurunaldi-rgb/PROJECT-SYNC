@@ -74,6 +74,8 @@ type Manager struct {
 	// Meter records what a finished transfer moved (billing); may be nil.
 	Meter func(ctx context.Context, bytes, files int64) error
 	Logf  func(format string, args ...any)
+	// Finished is called when a transfer ends (live updates); may be nil.
+	Finished func(st Status)
 
 	mu   sync.Mutex
 	jobs []*job
@@ -259,6 +261,9 @@ func (m *Manager) run(ctx context.Context, j *job, dst provider.Provider, dstRel
 	j.update(func(s *Status) { s.State, s.Finished, s.Current = state, &now, "" })
 	if m.Logf != nil {
 		m.Logf("transfer %s %s: %d/%d files, %d bytes", st.ID, state, st.FilesDone, st.Files, moved)
+	}
+	if m.Finished != nil {
+		m.Finished(j.snapshot())
 	}
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useLive } from "./live";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
 
 export const kindLabel: Record<ConnKind, string> = {
@@ -214,6 +215,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const load = useCallback(() => {
     api.connections().then((r) => { setList(r.connections); setSignIn(r.microsoft_sign_in); setGoogle(r.google_sign_in); }, onError);
   }, [onError]);
+  useLive(["connections"], load);
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);

@@ -14,6 +14,8 @@
 // DELETE /api/v1/connections/{name}, POST /api/v1/connections/{name}/check,
 // POST /api/v1/connections/oauth/start ({name, provider} or {name, reconnect: true}).
 //
+// Live change events for the panel and mobile app: GET /api/v1/events (events.go).
+//
 //	GET    /healthz                       liveness (no auth)
 //
 // Users and sessions (see auth.go): /api/v1/auth/{login,logout,me,password,
@@ -75,6 +77,7 @@ type Server struct {
 	TrustProxy bool
 
 	limiter limiter
+	hub     hub
 }
 
 // Pair is the JSON shape of a sync pair.
@@ -269,6 +272,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
@@ -589,6 +593,7 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
+		s.hub.close() // event streams never end on their own
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return srv.Shutdown(sctx)
