@@ -78,10 +78,12 @@ if [ -z "$INST" ]; then
           --hostname-label $NAME --ssh-authorized-keys-file ~/projectsync-keys.pub \
           --user-data-file ~/projectsync-user-data.sh --wait-for-state RUNNING \
           --query data.id --raw-output 2>/tmp/launch.err); then break 3; fi
-      grep -qi capacity /tmp/launch.err || { cat /tmp/launch.err; exit 1; }
-      echo "no A1 capacity for $SIZE in $AD (try $try)"
+      # Out of capacity and rate limiting (429) are expected while waiting for A1; anything else is a real error.
+      grep -qiE 'capacity|TooManyRequests|"status": 429' /tmp/launch.err || { cat /tmp/launch.err; exit 1; }
+      echo "no A1 capacity for $SIZE in $AD (try $try): $(grep -oiE 'out of host capacity|TooManyRequests' /tmp/launch.err | head -1)"
+      sleep 20
     done; done
-    [ "$try" -lt "${TRIES:-60}" ] && sleep 60
+    [ "$try" -lt "${TRIES:-60}" ] && sleep 120
   done
   [ -n "$INST" ] || { echo "no capacity yet"; exit 75; }
 fi
