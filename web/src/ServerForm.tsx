@@ -43,46 +43,46 @@ export default function ServerForm({ taken, onAdded }: { taken: string[]; onAdde
     <form onSubmit={submit}>
       <div className="grid">
         <label>
-          Protokol
+          Protocol
           <select value={proto} onChange={(e) => setProto(e.target.value as typeof proto)}>
-            <option value="sftp">SFTP (SSH, önerilir)</option>
-            <option value="ftps">FTPS (TLS ile şifreli FTP)</option>
-            <option value="ftp">FTP (şifresiz)</option>
+            <option value="sftp">SFTP (SSH, recommended)</option>
+            <option value="ftps">FTPS (FTP encrypted with TLS)</option>
+            <option value="ftp">FTP (unencrypted)</option>
           </select>
         </label>
-        <label>Sunucu adresi<input value={f.host ?? ""} onChange={set("host")} required placeholder="ftp.ornek.com" autoComplete="off" /></label>
+        <label>Server address<input value={f.host ?? ""} onChange={set("host")} required placeholder="ftp.example.com" autoComplete="off" /></label>
         <label>Port<input value={f.port ?? ""} onChange={set("port")} inputMode="numeric" placeholder={proto === "sftp" ? "22" : f.tls === "implicit" ? "990" : "21"} /></label>
-        <label>Kullanıcı adı<input value={f.username ?? ""} onChange={set("username")} required autoComplete="off" /></label>
-        <label>Parola<input type="password" value={f.password ?? ""} onChange={set("password")} required={proto !== "sftp" || !f.private_key} autoComplete="new-password" /></label>
-        <label>Başlangıç klasörü<input value={f.folder ?? ""} onChange={set("folder")} placeholder="boş = kullanıcının ana klasörü" /></label>
-        <label>Ad<input value={f.name ?? ""} onChange={set("name")} placeholder="boş = sunucu adresi" /></label>
+        <label>Username<input value={f.username ?? ""} onChange={set("username")} required autoComplete="off" /></label>
+        <label>Password<input type="password" value={f.password ?? ""} onChange={set("password")} required={proto !== "sftp" || !f.private_key} autoComplete="new-password" /></label>
+        <label>Start folder<input value={f.folder ?? ""} onChange={set("folder")} placeholder="empty = user's home folder" /></label>
+        <label>Name<input value={f.name ?? ""} onChange={set("name")} placeholder="empty = server address" /></label>
         {proto === "ftps" && (
           <label>
-            TLS türü
+            TLS mode
             <select value={f.tls ?? "explicit"} onChange={set("tls")}>
-              <option value="explicit">Açık (AUTH TLS, port 21)</option>
-              <option value="implicit">Örtük (port 990)</option>
+              <option value="explicit">Explicit (AUTH TLS, port 21)</option>
+              <option value="implicit">Implicit (port 990)</option>
             </select>
           </label>
         )}
       </div>
       {proto === "sftp" && (
         <details className="small">
-          <summary>SSH anahtarı ile giriş / sunucu parmak izi</summary>
+          <summary>SSH key login / server fingerprint</summary>
           <div className="grid">
-            <label>Özel anahtar (PEM)<textarea rows={4} value={f.private_key ?? ""} onChange={set("private_key")} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>
-            <label>Anahtar parolası<input type="password" value={f.passphrase ?? ""} onChange={set("passphrase")} autoComplete="off" /></label>
-            <label>Sunucu parmak izi<input value={f.host_key ?? ""} onChange={set("host_key")} placeholder="SHA256:… (boş = ilk bağlantıda kaydedilir)" /></label>
+            <label>Private key (PEM)<textarea rows={4} value={f.private_key ?? ""} onChange={set("private_key")} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>
+            <label>Key passphrase<input type="password" value={f.passphrase ?? ""} onChange={set("passphrase")} autoComplete="off" /></label>
+            <label>Server fingerprint<input value={f.host_key ?? ""} onChange={set("host_key")} placeholder="SHA256:… (empty = saved on first connection)" /></label>
           </div>
         </details>
       )}
       {proto === "ftps" && (
-        <label className="check small"><input type="checkbox" checked={f.insecure === "1"} onChange={(e) => setF({ ...f, insecure: e.target.checked ? "1" : "" })} /> Kendinden imzalı sertifikayı kabul et</label>
+        <label className="check small"><input type="checkbox" checked={f.insecure === "1"} onChange={(e) => setF({ ...f, insecure: e.target.checked ? "1" : "" })} /> Accept self-signed certificate</label>
       )}
-      {proto === "ftp" && <p className="warn">Düz FTP'de parola ve dosyalar ağda şifresiz gider. Sunucunuz destekliyorsa SFTP veya FTPS seçin.</p>}
-      <p className="hint">Kaydetmeden önce sunucuya bir kez bağlanıp giriş denenir. Parola sunucumuzda şifreli saklanır ve bir daha gösterilmez.</p>
+      {proto === "ftp" && <p className="warn">With plain FTP, your password and files travel over the network unencrypted. Choose SFTP or FTPS if your server supports it.</p>}
+      <p className="hint">We connect and sign in once before saving. Your password is stored encrypted on our servers and never shown again.</p>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>{busy ? "Bağlanılıyor…" : "Bağlan ve kaydet"}</button>
+      <button type="submit" disabled={busy}>{busy ? "Connecting…" : "Connect and save"}</button>
     </form>
   );
 }

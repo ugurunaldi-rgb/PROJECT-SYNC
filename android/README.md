@@ -6,7 +6,7 @@ other at once through the server's live event stream (`GET /api/v1/events`).
 
 - First start asks for the server address (e.g. `https://sync.example.com`,
   or `http://192.168.1.20:8080` on the local network for the pilot). Change
-  it later in **Hesabım → Sunucu adresini değiştir**.
+  it later in **Account → Change server address**.
 - Cloud sign-in pages (Microsoft, Google, Dropbox, Box) open in the phone's
   browser, since Google refuses sign-in inside apps' web views. The OAuth
   redirect URI registered with each provider must be reachable from the

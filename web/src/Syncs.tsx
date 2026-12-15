@@ -2,15 +2,15 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Role } from "./api";
 
-// Customer "Senkronlar": pick two folders, a frequency and a direction.
+// Customer "Syncs": pick two folders, a frequency and a direction.
 // Schedules: "e:SECONDS" (interval) or "c:CRON" (cron in the browser's time zone).
-const every: [string, string][] = [["e:0", "Yalnızca elle"], ["e:3600", "Her saat"], ["e:21600", "6 saatte bir"], ["e:86400", "Her gün"],
-  ["c:0 2 * * *", "Her gece 02:00"], ["c:0 2 * * 1", "Her pazartesi 02:00"], ["c:0 2 1 * *", "Her ayın 1'i 02:00"], ["e:604800", "Her hafta"]];
+const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
+  ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["c:0 2 1 * *", "1st of each month at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
 const everyLabel = (p: Pair) => p.cron
-  ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `zamanlama: ${stripTZ(p.cron)}`
-  : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `${Math.round(p.every_seconds / 60)} dakikada bir`;
+  ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `schedule: ${stripTZ(p.cron)}`
+  : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `every ${Math.round(p.every_seconds / 60)} min`;
 
 function FolderPicker({ label, conns, conn, folder, onChange, onError }: {
   label: string; conns: Connection[]; conn: string; folder: string;
@@ -32,10 +32,10 @@ function FolderPicker({ label, conns, conn, folder, onChange, onError }: {
           {conns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
         </select>
       </div>
-      <div className="picker-path">📂 {folder || "Ana klasör"}</div>
+      <div className="picker-path">📂 {folder || "Home"}</div>
       <ul className="files small-list">
-        {folder && folder !== root && <li className="file up" onClick={() => onChange(conn, up)}>⬆ Üst klasör</li>}
-        {entries === null ? <li className="muted">Yükleniyor…</li> : entries.length === 0 ? <li className="muted">Alt klasör yok</li> :
+        {folder && folder !== root && <li className="file up" onClick={() => onChange(conn, up)}>⬆ Parent folder</li>}
+        {entries === null ? <li className="muted">Loading…</li> : entries.length === 0 ? <li className="muted">No subfolders</li> :
           entries.map((e) => <li key={e.path} className="file" onClick={() => onChange(conn, e.path)}>📁 <span className="name">{e.name}</span></li>)}
       </ul>
     </div>
@@ -72,37 +72,37 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
   };
   return (
     <form className="card" onSubmit={submit}>
-      <h2>Yeni senkron</h2>
-      <p className="muted">İki klasör seçin. Seçtiğiniz sıklıkta kaynaktaki yeni ve değişen dosyalar hedefe kopyalanır; hedefte hiçbir şey silinmez.</p>
+      <h2>New sync</h2>
+      <p className="muted">Choose two folders. New and changed files in the source are copied to the destination on your chosen schedule; nothing is deleted at the destination.</p>
       <div className="panes">
-        <FolderPicker label="Kaynak" conns={conns} conn={src.conn} folder={src.folder} onChange={(c, f) => setSrc({ conn: c, folder: f })} onError={onError} />
-        <FolderPicker label="Hedef" conns={conns} conn={dst.conn} folder={dst.folder} onChange={(c, f) => setDst({ conn: c, folder: f })} onError={onError} />
+        <FolderPicker label="Source" conns={conns} conn={src.conn} folder={src.folder} onChange={(c, f) => setSrc({ conn: c, folder: f })} onError={onError} />
+        <FolderPicker label="Destination" conns={conns} conn={dst.conn} folder={dst.folder} onChange={(c, f) => setDst({ conn: c, folder: f })} onError={onError} />
       </div>
       <div className="grid" style={{ marginTop: 12 }}>
-        <label>Ne sıklıkla?
+        <label>How often?
           <select value={when} onChange={(e) => setWhen(e.target.value)}>{every.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </label>
-        <label>Yön
+        <label>Direction
           <select value={bisync ? "bi" : "one"} onChange={(e) => setBisync(e.target.value === "bi")}>
-            <option value="one">Tek yön: kaynaktan hedefe (yedek)</option>
-            <option value="bi">Çift yön: iki taraf birbirine eşitlenir</option>
+            <option value="one">One-way: source to destination (backup)</option>
+            <option value="bi">Two-way: both sides kept in sync</option>
           </select>
         </label>
-        <label>Ad (isteğe bağlı)<input value={name} maxLength={100} placeholder="ör. Faturalar yedeği" onChange={(e) => setName(e.target.value)} /></label>
+        <label>Name (optional)<input value={name} maxLength={100} placeholder="e.g. Invoices backup" onChange={(e) => setName(e.target.value)} /></label>
       </div>
-      {!dstWritable && <p className="warn">Hedef bulutta yalnızca görüntüleme yetkiniz var; başka bir hedef seçin.</p>}
+      {!dstWritable && <p className="warn">You have view-only access to the destination cloud. Choose a different destination.</p>}
       <div className="form-actions" style={{ marginTop: 12 }}>
-        <button type="submit" disabled={busy || !dstWritable || (src.conn === dst.conn && src.folder === dst.folder)}>Senkronu oluştur</button>
+        <button type="submit" disabled={busy || !dstWritable || (src.conn === dst.conn && src.folder === dst.folder)}>Create sync</button>
       </div>
     </form>
   );
 }
 
-const status = (p: Pair) => p.active === "running" ? <span className="badge running">çalışıyor</span>
-  : p.active === "queued" ? <span className="badge queued">sırada</span>
-  : p.last_status === "ok" ? <span className="badge ok">tamam</span>
-  : p.last_status === "error" ? <span className="badge error" title={p.last_error}>hata</span>
-  : <span className="badge">henüz çalışmadı</span>;
+const status = (p: Pair) => p.active === "running" ? <span className="badge running">running</span>
+  : p.active === "queued" ? <span className="badge queued">queued</span>
+  : p.last_status === "ok" ? <span className="badge ok">OK</span>
+  : p.last_status === "error" ? <span className="badge error" title={p.last_error}>error</span>
+  : <span className="badge">never run</span>;
 
 export default function Syncs({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [pairs, setPairs] = useState<Pair[] | null>(null);
@@ -127,26 +127,26 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
       {notice && <p className="notice" onClick={() => setNotice("")}>{notice}</p>}
       <section className="card">
         <div className="row">
-          <h2>Senkronlar</h2>
-          {operate && conns.length > 0 && !adding && <button onClick={() => setAdding(true)}>+ Yeni senkron</button>}
+          <h2>Syncs</h2>
+          {operate && conns.length > 0 && !adding && <button onClick={() => setAdding(true)}>+ New sync</button>}
         </div>
-        {pairs === null ? <p className="muted">Yükleniyor…</p> : pairs.length === 0 ? (
-          <p className="muted">{conns.length === 0 ? "Önce Bulutlarım ekranından en az bir bulut bağlayın." : "Henüz senkron yok. \"Yeni senkron\" ile iki klasörü eşleştirin."}</p>
+        {pairs === null ? <p className="muted">Loading…</p> : pairs.length === 0 ? (
+          <p className="muted">{conns.length === 0 ? "First, connect at least one cloud on the My clouds screen." : "No syncs yet. Use \"New sync\" to pair two folders."}</p>
         ) : (
           <ul className="sync-list">
             {pairs.map((p) => (
               <li key={p.name} className={p.enabled ? "" : "paused"}>
                 <div>
                   <strong>{p.name}</strong> {status(p)}
-                  <div className="muted small">{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "çift yön" : "tek yön"} · {p.enabled ? everyLabel(p) : "duraklatıldı"}
-                    {p.last_synced_at && ` · son: ${new Date(p.last_synced_at).toLocaleString("tr-TR")}`}</div>
+                  <div className="muted small">{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "two-way" : "one-way"} · {p.enabled ? everyLabel(p) : "paused"}
+                    {p.last_synced_at && ` · last: ${new Date(p.last_synced_at).toLocaleString("en-US")}`}</div>
                   {p.last_status === "error" && p.last_error && <div className="err-short" title={p.last_error}>{p.last_error}</div>}
                 </div>
                 {operate && (
                   <div className="form-actions">
-                    <button className="secondary" onClick={() => act(() => api.run(p.name), "Senkron sıraya alındı")}>Şimdi çalıştır</button>
-                    <button className="secondary" onClick={() => act(() => api.update({ ...p, enabled: !p.enabled }), p.enabled ? "Duraklatıldı" : "Sürdürülüyor")}>{p.enabled ? "Duraklat" : "Sürdür"}</button>
-                    {can.manage(role) && <button className="danger" onClick={() => window.confirm(`"${p.name}" silinsin mi? Dosyalarınız silinmez.`) && act(() => api.remove(p.name), "Senkron silindi")}>Sil</button>}
+                    <button className="secondary" onClick={() => act(() => api.run(p.name), "Sync queued")}>Run now</button>
+                    <button className="secondary" onClick={() => act(() => api.update({ ...p, enabled: !p.enabled }), p.enabled ? "Paused" : "Resumed")}>{p.enabled ? "Pause" : "Resume"}</button>
+                    {can.manage(role) && <button className="danger" onClick={() => window.confirm(`Delete "${p.name}"? Your files won't be deleted.`) && act(() => api.remove(p.name), "Sync deleted")}>Delete</button>}
                   </div>
                 )}
               </li>
@@ -154,7 +154,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           </ul>
         )}
       </section>
-      {adding && conns.length > 0 && <NewSync conns={conns} onError={onError} onCreated={() => { setAdding(false); setNotice("Senkron oluşturuldu"); load(); }} />}
+      {adding && conns.length > 0 && <NewSync conns={conns} onError={onError} onCreated={() => { setAdding(false); setNotice("Sync created"); load(); }} />}
     </>
   );
 }

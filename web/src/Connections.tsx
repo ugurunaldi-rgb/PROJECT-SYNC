@@ -4,58 +4,58 @@ import ServerForm from "./ServerForm";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
 
 export const kindLabel: Record<ConnKind, string> = {
-  onedrive_app: "OneDrive / SharePoint (uygulama izni)",
-  onedrive_oauth: "OneDrive (Microsoft oturumu)",
-  s3_keys: "Amazon S3 (erişim anahtarı)",
-  azblob_connstr: "Azure Blob (bağlantı dizesi)",
-  gdrive_oauth: "Google Drive (Google oturumu)",
-  dropbox_oauth: "Dropbox (Dropbox oturumu)",
-  ftp_login: "FTP / FTPS sunucusu",
-  sftp_login: "SFTP sunucusu (SSH)",
-  box_oauth: "Box (Box oturumu)",
-  encryption_key: "Şifreleme anahtarı (uçtan uca)",
-  s3_role: "Amazon S3 (IAM rolü, önerilen)",
-  gcs_service_account: "Google Cloud Storage (hizmet hesabı)",
+  onedrive_app: "OneDrive / SharePoint (app permission)",
+  onedrive_oauth: "OneDrive (Microsoft sign-in)",
+  s3_keys: "Amazon S3 (access key)",
+  azblob_connstr: "Azure Blob (connection string)",
+  gdrive_oauth: "Google Drive (Google sign-in)",
+  dropbox_oauth: "Dropbox (Dropbox sign-in)",
+  ftp_login: "FTP / FTPS server",
+  sftp_login: "SFTP server (SSH)",
+  box_oauth: "Box (Box sign-in)",
+  encryption_key: "Encryption key (end-to-end)",
+  s3_role: "Amazon S3 (IAM role, recommended)",
+  gcs_service_account: "Google Cloud Storage (service account)",
 };
 
 // leastPrivilege: the minimum permissions to grant, shown while adding a connection (docs/PERMISSIONS.md).
 const leastPrivilege: Partial<Record<string, string>> = {
-  s3_keys: `IAM politikası (BUCKET ve ONEK/ değiştirin; yalnızca kaynaksa Put/Delete'i kaldırın):
+  s3_keys: `IAM policy (replace BUCKET and PREFIX/; remove Put/Delete if it is only a source):
 {"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::BUCKET","Condition":{"StringLike":{"s3:prefix":["ONEK/*"]}}},
- {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::BUCKET/ONEK/*"}]}
-SSE-KMS için (s3://BUCKET/ONEK?sse=aws:kms&kms_key=ARN) anahtara kms:GenerateDataKey ve kms:Decrypt ekleyin.`,
-  s3_role: `Müşteri hesabında bir IAM rolü oluşturun. Güven ilişkisi (PLATFORM_HESABI = bu sunucunun AWS hesabı, EXTERNAL_ID = yukarıdaki değer):
-{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::PLATFORM_HESABI:root"},
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::BUCKET","Condition":{"StringLike":{"s3:prefix":["PREFIX/*"]}}},
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::BUCKET/PREFIX/*"}]}
+For SSE-KMS (s3://BUCKET/PREFIX?sse=aws:kms&kms_key=ARN), add kms:GenerateDataKey and kms:Decrypt on the key.`,
+  s3_role: `Create an IAM role in the customer account. Trust relationship (PLATFORM_ACCOUNT = this server's AWS account, EXTERNAL_ID = the value above):
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::PLATFORM_ACCOUNT:root"},
  "Action":"sts:AssumeRole","Condition":{"StringEquals":{"sts:ExternalId":"EXTERNAL_ID"}}}]}
-Role izin olarak S3 erişim anahtarı şablonundaki politikayı ekleyin. Sunucu rolü kendi AWS kimliğiyle üstlenir.`,
-  gcs_service_account: `Bucket üzerinde hizmet hesabına rol verin: kaynak için roles/storage.objectViewer, hedef için roles/storage.objectAdmin
-(gsutil iam ch serviceAccount:HESAP@PROJE.iam.gserviceaccount.com:roles/storage.objectAdmin gs://BUCKET).
-Önerilen: anahtar dosyası yerine "taklit edilecek hesap" girin ve bu sunucunun hizmet hesabına o hesap üzerinde
-roles/iam.serviceAccountTokenCreator verin; böylece müşteri tarafında uzun ömürlü anahtar oluşmaz.`,
-  azblob_connstr: "Hesap anahtarı yerine kapsayıcıya özel SAS kullanın: kaynak için r,l; hedef için r,l,w,c,d.",
-  onedrive_app: "Graph Application izinleri (yönetici onayı): yedek kaynağı için Files.Read.All (+ Sites.Read.All); hedefse Files.ReadWrite.All. Mümkünse Sites.Selected.",
+Attach the policy from the S3 access key template to the role as its permissions. The server assumes the role with its own AWS identity.`,
+  gcs_service_account: `Grant the service account a role on the bucket: roles/storage.objectViewer for a source, roles/storage.objectAdmin for a destination
+(gsutil iam ch serviceAccount:ACCOUNT@PROJECT.iam.gserviceaccount.com:roles/storage.objectAdmin gs://BUCKET).
+Recommended: instead of a key file, enter an "account to impersonate" and grant this server's service account
+roles/iam.serviceAccountTokenCreator on it; this way no long-lived key is created on the customer side.`,
+  azblob_connstr: "Use a container-scoped SAS instead of the account key: r,l for a source; r,l,w,c,d for a destination.",
+  onedrive_app: "Graph application permissions (admin consent): Files.Read.All (+ Sites.Read.All) for a backup source; Files.ReadWrite.All for a destination. Use Sites.Selected where possible.",
 };
 
 // newKey makes a random 256-bit key in the browser (base64).
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login"> | "microsoft_sign_in" | "google_sign_in";
-const signInLabel = { microsoft_sign_in: "Microsoft ile oturum aç", google_sign_in: "Google ile oturum aç" };
+const signInLabel = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google" };
 
 function details(c: Connection) {
   const m = c.meta;
-  const parts = [m.account, m.tenant_id && `kiracı ${m.tenant_id}`, m.client_id && `uygulama ${m.client_id}`, m.region];
+  const parts = [m.account, m.tenant_id && `tenant ${m.tenant_id}`, m.client_id && `app ${m.client_id}`, m.region];
   return parts.filter(Boolean).join(" · ") || "—";
 }
 
 function Health({ c }: { c: Connection }) {
-  const when = c.health_at ? new Date(c.health_at).toLocaleString("tr-TR") : "";
+  const when = c.health_at ? new Date(c.health_at).toLocaleString("en-US") : "";
   switch (c.health) {
-    case "ok": return <><span className="badge ok">çalışıyor</span><div className="muted small">{when}</div></>;
-    case "reauth": return <><span className="badge reauth" title={c.health_error}>yeniden bağlanmalı</span><div className="muted small">{when}</div></>;
-    case "error": return <><span className="badge error" title={c.health_error}>hata</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
-    default: return <span className="muted">{checkable(c.kind) ? "denetlenmedi" : "çalıştırmada denetlenir"}</span>;
+    case "ok": return <><span className="badge ok">working</span><div className="muted small">{when}</div></>;
+    case "reauth": return <><span className="badge reauth" title={c.health_error}>needs reconnect</span><div className="muted small">{when}</div></>;
+    case "error": return <><span className="badge error" title={c.health_error}>error</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
+    default: return <span className="muted">{checkable(c.kind) ? "not checked" : "checked at run time"}</span>;
   }
 }
 
@@ -123,10 +123,10 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>Yeni bağlantı</h2>
+      <h2>New connection</h2>
       <div className="grid">
         <label>
-          Tür
+          Type
           <select value={kind} onChange={(e) => { setKind(e.target.value as FormKind); setF({}); }}>
             {signIn && <option value="microsoft_sign_in">{kindLabel.onedrive_oauth}</option>}
             {google && <option value="google_sign_in">{kindLabel.gdrive_oauth}</option>}
@@ -139,73 +139,73 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
           </select>
         </label>
         <label>
-          Ad
-          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="musteri-m365" />
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="customer-m365" />
         </label>
         {kind === "onedrive_app" && [
-          field("tenant_id", "Kiracı (tenant) ID", false, "00000000-0000-…"),
-          field("client_id", "Uygulama (client) ID", false, "00000000-0000-…"),
-          field("client_secret", "İstemci gizli anahtarı", true),
+          field("tenant_id", "Tenant ID", false, "00000000-0000-…"),
+          field("client_id", "Application (client) ID", false, "00000000-0000-…"),
+          field("client_secret", "Client secret", true),
         ]}
         {kind === "s3_keys" && [
-          field("access_key_id", "Erişim anahtarı ID", false, "AKIA…"),
-          field("secret_access_key", "Gizli erişim anahtarı", true),
-          field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
+          field("access_key_id", "Access key ID", false, "AKIA…"),
+          field("secret_access_key", "Secret access key", true),
+          field("region", "Region (optional)", false, "eu-central-1"),
         ]}
         {kind === "s3_role" && [
-          field("role_arn", "Rol ARN", false, "arn:aws:iam::123456789012:role/project-sync"),
+          field("role_arn", "Role ARN", false, "arn:aws:iam::123456789012:role/project-sync"),
           <label key="external_id">
-            Harici kimlik (external ID)
+            External ID
             <input value={f.external_id ?? ""} required onChange={(e) => setF({ ...f, external_id: e.target.value })} />
-            <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>Oluştur</button>
+            <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>Generate</button>
           </label>,
-          field("region", "Bölge (isteğe bağlı)", false, "eu-central-1"),
+          field("region", "Region (optional)", false, "eu-central-1"),
         ]}
         {kind === "gcs_service_account" && [
           <label key="service_account_json">
-            Hizmet hesabı anahtarı (JSON, taklit kullanılıyorsa isteğe bağlı)
+            Service account key (JSON; optional when using impersonation)
             <textarea rows={4} autoComplete="off" className="mono" value={f.service_account_json ?? ""}
               onChange={(e) => setF({ ...f, service_account_json: e.target.value })} />
             <input type="file" accept=".json,application/json"
               onChange={async (e) => { const file = e.target.files?.[0]; if (file) setF({ ...f, service_account_json: await file.text() }); }} />
           </label>,
-          field("impersonate", "Taklit edilecek hizmet hesabı (isteğe bağlı)", false, "sync@musteri.iam.gserviceaccount.com"),
-          field("project_id", "Proje ID (anahtar yoksa gerekli)", false, "musteri-proje"),
+          field("impersonate", "Service account to impersonate (optional)", false, "sync@customer.iam.gserviceaccount.com"),
+          field("project_id", "Project ID (required without a key)", false, "customer-project"),
         ]}
-        {kind === "azblob_connstr" && field("connection_string", "Bağlantı dizesi veya SAS", true)}
+        {kind === "azblob_connstr" && field("connection_string", "Connection string or SAS", true)}
         {kind === "encryption_key" && (
           <label>
-            Anahtarın yeri
+            Key location
             <select value={f.kms ?? ""} onChange={(e) => setF({ kms: e.target.value })}>
-              <option value="">Anahtar bu sunucuda (şifreli saklanır)</option>
-              <option value="1">Müşterinin AWS KMS anahtarı (anahtar bize hiç gelmez)</option>
+              <option value="">Key on this server (stored encrypted)</option>
+              <option value="1">Customer's AWS KMS key (the key never reaches us)</option>
             </select>
           </label>
         )}
         {kind === "encryption_key" && f.kms === "1" && [
-          field("kms_key_arn", "KMS anahtar ARN", false, "arn:aws:kms:eu-central-1:123456789012:key/…"),
-          field("role_arn", "Üstlenilecek rol ARN (isteğe bağlı)", false, "arn:aws:iam::123456789012:role/project-sync-kms"),
-          field("external_id", "Harici kimlik (rol için)", false),
+          field("kms_key_arn", "KMS key ARN", false, "arn:aws:kms:eu-central-1:123456789012:key/…"),
+          field("role_arn", "Role ARN to assume (optional)", false, "arn:aws:iam::123456789012:role/project-sync-kms"),
+          field("external_id", "External ID (for the role)", false),
         ]}
         {kind === "encryption_key" && f.kms !== "1" && (
           <label>
-            Anahtar (base64, 32 bayt)
+            Key (base64, 32 bytes)
             <input type="text" autoComplete="off" value={f.encryption_key ?? ""} required className="mono"
               onChange={(e) => setF({ ...f, encryption_key: e.target.value })} />
-            <button type="button" className="secondary" onClick={() => setF({ ...f, encryption_key: newKey() })}>Rastgele anahtar oluştur</button>
+            <button type="button" className="secondary" onClick={() => setF({ ...f, encryption_key: newKey() })}>Generate random key</button>
           </label>
         )}
       </div>
-      {leastPrivilege[kind] && <details className="hint"><summary>Gerekli en az yetki</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
-      {kind === "encryption_key" && f.kms === "1" && <p className="hint">KMS anahtar politikasında bu sunucunun AWS kimliğine (veya yukarıdaki role) kms:Encrypt ve kms:Decrypt izni verin; şifreleme bağlamı app=project-sync. Her çalıştırmada tek bir KMS çağrısı yapılır; anahtar KMS dışına çıkmaz.</p>}
-      {kind === "encryption_key" && f.kms !== "1" && <p className="warn">Bu anahtarı kaydetmeden önce kopyalayıp güvenli bir yere (parola yöneticisi, kasadaki çıktı) saklayın. Anahtar olmadan şifreli yedekler hiçbir şekilde açılamaz; kaydedildikten sonra panelde bir daha gösterilmez.</p>}
+      {leastPrivilege[kind] && <details className="hint"><summary>Minimum required permissions</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
+      {kind === "encryption_key" && f.kms === "1" && <p className="hint">In the KMS key policy, grant kms:Encrypt and kms:Decrypt to this server's AWS identity (or the role above); the encryption context is app=project-sync. Each run makes a single KMS call; the key never leaves KMS.</p>}
+      {kind === "encryption_key" && f.kms !== "1" && <p className="warn">Before saving, copy this key and store it somewhere safe (a password manager, a printout in a safe). Encrypted backups cannot be opened without it, and it is never shown in the panel again after saving.</p>}
       <p className="hint">
         {redirect
-          ? `${kind === "google_sign_in" ? "Google" : "Microsoft"} oturum sayfasına yönlendirilirsiniz; izin verdiğinizde bağlantı kaydedilir. Parolanız bize gelmez.`
-          : "Gizli bilgiler sunucuda şifrelenerek saklanır, bir daha gösterilmez ve kayıtlara yazılmaz."}
+          ? `You will be redirected to the ${kind === "google_sign_in" ? "Google" : "Microsoft"} sign-in page. Once you grant access, the connection is saved. Your password never reaches us.`
+          : "Secrets are stored encrypted on the server, never shown again and never written to logs."}
       </p>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>{redirect ? signInLabel[kind] : "Kaydet"}</button>
+      <button type="submit" disabled={busy}>{redirect ? signInLabel[kind] : "Save"}</button>
     </form>
   );
 }
@@ -222,15 +222,15 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);
-    if (q.get("connected")) setNotice(`"${q.get("connected")}" bağlandı; bu bağlantıyı kullanan çiftler çalışmaya devam eder`);
-    if (q.get("conn_error")) onError(new Error(`Oturum açma başarısız: ${q.get("conn_error")}`));
+    if (q.get("connected")) setNotice(`"${q.get("connected")}" connected; pairs using this connection will keep running`);
+    if (q.get("conn_error")) onError(new Error(`Sign-in failed: ${q.get("conn_error")}`));
     if (q.has("tab")) window.history.replaceState(null, "", window.location.pathname);
   }, [load, onError]);
   const remove = async (c: Connection) => {
-    if (!window.confirm(`"${c.name}" bağlantısı silinsin mi?`)) return;
+    if (!window.confirm(`Delete connection "${c.name}"?`)) return;
     try {
       await api.deleteConnection(c.name);
-      setNotice(`"${c.name}" silindi`);
+      setNotice(`"${c.name}" deleted`);
       load();
     } catch (err) {
       onError(err);
@@ -239,7 +239,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const check = async (c: Connection) => {
     try {
       const r = await api.checkConnection(c.name);
-      setNotice(r.health === "ok" ? `"${c.name}" çalışıyor` : `"${c.name}": ${r.health === "reauth" ? "oturum sona ermiş, yeniden bağlanın" : r.health_error}`);
+      setNotice(r.health === "ok" ? `"${c.name}" is working` : `"${c.name}": ${r.health === "reauth" ? "session expired, please reconnect" : r.health_error}`);
       load();
     } catch (err) {
       onError(err);
@@ -257,21 +257,21 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const operate = can.operate(role);
   return (
     <>
-      {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />}
+      {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" saved`); load(); }} />}
       {manage && list && (
         <section className="card add">
-          <h2>FTP / SFTP sunucusu</h2>
-          <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" kaydedildi`); load(); }} />
+          <h2>FTP / SFTP server</h2>
+          <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" saved`); load(); }} />
         </section>
       )}
       <section className="card">
-        <h2>Bağlantılar</h2>
+        <h2>Connections</h2>
         {notice && <p className="notice">{notice}</p>}
-        {!list ? <p className="muted">Yükleniyor…</p> : list.length === 0 ? (
-          <p className="muted">Henüz bağlantı yok. Bağlantısı seçilmeyen çiftler worker ortamındaki kimlik bilgilerini kullanır.</p>
+        {!list ? <p className="muted">Loading…</p> : list.length === 0 ? (
+          <p className="muted">No connections yet. Pairs without a connection use the credentials in the worker environment.</p>
         ) : (
           <table>
-            <thead><tr><th>Ad</th><th>Tür</th><th>Ayrıntı</th><th>Durum</th><th>Kullanan çiftler</th><th>Ekleyen</th>{operate && <th />}</tr></thead>
+            <thead><tr><th>Name</th><th>Type</th><th>Details</th><th>Status</th><th>Used by pairs</th><th>Added by</th>{operate && <th />}</tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={c.name}>
@@ -280,15 +280,15 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
                   <td className="uri">{details(c)}</td>
                   <td><Health c={c} /></td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">—</span>}</td>
-                  <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString("tr-TR")}</div></td>
+                  <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString("en-US")}</div></td>
                   {operate && (
                     <td className="actions">
-                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>Test et</button>}
+                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>Test</button>}
                       {manage && signInKind[c.kind] && (
-                        <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>Yeniden bağlan</button>
+                        <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>Reconnect</button>
                       )}
-                      {manage && <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Önce çiftleri değiştirin" : ""}
-                        onClick={() => remove(c)}>Sil</button>}
+                      {manage && <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Change the pairs that use it first" : ""}
+                        onClick={() => remove(c)}>Delete</button>}
                     </td>
                   )}
                 </tr>

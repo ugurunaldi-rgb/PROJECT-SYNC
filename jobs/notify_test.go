@@ -73,7 +73,7 @@ func TestNtfy(t *testing.T) {
 
 func TestTestMessage(t *testing.T) {
 	title, body := message(Event{Event: "test"})
-	if strings.Contains(title+body, "başarısız") || !strings.Contains(title, "deneme") {
+	if strings.Contains(title+body, "failed") || !strings.Contains(title, "test") {
 		t.Fatalf("%q %q", title, body)
 	}
 }

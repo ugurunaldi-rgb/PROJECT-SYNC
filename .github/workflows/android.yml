@@ -54,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "Android uygulaması" --notes "PROJECT SYNC Android uygulamasının son sürümü. APK dosyasını telefona indirip kurun."
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "Android app" --notes "Latest PROJECT SYNC Android app."
           cp ProjectSync-${VERSION_NAME}.apk ProjectSync.apk
           gh release upload android-latest ProjectSync.apk --clobber
-          gh release edit android-latest --notes "PROJECT SYNC Android uygulaması, sürüm ${VERSION_NAME}. ProjectSync.apk dosyasını telefona indirip kurun."
+          gh release edit android-latest --notes "PROJECT SYNC Android app ${VERSION_NAME}. Download ProjectSync.apk on the phone and install it."
