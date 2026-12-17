@@ -1,0 +1,35 @@
+# Publishes the server image (amd64 + arm64) to GitHub Container Registry, so small
+# servers can run it without building: ghcr.io/ugurunaldi-rgb/project-sync:latest
+name: image
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "mobile/**", "**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency: { group: image, cancel-in-progress: true }
+jobs:
+  publish:
+    if: github.repository == 'ugurunaldi-rgb/PROJECT-SYNC'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/ugurunaldi-rgb/project-sync:latest
+            ghcr.io/ugurunaldi-rgb/project-sync:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
