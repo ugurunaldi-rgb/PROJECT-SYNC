@@ -61,3 +61,9 @@ Sunucuda: SSH yalnız anahtarla, fail2ban, otomatik güvenlik güncellemeleri, h
 03:30'da şifreli (`/opt/project-sync/.backup-key`) Postgres yedeği (14 gün yerelde,
 ayrıca kovaya), 5 dakikada bir sağlık kontrolü ve ntfy bildirimi. `.env` ve
 `.backup-key` sunucu dışında da saklanmalıdır.
+
+Küçük ücretsiz AMD sunucu (1 GB RAM) için: `MICRO=1 bash provision.sh` (veya GitHub'da
+`oci-provision` iş akışını `micro=1` ile çalıştırın). Bu sunucu kendisi derlemez,
+GitHub'ın yayınladığı `ghcr.io/ugurunaldi-rgb/project-sync` imajını çeker ve ayrılmış
+(sabit) bir genel IP alır; site A1 sunucusuna taşınırken bu IP de taşınır.
+Güncelleme: `git pull --ff-only && docker compose --profile public pull && docker compose --profile public up -d --no-build`.

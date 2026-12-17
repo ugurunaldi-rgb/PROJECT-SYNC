@@ -7,10 +7,14 @@ name: oci-provision
 on:
   schedule: [{ cron: "*/15 * * * *" }]
   workflow_dispatch:
+    inputs:
+      micro:
+        description: "Create the small AMD server instead of A1 (1 = yes)"
+        default: ""
 permissions:
   actions: write
   contents: read
-concurrency: { group: oci-provision, cancel-in-progress: false }
+concurrency: { group: "oci-provision-${{ inputs.micro }}", cancel-in-progress: false }
 jobs:
   provision:
     if: github.repository == 'ugurunaldi-rgb/PROJECT-SYNC'
@@ -45,6 +49,7 @@ jobs:
         id: run
         run: |
           set +e
+          if [ -n "${{ inputs.micro }}" ]; then MICRO=1 TRIES=1 bash deploy/oci/provision.sh 2>&1 | tee out.txt; exit ${PIPESTATUS[0]}; fi
           TRIES=3 bash deploy/oci/provision.sh 2>&1 | tee out.txt
           code=${PIPESTATUS[0]}
           [ $code -eq 75 ] && { echo "again=1" >> "$GITHUB_OUTPUT"; exit 0; }
@@ -58,7 +63,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh workflow run oci-provision.yml -R "$GITHUB_REPOSITORY" --ref main
       - name: Notify and stop retrying
-        if: steps.run.outputs.done == '1'
+        if: steps.run.outputs.done == '1' && inputs.micro == ''
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           msg=$(grep '== ready' out.txt | sed 's/== ready: //')

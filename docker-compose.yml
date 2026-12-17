@@ -23,7 +23,7 @@ services:
 
   serve:
     build: .
-    image: cloudsync:latest
+    image: ${CLOUDSYNC_IMAGE:-cloudsync:latest}
     command: ["serve", "--addr", ":8080"]
     env_file: .env
     environment:
@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: cloudsync:latest
+    image: ${CLOUDSYNC_IMAGE:-cloudsync:latest}
     command: ["worker", "--workers", "4"]
     dns: *dns
     env_file: .env

@@ -31,7 +31,8 @@ usermod -aG docker ubuntu
 
 git clone https://github.com/ugurunaldi-rgb/PROJECT-SYNC /opt/project-sync
 cd /opt/project-sync
-IP=$(curl -fsS https://api.ipify.org)
+# The public IP may be attached a moment after boot (reserved IP): wait for internet.
+for i in $(seq 1 60); do IP=$(curl -fsS -m 10 https://api.ipify.org) && break; sleep 10; done
 DOMAIN="$(echo "$IP" | tr . -).sslip.io"
 umask 077
 cat > .env <<ENV
@@ -52,7 +53,15 @@ BACKUP_URL='__BACKUP_URL__'
 sed -i '/^{$/,/^}$/d' deploy/Caddyfile && git update-index --skip-worktree deploy/Caddyfile
 chown -R ubuntu:ubuntu /opt/project-sync
 openssl rand -base64 48 > .backup-key && chmod 600 .backup-key
-docker compose --profile public up -d --build
+IMAGE='__IMAGE__'
+if [ -n "$IMAGE" ]; then
+  # Small servers (1 GB RAM) run the image built by GitHub instead of building here.
+  echo "CLOUDSYNC_IMAGE=$IMAGE" >> .env
+  docker compose --profile public pull
+  docker compose --profile public up -d --no-build
+else
+  docker compose --profile public up -d --build
+fi
 
 # Daily Postgres backup at 03:30, keep 14 days; optional upload to OCI Object
 # Storage when /etc/projectsync-backup-url holds a bucket pre-authenticated URL.
