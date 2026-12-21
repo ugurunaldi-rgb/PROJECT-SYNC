@@ -170,6 +170,7 @@ func (s stuck) Stat(ctx context.Context, k string) (provider.Object, error) {
 
 func TestMaxRunningPerTenant(t *testing.T) {
 	m, c, _ := setup()
+	m.Meter = nil // the transfers here end side by side; setup's counter is not locked
 	put(t, c["a"], "x", "xx")
 	s := stuck{c["a"], make(chan struct{})}
 	c["a"] = s
