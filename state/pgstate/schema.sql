@@ -201,3 +201,15 @@ CREATE INDEX IF NOT EXISTS users_org ON users(org_id);
 -- expression, optional CRON_TZ=); next_run_at is computed by the scheduler.
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS cron text NOT NULL DEFAULT '';
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS next_run_at timestamptz;
+
+-- v15: sign-in with Google or Microsoft. subject is the provider's permanent
+-- user id, never the email address. Users created this way have no password
+-- (password_hash '') until they set one.
+CREATE TABLE IF NOT EXISTS user_identities (
+    provider   text NOT NULL,
+    subject    text NOT NULL,
+    user_id    bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS user_identities_user ON user_identities(user_id);

@@ -248,6 +248,8 @@ func (s *Server) Handler() http.Handler {
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
 	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.HandleFunc("GET /api/v1/auth/providers", s.loginProviders)
+	api.HandleFunc("POST /api/v1/auth/oauth/start", s.loginStart)
 	api.Handle("GET /api/v1/org", s.need(auth.Read, s.getOrg))
 	api.Handle("PUT /api/v1/org", s.need(auth.Manage, s.putOrg))
 	// password-authenticated session, MFA pending allowed

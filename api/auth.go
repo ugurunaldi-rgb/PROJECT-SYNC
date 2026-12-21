@@ -213,11 +213,13 @@ func decodeInto(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 type meResponse struct {
-	Email       string       `json:"email"`
-	Role        string       `json:"role"`
-	MFAEnrolled bool         `json:"mfa_enrolled"`
-	MFAOK       bool         `json:"mfa_ok"`
-	Org         *pgstate.Org `json:"org,omitempty"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
+	MFAEnrolled bool   `json:"mfa_enrolled"`
+	MFAOK       bool   `json:"mfa_ok"`
+	// NoPassword: signs in with Google or Microsoft and has set no password.
+	NoPassword bool         `json:"no_password,omitempty"`
+	Org        *pgstate.Org `json:"org,omitempty"`
 	// SessionToken is returned instead of a cookie to the mobile apps
 	// (request header X-CloudSync-Client: app); they send it as a bearer token.
 	SessionToken string `json:"session_token,omitempty"`
@@ -261,35 +263,43 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.startSession(w, r, u, "login.password")
 }
 
-// startSession signs u in. MFA is asked when the user enrolled it or their
-// account requires it; otherwise the session is complete at once.
+// startSession signs u in and answers with who they are.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u pgstate.User, event string) {
-	ctx := pgstate.WithOrg(r.Context(), u.OrgID)
-	org, err := s.DB.Org(ctx, u.OrgID)
+	resp, err := s.openSession(w, r, u, event)
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
+	writeJSON(w, 200, resp)
+}
+
+// openSession creates u's session and sets its cookie. MFA is asked when the
+// user enrolled it or their account requires it; otherwise the session is
+// complete at once.
+func (s *Server) openSession(w http.ResponseWriter, r *http.Request, u pgstate.User, event string) (meResponse, error) {
+	ctx := pgstate.WithOrg(r.Context(), u.OrgID)
+	org, err := s.DB.Org(ctx, u.OrgID)
+	if err != nil {
+		return meResponse{}, err
+	}
 	token, hash := auth.NewToken()
 	if err := s.DB.CreateSession(ctx, hash, u.ID, sessionTTL); err != nil {
-		s.internal(w, err)
-		return
+		return meResponse{}, err
 	}
 	mfaOK := !u.MFAEnrolled && !org.RequireMFA
 	if mfaOK {
 		if err := s.DB.MarkSessionMFA(ctx, hash); err != nil {
-			s.internal(w, err)
-			return
+			return meResponse{}, err
 		}
 	}
-	resp := meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, Org: &org}
+	resp := meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org}
 	if appClient(r) {
 		resp.SessionToken = token
 	} else {
 		s.setCookie(w, token)
 	}
 	_ = s.DB.Audit(ctx, u.Email, event, "", clientIP(r))
-	writeJSON(w, 200, resp)
+	return resp, nil
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -303,7 +313,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	writeJSON(w, 200, meResponse{Email: p.user.Email, Role: p.user.Role, MFAEnrolled: p.user.MFAEnrolled, MFAOK: p.mfaOK, Org: &org})
+	writeJSON(w, 200, meResponse{Email: p.user.Email, Role: p.user.Role, MFAEnrolled: p.user.MFAEnrolled, MFAOK: p.mfaOK, NoPassword: p.user.PasswordHash == "", Org: &org})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +420,8 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeInto(w, r, &in) {
 		return
 	}
-	if !auth.CheckPassword(p.user.PasswordHash, in.Current) {
+	// Users who sign in with Google or Microsoft set their first password here.
+	if p.user.PasswordHash != "" && !auth.CheckPassword(p.user.PasswordHash, in.Current) {
 		fail(w, http.StatusUnauthorized, "current password is wrong")
 		return
 	}
@@ -428,7 +439,8 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteAccount deletes the caller's own user (and the whole account when
-// they are its last user), confirmed with their password.
+// they are its last user), confirmed with their password, or with their email
+// address when they have none.
 func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	p := who(r)
 	if p.user == nil {
@@ -441,7 +453,12 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !decodeInto(w, r, &in) {
 		return
 	}
-	if !auth.CheckPassword(p.user.PasswordHash, in.Password) {
+	if p.user.PasswordHash == "" {
+		if pgstate.NormalizeEmail(in.Password) != p.user.Email {
+			fail(w, http.StatusUnauthorized, "type your email address to confirm")
+			return
+		}
+	} else if !auth.CheckPassword(p.user.PasswordHash, in.Password) {
 		fail(w, http.StatusUnauthorized, "password is wrong")
 		return
 	}
