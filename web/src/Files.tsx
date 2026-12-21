@@ -4,6 +4,7 @@ import { api, browsable, can, type Connection, type Entry, type Role, type Trans
 import { formatBytes } from "./Usage";
 import { kindLabel } from "./Connections";
 import { CloudBadge, brandOf } from "./CloudLogo";
+import { locale, rich, t, tServer, type Key } from "./i18n";
 
 // The Files screen is a map of the user's clouds: each connection is a cloud
 // badge; clicking it opens its folder tree right beneath it. Dragging files
@@ -68,7 +69,7 @@ function download(conn: string, path: string) {
 
 interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
 
-const upLabel: Record<Upload["state"], string> = { queued: "queued", running: "uploading", done: "done", failed: "failed", canceled: "stopped" };
+const upLabel: Record<Upload["state"], Key> = { queued: "queued", running: "uploading", done: "done", failed: "failed", canceled: "stopped" };
 const upClass: Record<Upload["state"], string> = { queued: "queued", running: "running", done: "ok", failed: "error", canceled: "" };
 
 function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => void; onClear: () => void }) {
@@ -81,17 +82,17 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
   return (
     <section className="card">
       <div className="row">
-        <h2>Uploads from your computer</h2>
-        {active ? <button className="danger" onClick={onCancel}>Stop</button> : <button className="secondary" onClick={onClear}>Clear list</button>}
+        <h2>{t("Uploads from your computer")}</h2>
+        {active ? <button className="danger" onClick={onCancel}>{t("Stop")}</button> : <button className="secondary" onClick={onClear}>{t("Clear list")}</button>}
       </div>
-      <div className="muted small">{done.toLocaleString("en-US")} / {list.length.toLocaleString("en-US")} files · {formatBytes(loaded)} / {formatBytes(size)}</div>
+      <div className="muted small">{done.toLocaleString(locale())} / {t("{n} files", { n: list.length.toLocaleString(locale()) })} · {formatBytes(loaded)} / {formatBytes(size)}</div>
       <div className="bar"><div style={{ width: `${size > 0 ? Math.min(100, (loaded / size) * 100) : done === list.length ? 100 : 0}%` }} className={active ? "copying" : failed.length ? "partial" : "done"} /></div>
       <ul className="transfers">
         {list.filter((u) => u.state !== "done" || list.length <= 20).slice(0, 50).map((u) => (
           <li key={u.id}>
             <div className="row small">
               <span className="ellipsis" title={u.name}>{u.name}</span>
-              <span className={"badge " + upClass[u.state]}>{upLabel[u.state]}{u.renamed ? " (renamed)" : ""}</span>
+              <span className={"badge " + upClass[u.state]}>{t(upLabel[u.state])}{u.renamed ? " " + t("(renamed)") : ""}</span>
             </div>
             {u.state === "running" && <div className="bar"><div style={{ width: `${u.size ? (u.loaded / u.size) * 100 : 0}%` }} className="copying" /></div>}
             {u.error && <div className="error small">{u.error}</div>}
@@ -102,7 +103,7 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
   );
 }
 
-const stateLabel: Record<Transfer["state"], string> = {
+const stateLabel: Record<Transfer["state"], Key> = {
   listing: "preparing", copying: "copying", done: "done", partial: "partially done", failed: "failed", canceled: "stopped",
 };
 const stateClass: Record<Transfer["state"], string> = {
@@ -121,32 +122,32 @@ function Transfers({ list, operate, onError, colors }: { list: Transfer[]; opera
   if (list.length === 0) return null;
   return (
     <section className="card">
-      <h2>Transfers</h2>
+      <h2>{t("Transfers")}</h2>
       <ul className="transfers">
-        {list.map((t) => {
-          const r = t.request;
+        {list.map((x) => {
+          const r = x.request;
           const names = r.items.map((i) => i.path.split("/").pop()).join(", ");
           return (
-            <li key={t.id}>
+            <li key={x.id}>
               <div className="row">
-                <strong className="ellipsis" title={names}>{colors["t" + t.id.replace(/\W/g, "")] && <span className="swatch" style={{ background: colors["t" + t.id.replace(/\W/g, "")] }} />}{names}</strong>
-                <span className={"badge " + stateClass[t.state]}>{stateLabel[t.state]}</span>
+                <strong className="ellipsis" title={names}>{colors["t" + x.id.replace(/\W/g, "")] && <span className="swatch" style={{ background: colors["t" + x.id.replace(/\W/g, "")] }} />}{names}</strong>
+                <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span>
               </div>
               <div className="muted small">{r.source_connection} → {where(r.destination_connection, r.destination_path)}</div>
-              <Progress t={t} />
+              <Progress t={x} />
               <div className="row small">
                 <span>
-                  {(t.files_done + t.skipped).toLocaleString("en-US")} / {t.files.toLocaleString("en-US")} files · {formatBytes(t.bytes_done)}
-                  {t.bytes > 0 && ` / ${formatBytes(t.bytes)}`}
-                  {t.skipped > 0 && ` · ${t.skipped} already existed`}
+                  {(x.files_done + x.skipped).toLocaleString(locale())} / {t("{n} files", { n: x.files.toLocaleString(locale()) })} · {formatBytes(x.bytes_done)}
+                  {x.bytes > 0 && ` / ${formatBytes(x.bytes)}`}
+                  {x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}
                 </span>
-                {!t.finished && operate && (
-                  <button className="danger" onClick={() => api.cancelTransfer(t.id).catch(onError)}>Stop</button>
+                {!x.finished && operate && (
+                  <button className="danger" onClick={() => api.cancelTransfer(x.id).catch(onError)}>{t("Stop")}</button>
                 )}
               </div>
-              {t.current && !t.finished && <div className="muted small ellipsis">{t.current}</div>}
-              {t.errors?.length ? (
-                <details className="error small"><summary>{t.errors.length} {t.errors.length === 1 ? "error" : "errors"}</summary><ul>{t.errors.map((e) => <li key={e}>{e}</li>)}</ul></details>
+              {x.current && !x.finished && <div className="muted small ellipsis">{x.current}</div>}
+              {x.errors?.length ? (
+                <details className="error small"><summary>{x.errors.length} {x.errors.length === 1 ? t("error") : t("errors")}</summary><ul>{x.errors.map((e) => <li key={e}>{tServer(e)}</li>)}</ul></details>
               ) : null}
             </li>
           );
@@ -253,6 +254,8 @@ function Lines({ lines, els, box }: { lines: Line[]; els: React.MutableRefObject
 type Listing = Entry[] | "loading" | { error: string };
 type Size = { bytes: number; files: number; partial?: boolean } | "loading" | "error";
 interface Space { used: number; total: number }
+
+const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }));
 
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);
@@ -367,7 +370,8 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     }
   }, onError), [onError, refresh, conns, loadSpace]);
   useLive(["transfers"], poll);
-  const active = transfers.some((t) => !t.finished);
+  const running = transfers.filter((x) => !x.finished).length;
+  const active = running > 0;
   useEffect(() => {
     poll();
     const id = setInterval(poll, active ? 1500 : 10000);
@@ -476,16 +480,16 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     if (!en.dir) return en.size > 0 ? formatBytes(en.size) : "";
     if (en.size > 0) return formatBytes(en.size);
     const s = sizes[keyOf(conn, en.path)];
-    if (s !== undefined) return <span title={s !== "loading" && s !== "error" ? `${s.files.toLocaleString("en-US")} files` : undefined}>{sizeText(s)}</span>;
-    return <button className="link size-calc" onClick={(e) => { e.stopPropagation(); measure(conn, en.path); }} title="Calculate folder size">size</button>;
+    if (s !== undefined) return <span title={s !== "loading" && s !== "error" ? t("{n} files", { n: s.files.toLocaleString(locale()) }) : undefined}>{sizeText(s)}</span>;
+    return <button className="link size-calc" onClick={(e) => { e.stopPropagation(); measure(conn, en.path); }} title={t("Calculate folder size")}>{t("size")}</button>;
   };
 
   const tree = (c: Connection, path: string, depth: number): ReactNode => {
     const k = keyOf(c.name, path);
     const l = lists[k];
-    if (l === undefined || l === "loading") return <li className="muted tree-msg" style={{ paddingLeft: 12 + depth * 18 }}>Loading…</li>;
+    if (l === undefined || l === "loading") return <li className="muted tree-msg" style={{ paddingLeft: 12 + depth * 18 }}>{t("Loading…")}</li>;
     if (!Array.isArray(l)) return <li className="error tree-msg" style={{ paddingLeft: 12 + depth * 18 }}>{l.error}</li>;
-    if (l.length === 0) return <li className="muted tree-msg" style={{ paddingLeft: 12 + depth * 18 }}>Empty folder</li>;
+    if (l.length === 0) return <li className="muted tree-msg" style={{ paddingLeft: 12 + depth * 18 }}>{t("Empty folder")}</li>;
     return l.map((en) => {
       const ek = keyOf(c.name, en.path);
       const loc = { conn: c.name, path: en.path };
@@ -500,13 +504,13 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
             onMouseEnter={() => hoverIn(c.name, en.path, en.dir && en.size <= 0)} onMouseLeave={hoverOut}
             onClick={() => en.dir && !picking && toggleFolder(c.name, en.path)}>
             <span className="caret">{en.dir ? (exp ? "▾" : "▸") : ""}</span>
-            {operate && !picking && <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(c.name, en.path)} aria-label="Select" />}
+            {operate && !picking && <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(c.name, en.path)} aria-label={t("Select")} />}
             <span className="icon">{en.dir ? (exp ? "📂" : "📁") : "📄"}</span>
             <span className="name" title={en.name}>{en.name}</span>
             <span className="size">{folderSize(c.name, en)}</span>
-            {picking && en.dir && target(loc) && <button className="here" onClick={(e) => { e.stopPropagation(); choose(loc); }}>Send here</button>}
-            {!picking && operate && en.dir && c.access !== "read" && <button className="link act" title="Upload files from your computer into this folder" onClick={(e) => { e.stopPropagation(); pickUpload(loc, false); }}>⬆</button>}
-            {!picking && <a className="act" href={api.downloadURL(c.name, en.path)} download title={en.dir ? "Download to your computer (.zip)" : "Download to your computer"} onClick={(e) => e.stopPropagation()}>⬇</a>}
+            {picking && en.dir && target(loc) && <button className="here" onClick={(e) => { e.stopPropagation(); choose(loc); }}>{t("Send here")}</button>}
+            {!picking && operate && en.dir && c.access !== "read" && <button className="link act" title={t("Upload files from your computer into this folder")} onClick={(e) => { e.stopPropagation(); pickUpload(loc, false); }}>⬆</button>}
+            {!picking && <a className="act" href={api.downloadURL(c.name, en.path)} download title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} onClick={(e) => e.stopPropagation()}>⬇</a>}
           </div>
           {exp && <ul className="tree">{tree(c, en.path, depth + 1)}</ul>}
         </li>
@@ -514,13 +518,13 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     });
   };
 
-  if (conns === null) return <p className="muted">Loading…</p>;
+  if (conns === null) return <p className="muted">{t("Loading…")}</p>;
   if (conns.length === 0) {
     return (
       <section className="card">
-        <h2>Files</h2>
-        <p>{can.manage(role) ? <>No clouds connected yet. Add OneDrive, Google Drive, Dropbox, S3 and more under <strong>My clouds</strong>.</>
-          : "No clouds have been assigned to you yet. Ask your admin for access."}</p>
+        <h2>{t("Files")}</h2>
+        <p>{can.manage(role) ? rich("No clouds connected yet. Add OneDrive, Google Drive, Dropbox, S3 and more under **My clouds**.")
+          : t("No clouds have been assigned to you yet. Ask your admin for access.")}</p>
       </section>
     );
   }
@@ -529,36 +533,36 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     <>
       <section className="card">
         <div className="row">
-          <h2>Files</h2>
-          {active && <span className="badge running">{transfers.filter((t) => !t.finished).length} transfer{transfers.filter((t) => !t.finished).length === 1 ? "" : "s"} running</span>}
+          <h2>{t("Files")}</h2>
+          {active && <span className="badge running">{running === 1 ? t("1 transfer running") : t("{n} transfers running", { n: running })}</span>}
         </div>
         <p className="muted">
-          {!operate ? "Click a cloud to browse it; transfers require the operator or admin role."
+          {!operate ? t("Click a cloud to browse it; transfers require the operator or admin role.")
             : picking ? null
-            : <><span className="wide-only">Click a cloud to open it. Drag files or folders onto a folder in another cloud to copy them there; you can also drop files from your computer. </span><span className="narrow-only">Tap a cloud to open it. Tick files, tap <strong>Send</strong>, then tap the folder to send them to. </span>Files go directly between clouds; we never keep a copy.</>}
+            : <><span className="wide-only">{t("Click a cloud to open it. Drag files or folders onto a folder in another cloud to copy them there; you can also drop files from your computer.")} </span><span className="narrow-only">{rich("Tap a cloud to open it. Tick files, tap **Send**, then tap the folder to send them to.")} </span>{t("Files go directly between clouds; we never keep a copy.")}</>}
         </p>
         {picking && (
           <div className="confirm pick">
-            <span>Choose the folder to send <strong>{picking.items.map((i) => baseName(i.path)).join(", ")}</strong> to: open a cloud and tap <strong>Send here</strong>.</span>
-            <button className="secondary" onClick={() => setPicking(null)}>Cancel</button>
+            <span>{rich("Choose the folder to send **{files}** to: open a cloud and tap **Send here**.", { files: picking.items.map((i) => baseName(i.path)).join(", ") })}</span>
+            <button className="secondary" onClick={() => setPicking(null)}>{t("Cancel")}</button>
           </div>
         )}
         {pending && (
           <div className="confirm">
-            <span>Copy <strong>{pending.from.items.map((i) => baseName(i.path)).join(", ")}</strong> from <strong>{pending.from.conn}</strong> to <strong>{where(pending.to.conn, pending.to.path)}</strong>?</span>
+            <span>{rich("Copy **{files}** from **{from}** to **{to}**?", { files: pending.from.items.map((i) => baseName(i.path)).join(", "), from: pending.from.conn, to: where(pending.to.conn, pending.to.path) })}</span>
             <span className="form-actions">
-              <button onClick={start}>Start</button>
-              <button className="secondary" onClick={() => setPending(null)}>Cancel</button>
+              <button onClick={start}>{t("Start")}</button>
+              <button className="secondary" onClick={() => setPending(null)}>{t("Cancel")}</button>
             </span>
           </div>
         )}
         {operate && selCount > 0 && !picking && !pending && (
           <div className="selbar">
-            <span>{selCount} selected in <strong>{sel.conn}</strong></span>
+            <span>{rich("{n} selected in **{cloud}**", { n: selCount, cloud: sel.conn })}</span>
             <span className="form-actions">
-              <button onClick={() => setPicking({ conn: sel.conn, items: itemsFor(sel.conn, { path: [...sel.paths][0], name: "", dir: false, size: 0 }) })}>Send to another cloud</button>
-              <button className="secondary" onClick={() => [...sel.paths].forEach((p, i) => setTimeout(() => download(sel.conn, p), i * 400))}>⬇ Download</button>
-              <button className="secondary" onClick={() => setSel({ conn: "", paths: new Set() })}>Clear</button>
+              <button onClick={() => setPicking({ conn: sel.conn, items: itemsFor(sel.conn, { path: [...sel.paths][0], name: "", dir: false, size: 0 }) })}>{t("Send to another cloud")}</button>
+              <button className="secondary" onClick={() => [...sel.paths].forEach((p, i) => setTimeout(() => download(sel.conn, p), i * 400))}>{t("⬇ Download")}</button>
+              <button className="secondary" onClick={() => setSel({ conn: "", paths: new Set() })}>{t("Clear")}</button>
             </span>
           </div>
         )}
@@ -575,29 +579,29 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
             return (
               <div key={c.name} className={"cloud-col" + (isOpen ? " open" : "")} style={{ ["--brand" as string]: b.color, ["--tint" as string]: b.tint }}>
                 <div ref={reg(cloudKey(c.name))} onMouseEnter={() => hoverIn(c.name, root, spaces[c.name] === null)} onMouseLeave={hoverOut} className={"cloud-head" + (isOver(rootLoc) ? " over" : "") + (flowing ? " flowing" : "")} {...drops}>
-                  <button className="cloud-btn" onClick={() => toggleCloud(c)} aria-expanded={isOpen} title={isOpen ? "Close" : "Open"}>
+                  <button className="cloud-btn" onClick={() => toggleCloud(c)} aria-expanded={isOpen} title={isOpen ? t("Close") : t("Open")}>
                     <CloudBadge kind={c.kind} active={isOpen || isOver(rootLoc)} />
                     <span className="cloud-name">{c.name}</span>
-                    <span className="muted small">{kindLabel[c.kind]}{c.access === "read" && " · view only"}{root && ` · ${baseName(root)}`}</span>
+                    <span className="muted small">{t(kindLabel[c.kind])}{c.access === "read" && " · " + t("view only")}{root && ` · ${baseName(root)}`}</span>
                   </button>
                   {sp ? (
-                    <div className="quota" title={`${formatBytes(sp.used)} used${sp.total ? ` of ${formatBytes(sp.total)}` : ""}`}>
+                    <div className="quota" title={spaceText(sp)}>
                       {sp.total > 0 && <div className="bar"><div style={{ width: `${Math.min(100, (sp.used / sp.total) * 100)}%`, background: b.color }} /></div>}
-                      <span className="small">{formatBytes(sp.used)} used{sp.total > 0 && ` of ${formatBytes(sp.total)}`}</span>
+                      <span className="small">{spaceText(sp)}</span>
                     </div>
                   ) : (
                     <div className="quota small">
-                      {rs !== undefined ? <span>{sizeText(rs)}{rs !== "loading" && rs !== "error" && ` in ${rs.files.toLocaleString("en-US")} files`}</span>
-                        : spaces[c.name] === null ? <button className="link" onClick={() => measure(c.name, root)}>Size</button> : <span className="muted">…</span>}
+                      {rs !== undefined ? <span>{sizeText(rs)}{rs !== "loading" && rs !== "error" && " · " + t("{n} files", { n: rs.files.toLocaleString(locale()) })}</span>
+                        : spaces[c.name] === null ? <button className="link" onClick={() => measure(c.name, root)}>{t("Size")}</button> : <span className="muted">…</span>}
                     </div>
                   )}
                   <div className="cloud-actions">
-                    {picking && target(rootLoc) && <button className="here" onClick={() => choose(rootLoc)}>Send here</button>}
-                    {!picking && isOpen && <button className="secondary" title="Refresh" onClick={() => { refresh(c.name); loadSpace(c); }}>⟳</button>}
+                    {picking && target(rootLoc) && <button className="here" onClick={() => choose(rootLoc)}>{t("Send here")}</button>}
+                    {!picking && isOpen && <button className="secondary" title={t("Refresh")} onClick={() => { refresh(c.name); loadSpace(c); }}>⟳</button>}
                     {!picking && isOpen && operate && c.access !== "read" && canDrop(null, rootLoc) && (
                       <>
-                        <button className="secondary" title="Upload files from your computer" onClick={() => pickUpload(rootLoc, false)}>⬆ Files</button>
-                        <button className="secondary" title="Upload a folder from your computer" onClick={() => pickUpload(rootLoc, true)}>⬆ Folder</button>
+                        <button className="secondary" title={t("Upload files from your computer")} onClick={() => pickUpload(rootLoc, false)}>{t("⬆ Files")}</button>
+                        <button className="secondary" title={t("Upload a folder from your computer")} onClick={() => pickUpload(rootLoc, true)}>{t("⬆ Folder")}</button>
                       </>
                     )}
                   </div>

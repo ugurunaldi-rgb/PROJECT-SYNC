@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type AuditEntry } from "./api";
+import { locale, t, type Key } from "./i18n";
 
-const labels: Record<string, string> = {
+const labels: Record<string, Key> = {
   "login.password": "Signed in with password", "login.fail": "Failed sign-in", "login.mfa": "MFA verified",
   "login.mfa_fail": "Invalid MFA code", "mfa.enroll": "MFA set up", "pair.create": "Pair added",
   "pair.update": "Pair updated", "pair.delete": "Pair deleted", "pair.run": "Run queued",
@@ -16,16 +17,16 @@ export default function Audit({ onError }: { onError: (e: unknown) => void }) {
   useEffect(() => { api.audit().then(setEntries, onError); }, [onError]);
   return (
     <section className="card">
-      <h2>Audit log</h2>
-      {!entries ? <p className="muted">Loading…</p> : (
+      <h2>{t("Audit log")}</h2>
+      {!entries ? <p className="muted">{t("Loading…")}</p> : (
         <table>
-          <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>IP</th></tr></thead>
+          <thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th>{t("IP")}</th></tr></thead>
           <tbody>
             {entries.map((e) => (
               <tr key={e.id}>
-                <td>{new Date(e.at).toLocaleString("en-US")}</td>
+                <td>{new Date(e.at).toLocaleString(locale())}</td>
                 <td>{e.actor}</td>
-                <td>{labels[e.action] ?? e.action}</td>
+                <td>{labels[e.action] ? t(labels[e.action]) : e.action}</td>
                 <td className="uri">{e.target}</td>
                 <td>{e.ip}</td>
               </tr>

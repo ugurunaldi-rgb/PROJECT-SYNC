@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import ServerForm from "./ServerForm";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
+import { locale, t, type Key } from "./i18n";
 
-export const kindLabel: Record<ConnKind, string> = {
+export const kindLabel: Record<ConnKind, Key> = {
   onedrive_app: "OneDrive / SharePoint (app permission)",
   onedrive_oauth: "OneDrive (Microsoft sign-in)",
   s3_keys: "Amazon S3 (access key)",
@@ -41,7 +42,7 @@ roles/iam.serviceAccountTokenCreator on it; this way no long-lived key is create
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
 type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login"> | "microsoft_sign_in" | "google_sign_in";
-const signInLabel = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google" };
+const signInLabel: Record<string, Key> = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google" };
 
 function details(c: Connection) {
   const m = c.meta;
@@ -50,12 +51,12 @@ function details(c: Connection) {
 }
 
 function Health({ c }: { c: Connection }) {
-  const when = c.health_at ? new Date(c.health_at).toLocaleString("en-US") : "";
+  const when = c.health_at ? new Date(c.health_at).toLocaleString(locale()) : "";
   switch (c.health) {
-    case "ok": return <><span className="badge ok">working</span><div className="muted small">{when}</div></>;
-    case "reauth": return <><span className="badge reauth" title={c.health_error}>needs reconnect</span><div className="muted small">{when}</div></>;
-    case "error": return <><span className="badge error" title={c.health_error}>error</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
-    default: return <span className="muted">{checkable(c.kind) ? "not checked" : "checked at run time"}</span>;
+    case "ok": return <><span className="badge ok">{t("working")}</span><div className="muted small">{when}</div></>;
+    case "reauth": return <><span className="badge reauth" title={c.health_error}>{t("needs reconnect")}</span><div className="muted small">{when}</div></>;
+    case "error": return <><span className="badge error" title={c.health_error}>{t("error")}</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
+    default: return <span className="muted">{checkable(c.kind) ? t("not checked") : t("checked at run time")}</span>;
   }
 }
 
@@ -66,9 +67,9 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
   const [f, setF] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const field = (k: string, label: string, secret = false, placeholder = "") => (
+  const field = (k: string, label: Key, secret = false, placeholder = "") => (
     <label key={k}>
-      {label}
+      {t(label)}
       <input type={secret ? "password" : "text"} autoComplete="off" value={f[k] ?? ""} placeholder={placeholder}
         onChange={(e) => setF({ ...f, [k]: e.target.value })} required={k !== "region"} />
     </label>
@@ -123,24 +124,24 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>New connection</h2>
+      <h2>{t("New connection")}</h2>
       <div className="grid">
         <label>
-          Type
+          {t("Type")}
           <select value={kind} onChange={(e) => { setKind(e.target.value as FormKind); setF({}); }}>
-            {signIn && <option value="microsoft_sign_in">{kindLabel.onedrive_oauth}</option>}
-            {google && <option value="google_sign_in">{kindLabel.gdrive_oauth}</option>}
-            <option value="onedrive_app">{kindLabel.onedrive_app}</option>
-            <option value="s3_role">{kindLabel.s3_role}</option>
-            <option value="s3_keys">{kindLabel.s3_keys}</option>
-            <option value="gcs_service_account">{kindLabel.gcs_service_account}</option>
-            <option value="azblob_connstr">{kindLabel.azblob_connstr}</option>
-            <option value="encryption_key">{kindLabel.encryption_key}</option>
+            {signIn && <option value="microsoft_sign_in">{t(kindLabel.onedrive_oauth)}</option>}
+            {google && <option value="google_sign_in">{t(kindLabel.gdrive_oauth)}</option>}
+            <option value="onedrive_app">{t(kindLabel.onedrive_app)}</option>
+            <option value="s3_role">{t(kindLabel.s3_role)}</option>
+            <option value="s3_keys">{t(kindLabel.s3_keys)}</option>
+            <option value="gcs_service_account">{t(kindLabel.gcs_service_account)}</option>
+            <option value="azblob_connstr">{t(kindLabel.azblob_connstr)}</option>
+            <option value="encryption_key">{t(kindLabel.encryption_key)}</option>
           </select>
         </label>
         <label>
-          Name
-          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="customer-m365" />
+          {t("Name")}
+          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder={t("customer-m365")} />
         </label>
         {kind === "onedrive_app" && [
           field("tenant_id", "Tenant ID", false, "00000000-0000-…"),
@@ -155,15 +156,15 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         {kind === "s3_role" && [
           field("role_arn", "Role ARN", false, "arn:aws:iam::123456789012:role/project-sync"),
           <label key="external_id">
-            External ID
+            {t("External ID")}
             <input value={f.external_id ?? ""} required onChange={(e) => setF({ ...f, external_id: e.target.value })} />
-            <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>Generate</button>
+            <button type="button" className="secondary" onClick={() => setF({ ...f, external_id: "ps-" + crypto.randomUUID() })}>{t("Generate")}</button>
           </label>,
           field("region", "Region (optional)", false, "eu-central-1"),
         ]}
         {kind === "gcs_service_account" && [
           <label key="service_account_json">
-            Service account key (JSON; optional when using impersonation)
+            {t("Service account key (JSON; optional when using impersonation)")}
             <textarea rows={4} autoComplete="off" className="mono" value={f.service_account_json ?? ""}
               onChange={(e) => setF({ ...f, service_account_json: e.target.value })} />
             <input type="file" accept=".json,application/json"
@@ -175,10 +176,10 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         {kind === "azblob_connstr" && field("connection_string", "Connection string or SAS", true)}
         {kind === "encryption_key" && (
           <label>
-            Key location
+            {t("Key location")}
             <select value={f.kms ?? ""} onChange={(e) => setF({ kms: e.target.value })}>
-              <option value="">Key on this server (stored encrypted)</option>
-              <option value="1">Customer's AWS KMS key (the key never reaches us)</option>
+              <option value="">{t("Key on this server (stored encrypted)")}</option>
+              <option value="1">{t("Customer's AWS KMS key (the key never reaches us)")}</option>
             </select>
           </label>
         )}
@@ -189,23 +190,23 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
         ]}
         {kind === "encryption_key" && f.kms !== "1" && (
           <label>
-            Key (base64, 32 bytes)
+            {t("Key (base64, 32 bytes)")}
             <input type="text" autoComplete="off" value={f.encryption_key ?? ""} required className="mono"
               onChange={(e) => setF({ ...f, encryption_key: e.target.value })} />
-            <button type="button" className="secondary" onClick={() => setF({ ...f, encryption_key: newKey() })}>Generate random key</button>
+            <button type="button" className="secondary" onClick={() => setF({ ...f, encryption_key: newKey() })}>{t("Generate random key")}</button>
           </label>
         )}
       </div>
-      {leastPrivilege[kind] && <details className="hint"><summary>Minimum required permissions</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
-      {kind === "encryption_key" && f.kms === "1" && <p className="hint">In the KMS key policy, grant kms:Encrypt and kms:Decrypt to this server's AWS identity (or the role above); the encryption context is app=project-sync. Each run makes a single KMS call; the key never leaves KMS.</p>}
-      {kind === "encryption_key" && f.kms !== "1" && <p className="warn">Before saving, copy this key and store it somewhere safe (a password manager, a printout in a safe). Encrypted backups cannot be opened without it, and it is never shown in the panel again after saving.</p>}
+      {leastPrivilege[kind] && <details className="hint"><summary>{t("Minimum required permissions")}</summary><pre className="mono">{leastPrivilege[kind]}</pre></details>}
+      {kind === "encryption_key" && f.kms === "1" && <p className="hint">{t("In the KMS key policy, grant kms:Encrypt and kms:Decrypt to this server's AWS identity (or the role above); the encryption context is app=project-sync. Each run makes a single KMS call; the key never leaves KMS.")}</p>}
+      {kind === "encryption_key" && f.kms !== "1" && <p className="warn">{t("Before saving, copy this key and store it somewhere safe (a password manager, a printout in a safe). Encrypted backups cannot be opened without it, and it is never shown in the panel again after saving.")}</p>}
       <p className="hint">
         {redirect
-          ? `You will be redirected to the ${kind === "google_sign_in" ? "Google" : "Microsoft"} sign-in page. Once you grant access, the connection is saved. Your password never reaches us.`
-          : "Secrets are stored encrypted on the server, never shown again and never written to logs."}
+          ? t("You will be redirected to the {provider} sign-in page. Once you grant access, the connection is saved. Your password never reaches us.", { provider: kind === "google_sign_in" ? "Google" : "Microsoft" })
+          : t("Secrets are stored encrypted on the server, never shown again and never written to logs.")}
       </p>
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>{redirect ? signInLabel[kind] : "Save"}</button>
+      <button type="submit" disabled={busy}>{redirect ? t(signInLabel[kind]) : t("Save")}</button>
     </form>
   );
 }
@@ -222,15 +223,15 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   useEffect(() => {
     load();
     const q = new URLSearchParams(window.location.search);
-    if (q.get("connected")) setNotice(`"${q.get("connected")}" connected; pairs using this connection will keep running`);
-    if (q.get("conn_error")) onError(new Error(`Sign-in failed: ${q.get("conn_error")}`));
+    if (q.get("connected")) setNotice(t("\"{name}\" connected; pairs using this connection will keep running", { name: q.get("connected")! }));
+    if (q.get("conn_error")) onError(new Error(t("Sign-in failed: {error}", { error: q.get("conn_error")! })));
     if (q.has("tab")) window.history.replaceState(null, "", window.location.pathname);
   }, [load, onError]);
   const remove = async (c: Connection) => {
-    if (!window.confirm(`Delete connection "${c.name}"?`)) return;
+    if (!window.confirm(t("Delete connection \"{name}\"?", { name: c.name }))) return;
     try {
       await api.deleteConnection(c.name);
-      setNotice(`"${c.name}" deleted`);
+      setNotice(t("\"{name}\" deleted", { name: c.name }));
       load();
     } catch (err) {
       onError(err);
@@ -239,7 +240,7 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const check = async (c: Connection) => {
     try {
       const r = await api.checkConnection(c.name);
-      setNotice(r.health === "ok" ? `"${c.name}" is working` : `"${c.name}": ${r.health === "reauth" ? "session expired, please reconnect" : r.health_error}`);
+      setNotice(r.health === "ok" ? t("\"{name}\" is working", { name: c.name }) : `"${c.name}": ${r.health === "reauth" ? "session expired, please reconnect" : r.health_error}`);
       load();
     } catch (err) {
       onError(err);
@@ -257,38 +258,38 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
   const operate = can.operate(role);
   return (
     <>
-      {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(`"${n}" saved`); load(); }} />}
+      {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(t("\"{name}\" saved", { name: n })); load(); }} />}
       {manage && list && (
         <section className="card add">
-          <h2>FTP / SFTP server</h2>
-          <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(`"${n}" saved`); load(); }} />
+          <h2>{t("FTP / SFTP server")}</h2>
+          <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(t("\"{name}\" saved", { name: n })); load(); }} />
         </section>
       )}
       <section className="card">
-        <h2>Connections</h2>
+        <h2>{t("Connections")}</h2>
         {notice && <p className="notice">{notice}</p>}
-        {!list ? <p className="muted">Loading…</p> : list.length === 0 ? (
-          <p className="muted">No connections yet. Pairs without a connection use the credentials in the worker environment.</p>
+        {!list ? <p className="muted">{t("Loading…")}</p> : list.length === 0 ? (
+          <p className="muted">{t("No connections yet. Pairs without a connection use the credentials in the worker environment.")}</p>
         ) : (
           <table>
-            <thead><tr><th>Name</th><th>Type</th><th>Details</th><th>Status</th><th>Used by pairs</th><th>Added by</th>{operate && <th />}</tr></thead>
+            <thead><tr><th>{t("Name")}</th><th>{t("Type")}</th><th>{t("Details")}</th><th>{t("Status")}</th><th>{t("Used by pairs")}</th><th>{t("Added by")}</th>{operate && <th />}</tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={c.name}>
                   <td>{c.name}</td>
-                  <td>{kindLabel[c.kind] ?? c.kind}</td>
+                  <td>{t(kindLabel[c.kind]) ?? c.kind}</td>
                   <td className="uri">{details(c)}</td>
                   <td><Health c={c} /></td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">—</span>}</td>
-                  <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString("en-US")}</div></td>
+                  <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString(locale())}</div></td>
                   {operate && (
                     <td className="actions">
-                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>Test</button>}
+                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>{t("Test")}</button>}
                       {manage && signInKind[c.kind] && (
-                        <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>Reconnect</button>
+                        <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>{t("Reconnect")}</button>
                       )}
-                      {manage && <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? "Change the pairs that use it first" : ""}
-                        onClick={() => remove(c)}>Delete</button>}
+                      {manage && <button className="danger" disabled={c.used_by.length > 0} title={c.used_by.length ? t("Change the pairs that use it first") : ""}
+                        onClick={() => remove(c)}>{t("Delete")}</button>}
                     </td>
                   )}
                 </tr>
