@@ -3,7 +3,7 @@ import { Logo } from "./Landing";
 import { link } from "./nav";
 
 // Privacy policy (website, app store listings and the mobile apps link here).
-const updated = "December 15, 2026";
+const updated = "December 21, 2026";
 
 export default function Privacy() {
   const contact = `privacy@${window.location.hostname.replace(/^(www|app)\./, "")}`;
@@ -25,7 +25,7 @@ export default function Privacy() {
         <ul>
           <li><strong>Account:</strong> your email address, a salted password hash, your company or account name, your role, and (if enabled) your two-step verification secret, encrypted.</li>
           <li><strong>Cloud connections:</strong> the access tokens or keys you grant, encrypted at rest. We never see your cloud passwords when you sign in with Microsoft, Google, Dropbox or Box.</li>
-          <li><strong>Syncs and transfers:</strong> the folders you chose, schedules, run history, errors and the amount of data transferred (used for billing).</li>
+          <li><strong>Syncs and transfers:</strong> the folders you chose, schedules, run history, errors and the amount of data transferred (shown to you as usage).</li>
           <li><strong>Security records:</strong> sign-ins and changes, with time and IP address, in your account's audit log.</li>
         </ul>
         <p>The apps store your sign-in session in the device's secure storage. We do not use advertising, tracking or analytics SDKs, and we do not sell or share your data for advertising.</p>

@@ -20,7 +20,7 @@ type Run = { to: number; done: boolean };
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function Doc() {
+export function Doc() {
   return (
     <g>
       <path d="M-19-25H9L21-13V25H-19z" fill="#0a1440" opacity=".22" transform="translate(4 5)" />
@@ -28,6 +28,20 @@ function Doc() {
       <path d="M9-25V-13H21z" fill="#d99e00" />
       <path d="M-11-4H12M-11 5H12M-11 14H3" stroke="#0a1440" strokeWidth="3" strokeLinecap="round" />
     </g>
+  );
+}
+
+// A paper cloud with its name, centred on 0,0.
+export function Cloud({ name }: { name: string }) {
+  return (
+    <>
+      <g transform="scale(1.75) translate(-62 -46)">
+        <path d={cloud} fill="#0a1440" opacity=".22" transform="translate(4 6)" />
+        <path d={cloud} fill="#fff" className="d-body" />
+        <path d="M30 76C14 76 5 64 9 51c1-4 3-7 6-9 0 14 12 23 28 23h72c-4 7-12 11-21 11z" fill="#cfdcff" />
+      </g>
+      <text y="6" textAnchor="middle">{name}</text>
+    </>
   );
 }
 
@@ -111,12 +125,7 @@ export default function RouteDemo({ t }: { t: LandingText["demo"] }) {
               role={isSource ? "img" : "button"} tabIndex={isSource ? undefined : 0} aria-label={isSource ? t.source(n.name) : t.send(n.name)}
               onClick={isSource ? undefined : () => pick(i)}
               onKeyDown={isSource ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(i); } }}>
-              <g transform="scale(1.75) translate(-62 -46)">
-                <path d={cloud} fill="#0a1440" opacity=".22" transform="translate(4 6)" />
-                <path d={cloud} fill="#fff" className="d-body" />
-                <path d="M30 76C14 76 5 64 9 51c1-4 3-7 6-9 0 14 12 23 28 23h72c-4 7-12 11-21 11z" fill="#cfdcff" />
-              </g>
-              <text y="6" textAnchor="middle">{n.name}</text>
+              <Cloud name={n.name} />
               {have[i] && !isSource && <g transform="translate(74 46) scale(.8)"><Doc /></g>}
             </g>
           );

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, can, Unauthorized, type Me, type Org } from "./api";
 import { AuthPage, MFA } from "./Login";
 import Landing from "./Landing";
+import RoutePage from "./RoutePage";
+import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
 import Clouds from "./Clouds";
 import { go, link, usePath } from "./nav";
@@ -127,7 +129,7 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
-// Routes: "/" public website, "/login" and "/signup" sign-in and sign-up,
+// Routes: "/" and "/tr" public website, "/move/..." a page per pair of clouds, "/login" and "/signup" sign-in and sign-up,
 // "/app" the customer app (files, clouds), "/admin" the admin panel (pairs,
 // connections, usage, users and rights, account settings).
 // The old Turkish paths ("/giris", "/kayit", "/yonetim") still work as aliases.
@@ -172,7 +174,9 @@ export default function App() {
     if (m.mfa_ok) go("/app");
   };
 
-  if (path === "/" || path === "") return <Landing signedIn={!!me?.mfa_ok} />;
+  const route = routeOf(path);
+  if (route) return <RoutePage route={route} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
+  if (path === "/" || path === "" || path === "/tr" || path === "/tr/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
   if (path === "/privacy") return <Privacy />;
   if (me === undefined) return <p className="muted center">Loading…</p>;
   const isSignup = path === "/signup" || path === "/kayit";

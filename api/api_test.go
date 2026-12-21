@@ -58,7 +58,9 @@ func setup(t *testing.T) *httptest.Server {
 			}
 			return nil
 		},
-		Panel: fstest.MapFS{"index.html": {Data: []byte("<html>panel</html>")}, "assets/app.js": {Data: []byte("js")}}}
+		Panel: fstest.MapFS{"index.html": {Data: []byte("<html>panel</html>")}, "assets/app.js": {Data: []byte("js")},
+			"home.html": {Data: []byte("<html>panel home</html>")}, "tr.html": {Data: []byte("<html>panel tr</html>")},
+			"tr/move/a-to-b.html": {Data: []byte("<html>panel route</html>")}}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return srv
@@ -166,6 +168,13 @@ func TestPanelAndHealth(t *testing.T) {
 	for _, p := range []string{"/", "/pairs/some-client-route"} {
 		if code, body := call(t, srv, "GET", p, "", nil); code != 200 || !strings.Contains(string(body), "panel") {
 			t.Fatalf("%s: %d %s", p, code, body)
+		}
+	}
+	// Public pages are served as built; other addresses get the app's shell.
+	for p, want := range map[string]string{"/": "panel home", "/tr": "panel tr", "/tr/": "panel tr",
+		"/tr/move/a-to-b": "panel route", "/tr/move/unknown": ">panel<", "/app": ">panel<"} {
+		if code, body := call(t, srv, "GET", p, "", nil); code != 200 || !strings.Contains(string(body), want) {
+			t.Fatalf("%s: %d %s, want %q", p, code, body, want)
 		}
 	}
 	if _, body := call(t, srv, "GET", "/assets/app.js", "", nil); string(body) != "js" {

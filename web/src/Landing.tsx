@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import RouteDemo from "./RouteDemo";
-import { initialLang, saveLang, texts, type Lang } from "./landingText";
-import { link } from "./nav";
+import { inLang, langOf, saveLang, texts, type Lang } from "./landingText";
+import { go, link } from "./nav";
+import { RouteLinks } from "./RoutePage";
 import clouds1200 from "./img/clouds-1200.webp";
 import clouds2400 from "./img/clouds-2400.webp";
 import night800 from "./img/night-800.webp";
@@ -13,28 +14,68 @@ import "./landing.css";
 // Names only: no third-party logos.
 const clouds = ["OneDrive", "Google Drive", "Dropbox", "Amazon S3", "SharePoint", "Azure Blob", "Google Cloud Storage", "Box", "SFTP / FTP"];
 
-export function Logo() {
+export function Logo({ href = "/" }: { href?: string }) {
   return (
-    <a className="brand" {...link("/")}>
+    <a className="brand" {...link(href)}>
       <span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC
     </a>
   );
 }
 
-// Sets the page's language, title and description while the landing page is shown.
-function useHead(lang: Lang) {
+// Sets the page's language, title and description while a public page is shown.
+export function useHead(lang: Lang, title: string, description: string) {
   useEffect(() => {
     const meta = document.querySelector('meta[name="description"]');
-    const before = { title: document.title, description: meta?.getAttribute("content") ?? "", lang: document.documentElement.lang };
     document.documentElement.lang = lang;
-    document.title = texts[lang].title;
-    meta?.setAttribute("content", texts[lang].description);
+    document.title = title;
+    meta?.setAttribute("content", description);
     return () => {
-      document.documentElement.lang = before.lang;
-      document.title = before.title;
-      meta?.setAttribute("content", before.description);
+      document.documentElement.lang = "en";
+      document.title = "PROJECT SYNC";
+      meta?.setAttribute("content", texts.en.description);
     };
-  }, [lang]);
+  }, [lang, title, description]);
+}
+
+export function Header({ lang, path, signedIn }: { lang: Lang; path: string; signedIn: boolean }) {
+  const t = texts[lang].nav;
+  const home = lang === "tr" ? "/tr" : "/";
+  const at = path === home ? "" : home; // section links work from every page
+  const pick = (l: Lang) => { saveLang(l); go(inLang(path, l)); };
+  return (
+    <header className="l-nav">
+      <Logo href={home} />
+      <nav aria-label={t.menu}>
+        <a href={at + "#features"}>{t.features}</a>
+        <a href={at + "#how-it-works"}>{t.how}</a>
+        <a href={at + "#pricing"}>{t.pricing}</a>
+        <a href={at + "#faq"}>{t.faq}</a>
+      </nav>
+      <div className="l-actions">
+        <div className="lang" role="group" aria-label={t.language}>
+          <button type="button" lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => pick("en")}>EN</button>
+          <button type="button" lang="tr" aria-label="Türkçe" aria-pressed={lang === "tr"} onClick={() => pick("tr")}>TR</button>
+        </div>
+        {signedIn ? <a className="btn sun" {...link("/app")}>{t.app}</a> : (
+          <>
+            <a className="btn plain" {...link("/login")}>{t.signIn}</a>
+            <a className="btn sun nav-start" {...link("/signup")}>{t.start}</a>
+          </>
+        )}
+      </div>
+    </header>
+  );
+}
+
+export function Footer({ lang }: { lang: Lang }) {
+  const t = texts[lang].foot;
+  return (
+    <footer className="l-foot">
+      <Logo href={lang === "tr" ? "/tr" : "/"} />
+      <span>© {new Date().getFullYear()} PROJECT SYNC. {t.line}</span>
+      <a {...link("/privacy")}>{t.privacy}</a>
+    </footer>
+  );
 }
 
 const List = ({ items }: { items: string[] }) => <ul className="ticks">{items.map((i) => <li key={i}>{i}</li>)}</ul>;
@@ -44,37 +85,16 @@ const Scene = ({ small, large }: { small: string; large: string }) => (
   <img src={small} srcSet={`${small} 800w, ${large} 1500w`} sizes="(max-width: 820px) 100vw, 640px" width={1500} height={843} loading="lazy" alt="" />
 );
 
-export default function Landing({ signedIn }: { signedIn: boolean }) {
-  const [lang, setLang] = useState<Lang>(initialLang);
-  useHead(lang);
+export default function Landing({ path, signedIn }: { path: string; signedIn: boolean }) {
+  const lang = langOf(path);
   const t = texts[lang];
   const f = t.features;
   const start = link(signedIn ? "/app" : "/signup");
-  const pick = (l: Lang) => { setLang(l); saveLang(l); };
+  useHead(lang, t.title, t.description);
 
   return (
     <div className="landing home">
-      <header className="l-nav">
-        <Logo />
-        <nav aria-label={t.nav.menu}>
-          <a href="#features">{t.nav.features}</a>
-          <a href="#how-it-works">{t.nav.how}</a>
-          <a href="#pricing">{t.nav.pricing}</a>
-          <a href="#faq">{t.nav.faq}</a>
-        </nav>
-        <div className="l-actions">
-          <div className="lang" role="group" aria-label={t.nav.language}>
-            <button type="button" lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => pick("en")}>EN</button>
-            <button type="button" lang="tr" aria-label="Türkçe" aria-pressed={lang === "tr"} onClick={() => pick("tr")}>TR</button>
-          </div>
-          {signedIn ? <a className="btn sun" {...link("/app")}>{t.nav.app}</a> : (
-            <>
-              <a className="btn plain" {...link("/login")}>{t.nav.signIn}</a>
-              <a className="btn sun nav-start" {...link("/signup")}>{t.nav.start}</a>
-            </>
-          )}
-        </div>
-      </header>
+      <Header lang={lang} path={path} signedIn={signedIn} />
 
       <main>
         <section className="hero">
@@ -147,22 +167,21 @@ export default function Landing({ signedIn }: { signedIn: boolean }) {
         <section id="pricing" className="band">
           <h2>{t.pricing.h2}</h2>
           <p className="lead">{t.pricing.p}</p>
-          <div className="plans">
-            {t.pricing.plans.map((p, i) => (
-              <div key={p.name} className={"plan" + (i === 1 ? " featured" : "")}>
-                <h3>{p.name}</h3>
-                <div className="price">{p.price}</div>
-                <div className="note">{p.note}</div>
-                <List items={p.items} />
-                <a className={"btn " + (i === 1 ? "sun" : "outline")} {...start}>{p.cta}</a>
-              </div>
-            ))}
+          <div className="free">
+            <div><div className="price">{t.pricing.price}</div><div className="note">{t.pricing.note}</div></div>
+            <List items={t.pricing.items} />
+            <a className="btn sun lg" {...start}>{signedIn ? t.nav.app : t.pricing.cta}</a>
           </div>
         </section>
 
         <section id="faq" className="band faq" aria-labelledby="faq-title">
           <h2 id="faq-title">{t.faq.h2}</h2>
           <div>{t.faq.items.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
+        </section>
+
+        <section className="names">
+          <h2>{t.routes}</h2>
+          <RouteLinks base={lang === "tr" ? "/tr" : ""} />
         </section>
 
         <section className="end">
@@ -172,11 +191,7 @@ export default function Landing({ signedIn }: { signedIn: boolean }) {
         </section>
       </main>
 
-      <footer className="l-foot">
-        <Logo />
-        <span>© {new Date().getFullYear()} PROJECT SYNC. {t.foot.line}</span>
-        <a {...link("/privacy")}>{t.foot.privacy}</a>
-      </footer>
+      <Footer lang={lang} />
     </div>
   );
 }
