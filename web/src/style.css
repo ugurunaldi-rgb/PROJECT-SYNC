@@ -101,9 +101,9 @@ main.admin nav button.tab.active { border-bottom-color: #8250df; }
 .app-shell { min-height: 100vh; }
 .app-top { display: flex; align-items: center; gap: 12px; padding: 12px max(24px, calc((100vw - 1200px) / 2 + 24px)); background: #fff; border-bottom: 1px solid #d0d7de; position: sticky; top: 0; z-index: 5; }
 .app-top .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: #1f2328; text-decoration: none; }
-.app-top .brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: linear-gradient(135deg, #4f46e5, #06b6d4); }
+.app-top .brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: #1d4dff; }
 .spacer { flex: 1; }
-main.user nav button.tab.active { border-bottom-color: #4f46e5; }
+main.user nav button.tab.active { border-bottom-color: #1d4dff; }
 .cloud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .cloud-card { border: 1px solid #d0d7de; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .cloud-head { display: flex; gap: 10px; align-items: center; }
@@ -112,7 +112,7 @@ main.user nav button.tab.active { border-bottom-color: #4f46e5; }
 .connect-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
 .connect-btn { display: flex; align-items: center; gap: 10px; padding: 14px; background: #fff; color: #1f2328; border: 1px solid #d0d7de; border-radius: 12px; font-size: 15px; font-weight: 600; text-align: left; }
 .connect-btn small { margin-left: auto; white-space: nowrap; color: #57606a; font-weight: 400; font-size: 12px; }
-.connect-btn:not(:disabled):hover { border-color: #4f46e5; box-shadow: 0 4px 14px rgba(79, 70, 229, .15); }
+.connect-btn:not(:disabled):hover { border-color: #1d4dff; box-shadow: 0 4px 14px rgba(29, 77, 255, .15); }
 
 /* Syncs */
 .picker{border:1px solid var(--line,#e3e6ee);border-radius:12px;padding:12px;background:#fff;min-width:0}
@@ -159,7 +159,7 @@ label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
   main.user nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; margin: 0; background: #fff; border-top: 1px solid #d0d7de; border-bottom: 0;
     padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 14px rgba(15, 23, 42, .06); }
   main.user nav button.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; font-size: 11px; border-bottom: 0; border-top: 2px solid transparent; }
-  main.user nav button.tab.active { border-top-color: #4f46e5; color: #4f46e5; }
+  main.user nav button.tab.active { border-top-color: #1d4dff; color: #1d4dff; }
   main.user nav .tab-ic { margin: 0; font-size: 20px; }
   ul.files { max-height: none; }
   .confirm { position: sticky; top: 60px; z-index: 4; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }

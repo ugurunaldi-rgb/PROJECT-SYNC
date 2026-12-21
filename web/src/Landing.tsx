@@ -1,45 +1,17 @@
+import { useEffect, useState } from "react";
+import RouteDemo from "./RouteDemo";
+import { initialLang, saveLang, texts, type Lang } from "./landingText";
 import { link } from "./nav";
+import clouds1200 from "./img/clouds-1200.webp";
+import clouds2400 from "./img/clouds-2400.webp";
+import night800 from "./img/night-800.webp";
+import night1500 from "./img/night-1500.webp";
+import safe800 from "./img/safe-800.webp";
+import safe1500 from "./img/safe-1500.webp";
 import "./landing.css";
 
-// Clouds we connect today, and those coming next. Names only: no third-party logos.
-const clouds: { name: string; color: string; soon?: boolean }[] = [
-  { name: "OneDrive", color: "#0078d4" },
-  { name: "SharePoint", color: "#038387" },
-  { name: "Google Drive", color: "#1fa463" },
-  { name: "Amazon S3", color: "#ff9900" },
-  { name: "Azure Blob", color: "#0089d6" },
-  { name: "Google Cloud Storage", color: "#4285f4" },
-  { name: "Dropbox", color: "#0061ff" },
-  { name: "Box", color: "#0061d5" },
-];
-
-const features = [
-  { icon: "🖱️", title: "Drag and drop", text: "Open two clouds side by side and drag a file or folder from one to the other. On your phone, just select and tap \"Send\"." },
-  { icon: "🔁", title: "Scheduled sync", text: "Pair two folders and keep them in sync automatically: hourly, daily, or on any schedule you choose." },
-  { icon: "⚡", title: "Cloud to cloud, directly", text: "Files stream straight between clouds without ever being downloaded to your computer." },
-  { icon: "🛡️", title: "We don't store your data", text: "Your content never rests on our servers. We keep only the records needed to run transfers." },
-  { icon: "🔐", title: "End-to-end encryption", text: "Optionally encrypt your backups so only your key can unlock them." },
-  { icon: "👥", title: "Built for teams", text: "Grant team members access per cloud and per folder, and see every action in the audit log." },
-];
-
-const steps = [
-  { n: "1", title: "Create a free account", text: "All you need is an email and a password. Choose a personal or company account." },
-  { n: "2", title: "Connect your clouds", text: "Sign in with Microsoft or Google. We never see your password." },
-  { n: "3", title: "Drag and drop", text: "Browse your folders, send files to any cloud, or set up a sync." },
-];
-
-const plans = [
-  { name: "Free", price: "$0", note: "10 GB of transfers per month", items: ["All cloud connections", "Drag-and-drop transfers", "1 scheduled sync"], cta: "Get started" },
-  { name: "Pay as you go", price: "Per GB", note: "pay only for what you transfer", items: ["Unlimited syncs", "End-to-end encryption", "Email support"], cta: "Try it free", featured: true },
-  { name: "Enterprise", price: "Custom", note: "tailored to your company", items: ["Team and permission management", "Enforced two-factor authentication", "Priority support and SLA"], cta: "Contact us" },
-];
-
-const faq = [
-  { q: "Are my files stored on your servers?", a: "No. Files are read from the source cloud and written directly to the destination. We only record which file was transferred and when." },
-  { q: "Do I give you my cloud passwords?", a: "No. For Microsoft and Google, you sign in on their own sign-in pages. We only use the access you grant, and you can revoke it at any time." },
-  { q: "What happens if the file already exists at the destination?", a: "If it's the same file, it's skipped. If a different file has the same name, it isn't overwritten; the new one is saved as \"name (2)\"." },
-  { q: "What can employees at my company see?", a: "Only the clouds and folders an admin has shared with them. Permissions are set per user, as view-only or send." },
-];
+// Names only: no third-party logos.
+const clouds = ["OneDrive", "Google Drive", "Dropbox", "Amazon S3", "SharePoint", "Azure Blob", "Google Cloud Storage", "Box", "SFTP / FTP"];
 
 export function Logo() {
   return (
@@ -49,134 +21,161 @@ export function Logo() {
   );
 }
 
-function Mock() {
-  const row = (icon: string, name: string, size = "") => (
-    <div className="m-row"><span>{icon}</span><span className="m-name">{name}</span><span className="m-size">{size}</span></div>
-  );
-  return (
-    <div className="mock" aria-hidden>
-      <div className="m-pane">
-        <div className="m-head"><span className="dot" style={{ background: "#0078d4" }} />OneDrive</div>
-        {row("📁", "Projects")}
-        {row("📁", "Invoices 2026")}
-        <div className="m-row m-drag">{"📄"}<span className="m-name">Contract.pdf</span><span className="m-size">2.4 MB</span></div>
-        {row("📄", "Presentation.pptx", "8.1 MB")}
-      </div>
-      <div className="m-arrow">→</div>
-      <div className="m-pane">
-        <div className="m-head"><span className="dot" style={{ background: "#1fa463" }} />Google Drive</div>
-        <div className="m-row m-drop">{"📁"}<span className="m-name">Backups</span><span className="m-size">drop here</span></div>
-        {row("📁", "Shared")}
-        {row("📄", "Budget.xlsx", "640 KB")}
-        <div className="m-progress"><div /></div>
-      </div>
-    </div>
-  );
+// Sets the page's language, title and description while the landing page is shown.
+function useHead(lang: Lang) {
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="description"]');
+    const before = { title: document.title, description: meta?.getAttribute("content") ?? "", lang: document.documentElement.lang };
+    document.documentElement.lang = lang;
+    document.title = texts[lang].title;
+    meta?.setAttribute("content", texts[lang].description);
+    return () => {
+      document.documentElement.lang = before.lang;
+      document.title = before.title;
+      meta?.setAttribute("content", before.description);
+    };
+  }, [lang]);
 }
 
+const List = ({ items }: { items: string[] }) => <ul className="ticks">{items.map((i) => <li key={i}>{i}</li>)}</ul>;
+
+// Decorative picture inside a feature panel (generated with Google's Nano Banana).
+const Scene = ({ small, large }: { small: string; large: string }) => (
+  <img src={small} srcSet={`${small} 800w, ${large} 1500w`} sizes="(max-width: 820px) 100vw, 640px" width={1500} height={843} loading="lazy" alt="" />
+);
+
 export default function Landing({ signedIn }: { signedIn: boolean }) {
+  const [lang, setLang] = useState<Lang>(initialLang);
+  useHead(lang);
+  const t = texts[lang];
+  const f = t.features;
+  const start = link(signedIn ? "/app" : "/signup");
+  const pick = (l: Lang) => { setLang(l); saveLang(l); };
+
   return (
-    <div className="landing">
+    <div className="landing home">
       <header className="l-nav">
         <Logo />
-        <nav>
-          <a href="#features">Features</a>
-          <a href="#how-it-works">How it works</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
+        <nav aria-label={t.nav.menu}>
+          <a href="#features">{t.nav.features}</a>
+          <a href="#how-it-works">{t.nav.how}</a>
+          <a href="#pricing">{t.nav.pricing}</a>
+          <a href="#faq">{t.nav.faq}</a>
         </nav>
         <div className="l-actions">
-          {signedIn ? <a className="btn primary" {...link("/app")}>Go to app</a> : (
+          <div className="lang" role="group" aria-label={t.nav.language}>
+            <button type="button" lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => pick("en")}>EN</button>
+            <button type="button" lang="tr" aria-label="Türkçe" aria-pressed={lang === "tr"} onClick={() => pick("tr")}>TR</button>
+          </div>
+          {signedIn ? <a className="btn sun" {...link("/app")}>{t.nav.app}</a> : (
             <>
-              <a className="btn ghost" {...link("/login")}>Sign in</a>
-              <a className="btn primary" {...link("/signup")}>Start free</a>
+              <a className="btn plain" {...link("/login")}>{t.nav.signIn}</a>
+              <a className="btn sun nav-start" {...link("/signup")}>{t.nav.start}</a>
             </>
           )}
         </div>
       </header>
 
-      <section className="hero">
-        <div className="hero-text">
-          <span className="pill">All your clouds in one place</span>
-          <h1><em>Drag and drop</em> your files between clouds</h1>
-          <p>OneDrive, Google Drive, Amazon S3, and more. See your folders side by side, move files in a single gesture, and set up automatic syncs when you need them.</p>
-          <div className="hero-cta">
-            <a className="btn primary lg" {...link(signedIn ? "/app" : "/signup")}>Create a free account</a>
-            <a className="btn ghost lg" href="#how-it-works">How does it work?</a>
+      <main>
+        <section className="hero">
+          <div className="hero-text">
+            <h1>{t.hero.h1}</h1>
+            <p>{t.hero.p}</p>
+            <div className="hero-cta">
+              <a className="btn sun lg" {...start}>{signedIn ? t.nav.app : t.hero.cta}</a>
+              <a className="btn line lg" href="#how-it-works">{t.hero.how}</a>
+            </div>
+            <p className="fine">{t.hero.fine}</p>
           </div>
-          <p className="fine">No credit card required · We never store your data</p>
-        </div>
-        <Mock />
-      </section>
+          <RouteDemo t={t.demo} />
+        </section>
 
-      <section className="clouds">
-        <p>Supported clouds</p>
-        <div className="chips">
-          {clouds.map((c) => (
-            <span key={c.name} className={"chip" + (c.soon ? " soon" : "")}>
-              <span className="dot" style={{ background: c.color }} />{c.name}{c.soon && <small>coming soon</small>}
-            </span>
-          ))}
-        </div>
-      </section>
+        <section className="names">
+          <h2>{t.clouds}</h2>
+          <ul>{clouds.map((c) => <li key={c}>{c}</li>)}</ul>
+        </section>
 
-      <section id="features" className="section">
-        <h2>No complicated setup, just results</h2>
-        <p className="lead">Designed for businesses and individuals alike: your first transfer takes less than a minute.</p>
-        <div className="grid3">
-          {features.map((f) => (
-            <div key={f.title} className="feature">
-              <div className="f-icon">{f.icon}</div>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+        <section id="features" className="band">
+          <h2>{f.h2}</h2>
 
-      <section id="how-it-works" className="section alt">
-        <h2>Get started in three steps</h2>
-        <div className="steps">
-          {steps.map((s) => (
-            <div key={s.n} className="step"><span>{s.n}</span><h3>{s.title}</h3><p>{s.text}</p></div>
-          ))}
-        </div>
-      </section>
+          <article className="show">
+            <div><h3>{f.sync.h3}</h3><p>{f.sync.p}</p><List items={f.sync.items} /></div>
+            <figure className="stage ink pic">
+              <Scene small={night800} large={night1500} />
+              <div className="sheet">
+                <div className="pair"><b>{f.sync.from}</b><i aria-hidden /><b>{f.sync.to}</b></div>
+                <p className="when">{f.sync.when}</p>
+                <dl>{f.sync.runs.map(([day, what]) => <div key={day}><dt>{day}</dt><dd>{what}</dd></div>)}</dl>
+              </div>
+              <figcaption>{f.example}</figcaption>
+            </figure>
+          </article>
 
-      <section id="pricing" className="section">
-        <h2>Pay only for what you transfer</h2>
-        <p className="lead">Pricing is based on the volume of data transferred (GB). Prices are preliminary and will be finalized before launch.</p>
-        <div className="plans">
-          {plans.map((p) => (
-            <div key={p.name} className={"plan" + (p.featured ? " featured" : "")}>
-              <h3>{p.name}</h3>
-              <div className="price">{p.price}</div>
-              <div className="note">{p.note}</div>
-              <ul>{p.items.map((i) => <li key={i}>✓ {i}</li>)}</ul>
-              <a className={"btn " + (p.featured ? "primary" : "ghost")} {...link("/signup")}>{p.cta}</a>
-            </div>
-          ))}
-        </div>
-      </section>
+          <article className="show flip">
+            <div><h3>{f.guard.h3}</h3><p>{f.guard.p}</p><List items={f.guard.items} /></div>
+            <figure className="stage sun pic">
+              <Scene small={safe800} large={safe1500} />
+              <div className="sheet">
+                <p className="held">{f.guard.held}</p>
+                <p className="held-text">{f.guard.heldText}</p>
+                <div className="meter" aria-hidden><span /></div>
+                <p className="when">{f.guard.review}</p>
+              </div>
+              <figcaption>{f.example}</figcaption>
+            </figure>
+          </article>
 
-      <section id="faq" className="section alt">
-        <h2>Frequently asked questions</h2>
-        <div className="faq">
-          {faq.map((f) => (
-            <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>
-          ))}
-        </div>
-      </section>
+          <article className="show">
+            <div><h3>{f.team.h3}</h3><p>{f.team.p}</p><List items={f.team.items} /></div>
+            <figure className="stage blue">
+              <ul className="sheet people">
+                {f.team.rows.map(([who, where, right]) => <li key={who}><b>{who}</b><span>{where}</span><em>{right}</em></li>)}
+              </ul>
+              <figcaption>{f.example}</figcaption>
+            </figure>
+          </article>
+        </section>
 
-      <section className="cta-band">
-        <h2>Connect your clouds today</h2>
-        <a className="btn light lg" {...link(signedIn ? "/app" : "/signup")}>Start free</a>
-      </section>
+        <section id="how-it-works" className="band ink">
+          <h2>{t.how.h2}</h2>
+          <p className="lead">{t.how.p}</p>
+          <ol className="line-steps">
+            {t.how.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}
+          </ol>
+        </section>
+
+        <section id="pricing" className="band">
+          <h2>{t.pricing.h2}</h2>
+          <p className="lead">{t.pricing.p}</p>
+          <div className="plans">
+            {t.pricing.plans.map((p, i) => (
+              <div key={p.name} className={"plan" + (i === 1 ? " featured" : "")}>
+                <h3>{p.name}</h3>
+                <div className="price">{p.price}</div>
+                <div className="note">{p.note}</div>
+                <List items={p.items} />
+                <a className={"btn " + (i === 1 ? "sun" : "outline")} {...start}>{p.cta}</a>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="faq" className="band faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">{t.faq.h2}</h2>
+          <div>{t.faq.items.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
+        </section>
+
+        <section className="end">
+          <img src={clouds1200} srcSet={`${clouds1200} 1200w, ${clouds2400} 2400w`} sizes="max(100vw, 1210px)" width={2400} height={1350} loading="lazy" alt="" />
+          <h2>{t.end.h2}</h2>
+          <a className="btn sun lg" {...start}>{signedIn ? t.nav.app : t.end.cta}</a>
+        </section>
+      </main>
 
       <footer className="l-foot">
         <Logo />
-        <span>© {new Date().getFullYear()} PROJECT SYNC · Your files, cloud to cloud, with no copy left behind.</span>
-        <a {...link("/privacy")}>Privacy policy</a>
+        <span>© {new Date().getFullYear()} PROJECT SYNC. {t.foot.line}</span>
+        <a {...link("/privacy")}>{t.foot.privacy}</a>
       </footer>
     </div>
   );
