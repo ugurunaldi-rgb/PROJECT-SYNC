@@ -267,6 +267,10 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if connections.IsLoginState(q.Get("state")) {
+		s.loginCallback(w, r)
+		return
+	}
 	if e := q.Get("error"); e != "" {
 		if st := q.Get("state"); st != "" {
 			s.Conns.CancelOAuth(r.Context(), st)

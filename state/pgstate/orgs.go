@@ -61,6 +61,22 @@ func (db *DB) SetOrg(ctx context.Context, id int64, name string, requireMFA bool
 // SignUp creates an org and its first user (admin) in one transaction.
 // A taken email fails with ErrEmailTaken and creates nothing.
 func (db *DB) SignUp(ctx context.Context, orgName, kind, email, passwordHash string) (Org, User, error) {
+	return db.signUp(ctx, orgName, kind, email, passwordHash, "", "")
+}
+
+// SignUpWith is SignUp for a user who signs in with provider (their permanent
+// id there is subject) and has no password.
+func (db *DB) SignUpWith(ctx context.Context, orgName, kind, email, provider, subject string) (Org, User, error) {
+	return db.signUp(ctx, orgName, kind, email, "", provider, subject)
+}
+
+// UserByIdentity returns the user who signs in with provider as subject.
+func (db *DB) UserByIdentity(ctx context.Context, provider, subject string) (User, error) {
+	return scanUser(db.pool.QueryRow(ctx, "SELECT "+prefixed("u", userCols)+` FROM users u
+		JOIN user_identities i ON i.user_id = u.id WHERE i.provider = $1 AND i.subject = $2`, provider, subject))
+}
+
+func (db *DB) signUp(ctx context.Context, orgName, kind, email, passwordHash, provider, subject string) (Org, User, error) {
 	var o Org
 	var u User
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
@@ -71,6 +87,9 @@ func (db *DB) SignUp(ctx context.Context, orgName, kind, email, passwordHash str
 		var err error
 		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO users (email, password_hash, role, org_id) VALUES ($1, $2, 'admin', $3) RETURNING `+userCols,
 			NormalizeEmail(email), passwordHash, o.ID))
+		if err == nil && provider != "" {
+			_, err = tx.Exec(ctx, "INSERT INTO user_identities (provider, subject, user_id) VALUES ($1, $2, $3)", provider, subject, u.ID)
+		}
 		return err
 	})
 	if pgCode(err) == "23505" {

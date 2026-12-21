@@ -18,7 +18,7 @@ import Syncs from "./Syncs";
 
 type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
-function Account({ onError }: { onError: (e: unknown) => void }) {
+function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [done, setDone] = useState(false);
@@ -27,6 +27,7 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
     try {
       await api.changePassword(cur, next);
       setDone(true);
+      onChanged();
       setCur("");
       setNext("");
     } catch (err) {
@@ -35,19 +36,20 @@ function Account({ onError }: { onError: (e: unknown) => void }) {
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>Change password</h2>
+      <h2>{me.no_password ? "Set a password" : "Change password"}</h2>
+      {me.no_password && <p className="muted">You sign in with Google or Microsoft. With a password you can also sign in with your email, for example in the phone app.</p>}
       <div className="grid">
-        <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>
+        {!me.no_password && <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>}
         <label>New password (at least 12 characters)<input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></label>
       </div>
-      {done && <p className="notice">Password changed</p>}
+      {done && <p className="notice">Password saved</p>}
       <button type="submit">Save</button>
     </form>
   );
 }
 
 // Delete your own account (the last user takes the whole account along).
-function DeleteAccount({ onDeleted, onError }: { onDeleted: () => void; onError: (e: unknown) => void }) {
+function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => void; onError: (e: unknown) => void }) {
   const [pw, setPw] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,9 +64,9 @@ function DeleteAccount({ onDeleted, onError }: { onDeleted: () => void; onError:
   return (
     <form className="card add" onSubmit={submit}>
       <h2>Delete account</h2>
-      <p className="muted">Permanently delete your PROJECT SYNC account. Enter your password to confirm.</p>
+      <p className="muted">Permanently delete your PROJECT SYNC account. Enter your {me.no_password ? "email address" : "password"} to confirm.</p>
       <div className="grid">
-        <label>Password<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+        <label>{me.no_password ? "Email" : "Password"}<input type={me.no_password ? "email" : "password"} autoComplete={me.no_password ? "email" : "current-password"} value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
       </div>
       <button type="submit" className="danger">Delete my account</button>
     </form>
@@ -229,7 +231,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account onError={handle} /><DeleteAccount onDeleted={() => { setMe(null); go("/"); }} onError={handle} /></>}
+        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} /></>}
       </main>
     </div>
   );

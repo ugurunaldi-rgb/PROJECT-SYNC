@@ -125,6 +125,7 @@ export interface Me {
   role: Role;
   mfa_enrolled: boolean;
   mfa_ok: boolean;
+  no_password?: boolean; // signs in with Google or Microsoft only
   org?: Org;
 }
 
@@ -250,6 +251,9 @@ const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
 export const api = {
+  loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
+  loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
+    call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company }),
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
   signup: (email: string, password: string, account_type: "personal" | "company", company: string) =>
     call<Me>("POST", "/auth/signup", { email, password, account_type, company }),

@@ -4,6 +4,16 @@ import "./landing.css";
 import QRCode from "qrcode";
 import { api, type Me } from "./api";
 
+const signInErrors: Record<string, string> = {
+  failed: "The sign-in did not complete. Please try again.",
+  cancelled: "The sign-in was cancelled.",
+  exists: "An account with this email already exists. Sign in with its password.",
+  work: "Microsoft work and school accounts can't be used to sign in yet. Create an account with your email, then connect your work OneDrive.",
+  closed: "Sign-up is closed.",
+  busy: "Too many sign-ups from this address. Try again later.",
+  disabled: "This user is disabled. Ask your admin.",
+};
+
 // AuthPage is the public sign-in and sign-up screen.
 export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (me: Me) => void }) {
   const signup = mode === "signup";
@@ -11,8 +21,25 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
   const [password, setPassword] = useState("");
   const [type, setType] = useState<"personal" | "company">("personal");
   const [company, setCompany] = useState("");
-  const [error, setError] = useState("");
+  // A sign-in with Google or Microsoft that failed comes back with ?error=.
+  const [error, setError] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get("error");
+    return code ? signInErrors[code] ?? signInErrors.failed : "";
+  });
+  const [providers, setProviders] = useState({ google: false, microsoft: false });
   const [busy, setBusy] = useState(false);
+  useEffect(() => { api.loginProviders().then(setProviders, () => undefined); }, []);
+  const signInWith = async (provider: "google" | "microsoft") => {
+    if (signup && type === "company" && !company.trim()) { setError("Enter your company name first."); return; }
+    setBusy(true);
+    setError("");
+    try {
+      window.location.assign((await api.loginStart(provider, signup ? type : "personal", company)).url);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -38,6 +65,13 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
         )}
         {signup && type === "company" && (
           <label>Company name<input value={company} onChange={(e) => setCompany(e.target.value)} autoComplete="organization" required /></label>
+        )}
+        {(providers.google || providers.microsoft) && (
+          <>
+            {providers.google && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("google")}>Continue with Google</button>}
+            {providers.microsoft && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("microsoft")}>Continue with Microsoft</button>}
+            <p className="or">or with your email</p>
+          </>
         )}
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
         <label>Password{signup && " (at least 12 characters)"}

@@ -191,6 +191,7 @@ html:has(.home) { scroll-padding-top: 76px; }
 .auth-card input { font: inherit; font-size: 15px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .auth-card input:focus { outline: 2px solid #c7d2fe; border-color: var(--brand); }
 .auth-card .btn { width: 100%; }
+.auth-card .or { margin: 0; text-align: center; font-size: 14px; color: var(--muted); }
 .auth-card .error { color: #dc2626; font-size: 14px; margin: 0; }
 .auth-card .switch { text-align: center; color: var(--muted); font-size: 14px; }
 .auth-card .switch a { color: var(--brand); font-weight: 600; text-decoration: none; }
