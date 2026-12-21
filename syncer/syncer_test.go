@@ -379,3 +379,33 @@ func TestDigestVerified(t *testing.T) {
 		t.Fatalf("mismatch not detected: %v %v", r.Errors, err)
 	}
 }
+
+// A run that reaches MaxBytes copies what fits, deletes nothing (a renamed
+// file may not have reached its new name yet) and the next run continues.
+func TestMaxBytes(t *testing.T) {
+	ctx := context.Background()
+	for name, sync := range map[string]func(context.Context, provider.Provider, provider.Provider, syncer.Options) (*syncer.Result, error){
+		"mirror": syncer.Run, "bisync": syncer.RunBidirectional} {
+		t.Run(name, func(t *testing.T) {
+			src, dst := memory.New(), memory.New()
+			put(t, src, "old", "1234")
+			opts := syncer.Options{Delete: true, MaxDelete: -1, Workers: 2}
+			if _, err := sync(ctx, src, dst, opts); err != nil {
+				t.Fatal(err)
+			}
+			if err := src.Delete(ctx, "old", ""); err != nil {
+				t.Fatal(err)
+			}
+			put(t, src, "a", "1234", "b", "1234", "new", "1234")
+			opts.MaxBytes = 9
+			res, err := sync(ctx, src, dst, opts)
+			if !errors.Is(err, syncer.ErrByteLimit) || res.BytesCopied != 8 || len(res.Copied) != 2 || len(res.Deleted) != 0 || !exists(dst, "old") {
+				t.Fatalf("limited run: %v %+v", err, res)
+			}
+			res, err = sync(ctx, src, dst, opts)
+			if err != nil || res.BytesCopied != 4 || exists(dst, "old") || !exists(dst, "new") {
+				t.Fatalf("next run: %v %+v", err, res)
+			}
+		})
+	}
+}

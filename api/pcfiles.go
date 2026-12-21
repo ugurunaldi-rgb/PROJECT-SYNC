@@ -56,6 +56,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allowed(w, r, conn, path.Join(folder, rel), pgstate.AccessWrite); !ok {
 		return
 	}
+	if !s.fits(w, r, max(r.ContentLength, 1)) {
+		return
+	}
 	dst, base, err := s.Conns.OpenAt(r.Context(), conn, folder)
 	if !s.openOK(w, err) {
 		return
@@ -141,6 +144,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		rc, o, err := src.Get(ctx, key, nil)
 		if err == nil {
 			defer rc.Close()
+			if !s.fits(w, r, o.Size) {
+				return
+			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", attachment(name))
 			w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -171,6 +177,13 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(objs) > maxZipFiles:
 		fail(w, http.StatusBadRequest, "folder has more than "+strconv.Itoa(maxZipFiles)+" files; download a sub-folder or sync it to another cloud")
+		return
+	}
+	var size int64
+	for _, o := range objs {
+		size += max(o.Size, 0)
+	}
+	if !s.fits(w, r, size) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")

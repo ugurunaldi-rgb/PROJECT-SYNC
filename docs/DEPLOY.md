@@ -42,6 +42,7 @@ Site `https://ornek.com` adresinde açılır: `/` tanıtım sayfası, `/kayit` k
 - Müşteri dosyaları sunucuda saklanmaz; aktarımlar akış hâlinde geçer.
   Yedeklenmesi gereken tek veri Postgres (`pgdata` birimi) ve `.env` dosyasıdır.
 - Kayıtları kapatmak için `CLOUDSYNC_DISABLE_SIGNUP=1`.
+- Adil kullanım sınırı: kayıt olan her hesap ayda `CLOUDSYNC_FREE_GB_PER_MONTH` GB (varsayılan 50) aktarabilir ve aynı anda `CLOUDSYNC_FREE_TRANSFERS` (varsayılan 2) sürükle-bırak aktarımı çalıştırabilir; 0 sınırı kaldırır. Sunucunun ilk hesabı (kurulumda açılan) sınırsızdır.
 - FTP/SFTP bağlantıları varsayılan olarak yalnızca internetteki (genel) adreslere bağlanır; müşteriler sunucunun iç ağına ulaşamaz. Kendi ağınızdaki bir NAS/sunucu için (yalnızca özel kurulumda) `CLOUDSYNC_ALLOW_PRIVATE_HOSTS=1`.
 - Bilgisayardan yükleme/indirme tarayıcı üzerinden akış halinde geçer (diskte kopya tutulmaz). Caddy/ters vekil önündeyse istek gövdesi boyut sınırı koymayın.
 - Güncelleme: `git pull --ff-only && docker compose --profile public up -d --build`.

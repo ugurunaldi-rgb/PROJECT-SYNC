@@ -74,17 +74,27 @@ type Manager struct {
 	// Meter records what a finished transfer moved (billing); may be nil.
 	Meter func(ctx context.Context, bytes, files int64) error
 	Logf  func(format string, args ...any)
+	// Left returns how many bytes ctx's tenant may still move, and the error
+	// to report when a file does not fit; limited is false without a limit.
+	// nil = no limits. Running transfers are not in Left yet: the Manager
+	// subtracts them.
+	Left func(ctx context.Context) (left int64, limited bool, over error, err error)
+	// MaxRunning caps a tenant's transfers at one time (0 = no cap); may be nil.
+	MaxRunning func(org int64) int
 	// Finished is called when a transfer ends (live updates); may be nil.
 	Finished func(st Status)
 
 	mu   sync.Mutex
 	jobs []*job
+
+	claimMu sync.Mutex // one claim at a time, so files cannot share the same rest
 }
 
 type job struct {
 	mu     sync.Mutex
 	st     Status
 	bytes  atomic.Int64
+	claim  atomic.Int64 // bytes of files copied or being copied (fair use)
 	cancel context.CancelFunc
 }
 
@@ -119,6 +129,9 @@ var ErrBadRequest = errors.New("bad transfer request")
 func bad(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
 }
+
+// ErrBusy: the tenant already runs as many transfers as allowed.
+var ErrBusy = errors.New("too many transfers at once")
 
 func validate(r Request) error {
 	switch {
@@ -163,11 +176,60 @@ func (m *Manager) Start(ctx context.Context, r Request, by string) (Status, erro
 	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &job{st: Status{ID: newID(), Request: r, By: by, State: Listing, Started: time.Now().UTC()}, cancel: cancel}
 	m.mu.Lock()
+	if m.MaxRunning != nil {
+		if limit := m.MaxRunning(r.Org); limit > 0 && m.running(r.Org) >= limit {
+			m.mu.Unlock()
+			cancel()
+			return Status{}, fmt.Errorf("%w: %d transfers are already running; start this one when one of them ends", ErrBusy, limit)
+		}
+	}
 	m.jobs = append([]*job{j}, m.jobs...)
 	m.trim()
 	m.mu.Unlock()
 	go m.run(run, j, dst, dstRel)
 	return j.snapshot(), nil
+}
+
+// running counts org's unfinished transfers. Callers hold m.mu.
+func (m *Manager) running(org int64) int {
+	n := 0
+	for _, j := range m.jobs {
+		if st := j.snapshot(); st.Finished == nil && st.Request.Org == org {
+			n++
+		}
+	}
+	return n
+}
+
+// errLimit ends a transfer that would pass the tenant's limit.
+type errLimit struct{ error }
+
+func (e errLimit) Unwrap() error { return e.error }
+
+// take reserves size bytes (negative = unknown) of the tenant's rest for j.
+func (m *Manager) take(ctx context.Context, j *job, size int64) error {
+	if m.Left == nil {
+		return nil
+	}
+	m.claimMu.Lock()
+	defer m.claimMu.Unlock()
+	left, limited, over, err := m.Left(ctx)
+	if err != nil || !limited {
+		return err
+	}
+	org := j.st.Request.Org
+	m.mu.Lock()
+	for _, o := range m.jobs {
+		if st := o.snapshot(); st.Finished == nil && st.Request.Org == org {
+			left -= o.claim.Load()
+		}
+	}
+	m.mu.Unlock()
+	if left <= 0 || size > left {
+		return errLimit{over}
+	}
+	j.claim.Add(max(size, 0))
+	return nil
 }
 
 // trim forgets the oldest finished transfers beyond Keep. Callers hold m.mu.
@@ -320,6 +382,9 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 		workers = 4
 	}
 	ch := make(chan file)
+	full, stop := context.WithCancel(ctx) // ends when the limit is reached
+	defer stop()
+	var once sync.Once
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
@@ -327,8 +392,12 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 			defer wg.Done()
 			for f := range ch {
 				j.update(func(s *Status) { s.Current = f.display })
-				skipped, err := copyFile(ctx, j, dst, f)
+				skipped, err := m.copyFile(ctx, j, dst, f)
+				var over errLimit
 				switch {
+				case errors.As(err, &over): // one message, not one per file
+					once.Do(func() { j.fail(f.display, over.error) })
+					stop()
 				case err != nil && ctx.Err() == nil:
 					j.fail(f.display, err)
 				case err != nil:
@@ -343,9 +412,9 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 	for _, f := range files {
 		select {
 		case ch <- f:
-		case <-ctx.Done():
+		case <-full.Done():
 		}
-		if ctx.Err() != nil {
+		if full.Err() != nil {
 			break
 		}
 	}
@@ -369,11 +438,21 @@ func (c *counter) Read(p []byte) (int, error) {
 
 // copyFile streams one file. An identical file (same size) at the target is
 // skipped; a different one is kept and the copy gets a " (2)" style name.
-func copyFile(ctx context.Context, j *job, dst provider.Provider, f file) (skipped bool, err error) {
+func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f file) (skipped bool, err error) {
 	key, same, err := freeKey(ctx, dst, f)
 	if err != nil || same {
 		return same, err
 	}
+	if err := m.take(ctx, j, f.size); err != nil {
+		return false, err
+	}
+	var moved int64
+	defer func() { // what was reserved becomes what was moved
+		if err != nil {
+			moved = 0
+		}
+		j.claim.Add(moved - max(f.size, 0))
+	}()
 	const attempts = 3
 	for a := 1; ; a++ {
 		var rc io.ReadCloser
@@ -394,6 +473,7 @@ func copyFile(ctx context.Context, j *job, dst provider.Provider, f file) (skipp
 			if err != nil {
 				j.bytes.Add(-c.c) // retried or failed: not moved
 			}
+			moved = c.c
 		}
 		if err == nil || a == attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err

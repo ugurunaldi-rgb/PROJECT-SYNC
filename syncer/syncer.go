@@ -83,6 +83,10 @@ type Options struct {
 	// changes since the stored token are planned instead of listing everything.
 	Cursors Cursors
 	Full    bool // force a full listing (reconcile) even if a delta token exists
+	// MaxBytes stops starting copies once they would move more than this in
+	// one run; 0 = no limit. The run then deletes nothing and returns
+	// ErrByteLimit; the next run continues with what is left.
+	MaxBytes int64
 	// ConflictPolicy resolves keys changed on both sides (RunBidirectional only).
 	ConflictPolicy string
 }
@@ -420,6 +424,27 @@ type countWriter struct{ n int64 }
 
 func (c *countWriter) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
 
+// ErrByteLimit reports a run that stopped at Options.MaxBytes.
+var ErrByteLimit = errors.New("transfer limit reached")
+
+// budget hands out Options.MaxBytes to copies. Callers hold the run's mutex.
+type budget struct{ max, used int64 }
+
+// take reserves a copy of size bytes (negative = unknown); false = no room.
+func (b *budget) take(size int64) bool {
+	if b.max <= 0 {
+		return true
+	}
+	if b.used >= b.max || b.used+max(size, 0) > b.max {
+		return false
+	}
+	b.used += max(size, 0)
+	return true
+}
+
+// settle corrects the reservation once a copy ended having moved n bytes.
+func (b *budget) settle(size, n int64) { b.used += max(n, 0) - max(size, 0) }
+
 // Run plans and executes a one-way sync from src to dst. The source is never written.
 // NativeExporter is a source that can export documents with no byte content
 // of their own (Google Docs, Sheets...) when read; Run enables it on the
@@ -476,9 +501,19 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	cp := newCheckpoints(state)
+	left := budget{max: opts.MaxBytes}
+	limited := false
 	for _, c := range plan.Copy {
-		wg.Add(1)
 		sem <- struct{}{}
+		mu.Lock()
+		ok := left.take(c.Object.Size)
+		mu.Unlock()
+		if !ok {
+			limited = true
+			<-sem
+			break
+		}
+		wg.Add(1)
 		go func(c Copy) {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -486,6 +521,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
+				left.settle(c.Object.Size, 0)
 				res.Errors[c.Object.Path] = err
 				emit("error", c.Object.Path)
 				return
@@ -498,6 +534,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 				res.BytesCopied += n
 			} else if out.Size > 0 {
 				res.BytesCopied += out.Size
+				left.settle(-1, out.Size)
 			}
 			emit("copy ("+string(c.Reason)+")", c.Object.Path)
 		}(c)
@@ -505,6 +542,9 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	wg.Wait()
 	sort.Strings(res.Copied)
 
+	if limited {
+		plan.Delete = nil // a moved file may not have reached its new place yet
+	}
 	for _, k := range plan.Delete {
 		if err := dst.Delete(ctx, k, ""); err != nil && !errors.Is(err, provider.ErrNotFound) {
 			res.Errors[k] = err
@@ -520,6 +560,9 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	}
 	if err := state.Save(ctx, manifest); err != nil {
 		return res, fmt.Errorf("save state: %w", err)
+	}
+	if limited {
+		return res, ErrByteLimit
 	}
 	// Advance the source token only after a clean run; otherwise the same
 	// changes are replayed next time (every step is idempotent).

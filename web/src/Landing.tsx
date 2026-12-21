@@ -24,6 +24,7 @@ export function Logo({ href = "/" }: { href?: string }) {
 
 // Sets the page's language, title and description while a public page is shown.
 export function useHead(lang: Lang, title: string, description: string) {
+  useEffect(() => { if (lang === "tr") saveLang("tr"); }, [lang]); // sign-in and the app follow a Turkish page
   useEffect(() => {
     const meta = document.querySelector('meta[name="description"]');
     document.documentElement.lang = lang;

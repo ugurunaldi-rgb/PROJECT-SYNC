@@ -15,6 +15,10 @@ import UsageView from "./Usage";
 import Connections from "./Connections";
 import Files from "./Files";
 import Syncs from "./Syncs";
+import Guide from "./Guide";
+import AllowanceBar from "./Allowance";
+import { rich, t, type Key } from "./i18n";
+import LangSwitch from "./LangSwitch";
 
 type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
@@ -36,14 +40,14 @@ function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; on
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>{me.no_password ? "Set a password" : "Change password"}</h2>
-      {me.no_password && <p className="muted">You sign in with Google or Microsoft. With a password you can also sign in with your email, for example in the phone app.</p>}
+      <h2>{me.no_password ? t("Set a password") : t("Change password")}</h2>
+      {me.no_password && <p className="muted">{t("You sign in with Google or Microsoft. With a password you can also sign in with your email, for example in the phone app.")}</p>}
       <div className="grid">
-        {!me.no_password && <label>Current password<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>}
-        <label>New password (at least 12 characters)<input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></label>
+        {!me.no_password && <label>{t("Current password")}<input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>}
+        <label>{t("New password (at least 12 characters)")}<input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></label>
       </div>
-      {done && <p className="notice">Password saved</p>}
-      <button type="submit">Save</button>
+      {done && <p className="notice">{t("Password saved")}</p>}
+      <button type="submit">{t("Save")}</button>
     </form>
   );
 }
@@ -53,7 +57,7 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
   const [pw, setPw] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!window.confirm("Delete your account? If you are its last user, all its syncs and cloud connections are deleted too. Files in your clouds are not touched. This can't be undone.")) return;
+    if (!window.confirm(t("Delete your account? If you are its last user, all its syncs and cloud connections are deleted too. Files in your clouds are not touched. This can't be undone."))) return;
     try {
       await api.deleteAccount(pw);
       onDeleted();
@@ -63,12 +67,12 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>Delete account</h2>
-      <p className="muted">Permanently delete your PROJECT SYNC account. Enter your {me.no_password ? "email address" : "password"} to confirm.</p>
+      <h2>{t("Delete account")}</h2>
+      <p className="muted">{me.no_password ? t("Permanently delete your PROJECT SYNC account. Enter your email address to confirm.") : t("Permanently delete your PROJECT SYNC account. Enter your password to confirm.")}</p>
       <div className="grid">
-        <label>{me.no_password ? "Email" : "Password"}<input type={me.no_password ? "email" : "password"} autoComplete={me.no_password ? "email" : "current-password"} value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+        <label>{me.no_password ? t("Email") : t("Password")}<input type={me.no_password ? "email" : "password"} autoComplete={me.no_password ? "email" : "current-password"} value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
       </div>
-      <button type="submit" className="danger">Delete my account</button>
+      <button type="submit" className="danger">{t("Delete my account")}</button>
     </form>
   );
 }
@@ -90,13 +94,13 @@ function InstallApp() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section className="card">
-      <h2>📱 Install the app on your phone</h2>
+      <h2>{t("📱 Install the app on your phone")}</h2>
       {can ? (
-        <button onClick={() => installEvent?.prompt().then(() => setCan(false))}>Add to Home Screen</button>
+        <button onClick={() => installEvent?.prompt().then(() => setCan(false))}>{t("Add to Home Screen")}</button>
       ) : ios ? (
-        <p className="muted">In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
+        <p className="muted">{rich("In Safari, tap **Share**, then **Add to Home Screen**.")}</p>
       ) : (
-        <p className="muted">Open this page on your phone, then choose <strong>Install app</strong> or <strong>Add to Home screen</strong> from the browser menu.</p>
+        <p className="muted">{rich("Open this page on your phone, then choose **Install app** or **Add to Home screen** from the browser menu.")}</p>
       )}
     </section>
   );
@@ -107,7 +111,7 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   const [org, setOrg] = useState<Org | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { api.org().then(setOrg, onError); }, [onError]);
-  if (!org) return <p className="muted">Loading…</p>;
+  if (!org) return <p className="muted">{t("Loading…")}</p>;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
@@ -119,14 +123,14 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   };
   return (
     <form className="card add" onSubmit={submit}>
-      <h2>{org.kind === "company" ? "Company account" : "Personal account"}</h2>
+      <h2>{org.kind === "company" ? t("Company account") : t("Personal account")}</h2>
       <div className="grid">
-        <label>{org.kind === "company" ? "Company name" : "Account name"}<input value={org.name} maxLength={100} onChange={(e) => { setOrg({ ...org, name: e.target.value }); setSaved(false); }} required /></label>
+        <label>{org.kind === "company" ? t("Company name") : t("Account name")}<input value={org.name} maxLength={100} onChange={(e) => { setOrg({ ...org, name: e.target.value }); setSaved(false); }} required /></label>
       </div>
       <label className="check"><input type="checkbox" checked={org.require_mfa} onChange={(e) => { setOrg({ ...org, require_mfa: e.target.checked }); setSaved(false); }} />
-        Require two-factor authentication for all users (they set it up at their next sign-in)</label>
-      {saved && <p className="notice">Saved</p>}
-      <button type="submit">Save</button>
+        {t("Require two-factor authentication for all users (they set it up at their next sign-in)")}</label>
+      {saved && <p className="notice">{t("Saved")}</p>}
+      <button type="submit">{t("Save")}</button>
     </form>
   );
 }
@@ -152,8 +156,8 @@ export default function App() {
   }, []);
   useEffect(() => {
     setError("");
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (t) setTab(t as Tab);
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (wanted) setTab(wanted as Tab);
   }, [path]);
 
   useEffect(() => {
@@ -180,7 +184,7 @@ export default function App() {
   if (route) return <RoutePage route={route} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
   if (path === "/" || path === "" || path === "/tr" || path === "/tr/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
   if (path === "/privacy") return <Privacy />;
-  if (me === undefined) return <p className="muted center">Loading…</p>;
+  if (me === undefined) return <p className="muted center">{t("Loading…")}</p>;
   const isSignup = path === "/signup" || path === "/kayit";
   const isLogin = path === "/login" || path === "/giris";
   if (me === null || isLogin || isSignup) {
@@ -193,35 +197,39 @@ export default function App() {
   // The admin panel is for admins and operators; everyone uses the customer app.
   const adminOK = can.operate(me.role);
   const inAdmin = (path.startsWith(adminPath) || path.startsWith(legacyAdminPath)) && adminOK;
-  const tabs: [Tab, string][] = inAdmin
+  const tabs: [Tab, Key][] = inAdmin
     ? [["pairs", "Sync pairs"], ["connections", "Connections"], ["usage", "Usage"]]
     : [["files", "Files"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["account", "My account"]];
   if (inAdmin && can.manage(me.role)) tabs.push(["users", "Users and permissions"], ["audit", "Audit log"], ["org", "Account settings"]);
-  const shown = tabs.some(([t]) => t === tab) ? (tab as Tab) : tabs[0][0];
+  const shown = tabs.some(([id]) => id === tab) ? (tab as Tab) : tabs[0][0];
 
   return (
     <div className="app-shell">
       <header className="app-top">
-        <a className="brand" {...link(inAdmin ? adminPath : "/app")}><span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC</a>
-        {inAdmin && <span className="panel-tag">Admin panel</span>}
+        <a className="brand" {...link(inAdmin ? adminPath : "/app")}><span className="brand-mark" aria-hidden>⇄</span> {t("PROJECT SYNC")}</a>
+        {inAdmin && <span className="panel-tag">{t("Admin panel")}</span>}
         <span className="spacer" />
         <div className="who">
           {adminOK && (inAdmin
-            ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>Back to app</button>
-            : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>Admin panel</button>)}
+            ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>{t("Back to app")}</button>
+            : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>{t("Admin panel")}</button>)}
           <span className="who-name">{me.org?.name ?? me.email} · {roleLabel(me.role)}</span>
-          <button className="link" onClick={logout}>Sign out</button>
+          <LangSwitch />
+          <button className="link" onClick={logout}>{t("Sign out")}</button>
         </div>
       </header>
       <main className={inAdmin ? "admin" : "user"}>
         <nav>
-          {tabs.map(([t, label]) => (
-            <button key={t} className={shown === t ? "tab active" : "tab"} onClick={() => { setTab(t); setError(""); }}>
-              {tabIcon[t] && <span className="tab-ic" aria-hidden>{tabIcon[t]}</span>}<span className="tab-label">{label}</span>
+          {tabs.map(([id, label]) => (
+            <button key={id} className={shown === id ? "tab active" : "tab"} onClick={() => { setTab(id); setError(""); }}>
+              {tabIcon[id] && <span className="tab-ic" aria-hidden>{tabIcon[id]}</span>}<span className="tab-label">{t(label)}</span>
             </button>
           ))}
         </nav>
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
+        {(shown === "files" || shown === "clouds") && adminOK && <Guide at={shown} onTab={setTab} />}
+        {shown === "files" && <AllowanceBar warn onError={handle} />}
+        {(shown === "usage" || shown === "account") && <AllowanceBar onError={handle} />}
         {shown === "files" && <Files role={me.role} onError={handle} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}

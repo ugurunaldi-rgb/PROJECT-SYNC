@@ -91,8 +91,13 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !s.fits(w, r, 1) {
+		return
+	}
 	st, err := s.Transfers.Start(r.Context(), in, actorOf(r))
 	switch {
+	case errors.Is(err, transfer.ErrBusy):
+		fail(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, transfer.ErrBadRequest), errors.Is(err, connections.ErrNeedFolder):
 		fail(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, pgstate.ErrConnNotFound):
@@ -103,6 +108,21 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 		s.audit1(r, "transfer.start", in.SrcConn+" -> "+in.DstConn+":/"+in.DstPath)
 		writeJSON(w, http.StatusAccepted, st)
 	}
+}
+
+// fits checks that the tenant may still move size bytes this month (fair use)
+// and answers the request when not.
+func (s *Server) fits(w http.ResponseWriter, r *http.Request, size int64) bool {
+	a, err := s.DB.Allowance(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return false
+	}
+	if a != nil && size > a.Left() {
+		fail(w, http.StatusTooManyRequests, a.Err().Error())
+		return false
+	}
+	return true
 }
 
 func (s *Server) cancelTransfer(w http.ResponseWriter, r *http.Request) {

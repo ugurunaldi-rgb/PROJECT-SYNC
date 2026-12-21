@@ -116,8 +116,8 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	if res != nil && len(res.Plan.Conflicts) > 0 {
 		w.send(ctx, conflictEvent(cfg, res.Plan.Conflicts))
 	}
-	if errors.Is(err, syncer.ErrTooManyDeletes) {
-		return river.JobCancel(err) // needs a person: retrying will not help
+	if errors.Is(err, syncer.ErrTooManyDeletes) || errors.Is(err, pgstate.ErrOverLimit) {
+		return river.JobCancel(err) // needs a person (or next month): retrying will not help
 	}
 	return err
 }
@@ -155,12 +155,28 @@ func conflictEvent(cfg pgstate.PairConfig, cs []syncer.Conflict) Event {
 }
 
 func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgstate.Pair, args SyncPairArgs) (*syncer.Result, error) {
+	org, err := w.db.PairOrg(ctx, cfg.ID)
+	if err != nil {
+		return nil, err
+	}
+	// Fair use: what the tenant has left bounds this run. Runs of one tenant
+	// side by side each see the same rest, so they can pass it a little.
+	free, err := w.db.Allowance(pgstate.WithOrg(ctx, org))
+	if err != nil {
+		return nil, err
+	}
+	if free != nil && free.Left() == 0 {
+		return nil, free.Err()
+	}
 	src, dst, err := openSides(ctx, cfg, w.open, w.openConn, w.key)
 	if err != nil {
 		return nil, err
 	}
 	opts := syncer.Options{State: pair, Cursors: pair, Full: args.Full,
 		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers}
+	if free != nil {
+		opts.MaxBytes = free.Left()
+	}
 	if args.AllowDeletes {
 		opts.MaxDelete, opts.MaxDeletePercent = -1, 0
 	}
@@ -173,6 +189,10 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	}
 	if uerr := pair.Meter(ctx, res); uerr != nil && err == nil {
 		err = fmt.Errorf("record usage: %w", uerr)
+	}
+	if errors.Is(err, syncer.ErrByteLimit) {
+		free.Used += res.BytesCopied
+		return res, free.Err()
 	}
 	if err != nil {
 		return res, err

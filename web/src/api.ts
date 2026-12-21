@@ -1,3 +1,4 @@
+import { locale, t, tServer, type Key } from "./i18n";
 export interface Pair {
   name: string;
   source: string;
@@ -51,7 +52,7 @@ export function fmtBytes(n: number) {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toLocaleString("en-US", { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
+  return `${n.toLocaleString(locale(), { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
 }
 
 export interface ConnSecret {
@@ -156,8 +157,12 @@ export interface UsageTotal {
   objects_deleted: number;
 }
 
+// This month's free volume (fair use); absent for accounts without a limit.
+export interface Allowance { limit_bytes: number; used_bytes: number; renews_at: string }
+
 export interface Usage {
   month: string;
+  allowance?: Allowance | null;
   total: UsageTotal;
   pairs: UsageTotal[];
 }
@@ -210,13 +215,21 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith("/auth/")) throw new Unauthorized(data.error ?? "Sign-in required");
+  if (res.status === 401 && !path.startsWith("/auth/")) throw new Unauthorized(translate(data.error) ?? t("Sign-in required"));
   if (!res.ok) throw new Error(translate(data.error) ?? `HTTP ${res.status}`);
   return data as T;
 }
 
 // Friendly wording for the server's error messages (unknown ones are shown as is).
-const messages: Record<string, string> = {
+const messages: Record<string, Key> = {
+  "password is wrong": "Password is incorrect",
+  "type your email address to confirm": "Type your email address to confirm",
+  "too many sign-ins from this address, try again later": "Too many sign-ins from this address. Please try again later.",
+  "connection is used by a pair; change or delete the pair first": "This connection is used by a sync. Change or delete the sync first.",
+  "a user with this email exists": "A user with this email already exists",
+  "internal error": "Something went wrong on our side. Please try again.",
+  "no such file or folder": "This file or folder no longer exists",
+  "choose one of your clouds for both sides": "Choose one of your clouds for both sides",
   "wrong email or password": "Incorrect email or password",
   "invalid code": "Invalid code",
   "too many failed attempts, try again later": "Too many failed attempts. Please try again later.",
@@ -246,7 +259,7 @@ const messages: Record<string, string> = {
   "bad transfer request: nothing to transfer": "Nothing to transfer",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "You can't transfer an entire connection. Open it and select items.",
 };
-const translate = (e?: string) => (e ? (messages[e] ?? e) : undefined);
+const translate = (e?: string) => (e ? (messages[e] ? t(messages[e]) : tServer(e)) : undefined);
 
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
@@ -321,15 +334,15 @@ export const api = {
       xhr.onload = () => {
         let data: { error?: string } = {};
         try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
-        if (xhr.status === 401) reject(new Unauthorized(data.error ?? "Sign-in required"));
+        if (xhr.status === 401) reject(new Unauthorized(translate(data.error) ?? t("Sign-in required")));
         else if (xhr.status >= 300) reject(new Error(translate(data.error) ?? `HTTP ${xhr.status}`));
         else resolve(data as { path: string; size: number; renamed: boolean });
       };
-      xhr.onerror = () => reject(new Error("Connection lost"));
+      xhr.onerror = () => reject(new Error(t("Connection lost")));
       xhr.onabort = () => reject(new DOMException("Stopped", "AbortError"));
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
-  usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
+  usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),
 };

@@ -128,3 +128,76 @@ func TestMissingSourceFails(t *testing.T) {
 		t.Fatal("list")
 	}
 }
+
+// A tenant's rest bounds a transfer: what fits is copied, one error tells why
+// the others were not, and files already there cost nothing.
+func TestMonthlyLimit(t *testing.T) {
+	m, c, metered := setup()
+	over := errors.New("limit reached")
+	left := int64(7)
+	m.Left = func(context.Context) (int64, bool, error, error) { return left - metered[0], true, over, nil }
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		put(t, c["a"], "Docs/"+n, "xxx")
+	}
+	r := Request{SrcConn: "a", Items: []Item{{Path: "Docs", Dir: true}}, DstConn: "b", Org: 2}
+	st, err := m.Start(context.Background(), r, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = wait(t, m, st.ID)
+	if st.State != Partial || st.FilesDone != 2 || st.BytesDone != 6 || len(st.Errors) != 1 || !strings.Contains(st.Errors[0], "limit reached") {
+		t.Fatalf("limited: %+v", st)
+	}
+	left = 100 // next month: the rest follows, nothing is copied twice
+	st, err = m.Start(context.Background(), r, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done || st.FilesDone != 3 || st.Skipped != 2 || metered[0] != 15 {
+		t.Fatalf("after renewal: %+v, metered %d", st, metered[0])
+	}
+}
+
+type stuck struct {
+	provider.Provider
+	free chan struct{}
+}
+
+func (s stuck) Stat(ctx context.Context, k string) (provider.Object, error) {
+	<-s.free
+	return s.Provider.Stat(ctx, k)
+}
+
+func TestMaxRunningPerTenant(t *testing.T) {
+	m, c, _ := setup()
+	m.Meter = nil // the transfers here end side by side; setup's counter is not locked
+	put(t, c["a"], "x", "xx")
+	s := stuck{c["a"], make(chan struct{})}
+	c["a"] = s
+	m.MaxRunning = func(org int64) int {
+		if org == 1 {
+			return 0
+		}
+		return 1
+	}
+	start := func(org int64) (Status, error) {
+		return m.Start(context.Background(), Request{SrcConn: "a", Items: []Item{{Path: "x"}}, DstConn: "b", Org: org}, "u")
+	}
+	first, err := start(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start(2); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second transfer: %v", err)
+	}
+	for _, org := range []int64{3, 1, 1} { // other tenants, and one without a cap
+		if _, err := start(org); err != nil {
+			t.Fatalf("org %d: %v", org, err)
+		}
+	}
+	close(s.free)
+	wait(t, m, first.ID)
+	if _, err := start(2); err != nil {
+		t.Fatalf("after it ended: %v", err)
+	}
+}
