@@ -78,12 +78,18 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		fmt.Fprintln(stderr, "error: --state or CLOUDSYNC_STATE_URL is required")
 		return 2
 	}
+	freeBytes, err := pgstate.FreeBytesFromEnv()
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
 	db, err := pgstate.Open(ctx, *stateURL)
 	if err != nil {
 		fmt.Fprintln(stderr, "error: state db:", err)
 		return 2
 	}
 	defer db.Close()
+	db.FreeBytes = freeBytes
 
 	switch cmd {
 	case "pair add":
@@ -264,7 +270,18 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			Open: jobs.Opener(openFn), DisableSignup: os.Getenv("CLOUDSYNC_DISABLE_SIGNUP") == "1",
 			TrustProxy: os.Getenv("CLOUDSYNC_TRUST_PROXY") == "1"}
 		if conns != nil {
-			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer,
+			atOnce, err := freeTransfers()
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 2
+			}
+			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer, Left: transferLeft(db),
+				MaxRunning: func(org int64) int {
+					if org == pgstate.DefaultOrg {
+						return 0
+					}
+					return atOnce
+				},
 				Finished: func(st transfer.Status) { _ = db.Notify(context.Background(), st.Request.Org, "transfers") },
 				Logf:     func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
 		}

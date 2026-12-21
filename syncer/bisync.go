@@ -126,9 +126,19 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
+	left := budget{max: opts.MaxBytes}
+	limited := false
 	for _, c := range res.Plan.Copy {
-		wg.Add(1)
 		sem <- struct{}{}
+		mu.Lock()
+		ok := left.take(c.Object.Size)
+		mu.Unlock()
+		if !ok {
+			limited = true
+			<-sem
+			break
+		}
+		wg.Add(1)
 		go func(c Copy) {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -141,6 +151,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 			defer mu.Unlock()
 			k := c.Object.Path
 			if err != nil {
+				left.settle(c.Object.Size, 0)
 				res.Errors[k] = err
 				emit("error", k)
 				return
@@ -157,12 +168,16 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 				res.BytesCopied += n
 			} else if out.Size > 0 {
 				res.BytesCopied += out.Size
+				left.settle(-1, out.Size)
 			}
 		}(c)
 	}
 	wg.Wait()
 	sort.Strings(res.Copied)
 
+	if limited {
+		plan.Delete, plan.DeleteSrc = nil, nil // a moved file may not have reached its new place yet
+	}
 	for _, d := range []struct {
 		p    provider.Provider
 		keys []string
@@ -187,6 +202,9 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	}
 	if err := state.Save(ctx, manifest); err != nil {
 		return res, fmt.Errorf("save state: %w", err)
+	}
+	if limited {
+		return res, ErrByteLimit
 	}
 	return res, nil
 }

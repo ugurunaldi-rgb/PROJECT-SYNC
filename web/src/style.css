@@ -232,3 +232,15 @@ svg.flow-lines .flow .dash { stroke-dasharray: 12 8; animation: flow .7s linear 
   .tree-row { padding: 9px 8px; cursor: default; }
   .selbar { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 4; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
 }
+
+/* First-transfer guide and the monthly free volume */
+.guide ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.guide li { display: flex; gap: 10px; color: #57606a; }
+.guide li p { margin: 4px 0 8px; font-size: 14px; }
+.guide li.now { color: #1f2328; }
+.guide .n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #eaeef2; color: #57606a; }
+.guide li.now .n { background: #0969da; color: #fff; }
+.guide li.done .n { background: #1f883d; color: #fff; }
+.allowance .bar { margin: 10px 0; }
+@media (max-width: 720px) { .guide ol { grid-template-columns: 1fr; gap: 12px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

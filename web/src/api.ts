@@ -156,8 +156,12 @@ export interface UsageTotal {
   objects_deleted: number;
 }
 
+// This month's free volume (fair use); absent for accounts without a limit.
+export interface Allowance { limit_bytes: number; used_bytes: number; renews_at: string }
+
 export interface Usage {
   month: string;
+  allowance?: Allowance | null;
   total: UsageTotal;
   pairs: UsageTotal[];
 }
@@ -331,5 +335,5 @@ export const api = {
       xhr.send(file);
     }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
-  usage: (month: string) => call<Usage>("GET", `/usage?month=${encodeURIComponent(month)}`),
+  usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),
 };

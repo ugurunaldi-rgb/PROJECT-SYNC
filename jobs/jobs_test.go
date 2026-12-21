@@ -481,3 +481,49 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 		t.Fatalf("restore = %q %v", got, err)
 	}
 }
+
+// A tenant's syncs stop at its monthly volume and do not retry.
+func TestPairStopsAtFairUse(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	db.FreeBytes = 9
+	var org int64
+	if err := db.Pool().QueryRow(ctx, `INSERT INTO orgs (name) VALUES ('fair use') RETURNING id`).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	src, dst := dirs(t, "a.txt", "b.txt") // 5 bytes each
+	id, err := db.SavePair(pgstate.WithOrg(ctx, org), pgstate.PairConfig{Name: "fair", Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	for run, want := range []int{1, 1} { // the second run has 4 bytes left: nothing fits
+		if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := wait(t, events, 1)[0]; pairOf(e) == id {
+				if e.Kind != river.EventKindJobCancelled {
+					t.Fatalf("run %d: %s %v", run, e.Kind, e.Job.Errors)
+				}
+				break
+			}
+		}
+		files, _ := filepath.Glob(filepath.Join(dst, "*.txt"))
+		if len(files) != want {
+			t.Fatalf("run %d copied %v", run, files)
+		}
+		if p, err := db.PairConfig(ctx, id); err != nil || p.LastStatus != "error" || !strings.Contains(p.LastError, "monthly limit reached") {
+			t.Fatalf("run %d: %+v %v", run, p, err)
+		}
+	}
+}

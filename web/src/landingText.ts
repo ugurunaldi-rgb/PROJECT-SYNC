@@ -52,7 +52,7 @@ const en = {
   },
   pricing: {
     h2: "Free while we are starting out",
-    p: "Every feature is open to everyone, with no card and no transfer fee. If paid plans arrive later, we will tell you beforehand, and nothing is charged automatically.",
+    p: "Every feature is open to everyone, with no card and no transfer fee, up to 50 GB a month. If paid plans arrive later, we will tell you beforehand, and nothing is charged automatically.",
     price: "$0", note: "for people and companies",
     items: ["Every cloud connection", "Drag-and-drop transfers", "Scheduled and two-way syncs", "Encryption with your own key", "Permissions per person and folder", "Two-step verification and audit log"],
     cta: "Create a free account",
@@ -66,6 +66,7 @@ const en = {
       ["What happens if the file already exists at the destination?", "If it is the same file, it is skipped. If a different file has the same name, it is not overwritten; the new one is saved as \"name (2)\"."],
       ["Does it work on my phone?", "Yes. The site works in your phone's browser and can be added to the home screen. Select a file, tap Send and choose where it goes."],
       ["What can employees at my company see?", "Only the clouds and folders an admin has shared with them. Permissions are set per person, as view only or send."],
+      ["Is there a limit?", "Each account can move 50 GB a month and run two transfers at once, so the service stays fast for everyone. If you reach the limit, your syncs pause and continue on the first of the month."],
       ["Do I need to keep my computer on?", "No. Transfers and scheduled syncs run on our side, so you can close the page."],
     ],
   },
@@ -126,7 +127,7 @@ const tr: LandingText = {
   },
   pricing: {
     h2: "Başlangıç döneminde ücretsiz",
-    p: "Tüm özellikler herkese açık; kart istemiyoruz, aktarım ücreti almıyoruz. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz.",
+    p: "Tüm özellikler herkese açık; kart istemiyoruz, ayda 50 GB’a kadar aktarım ücreti almıyoruz. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz.",
     price: "0 ₺", note: "kişiler ve şirketler için",
     items: ["Tüm bulut bağlantıları", "Sürükle-bırak aktarım", "Zamanlanmış ve çift yönlü senkron", "Kendi anahtarınızla şifreleme", "Kişi ve klasör bazında yetki", "İki adımlı doğrulama ve denetim kaydı"],
     cta: "Ücretsiz hesap aç",
@@ -140,6 +141,7 @@ const tr: LandingText = {
       ["Aynı dosya hedefte varsa ne olur?", "Aynı dosyaysa atlanır. Aynı adda farklı bir dosya varsa üzerine yazılmaz; yenisi \"ad (2)\" olarak kaydedilir."],
       ["Telefonumda çalışır mı?", "Evet. Site telefon tarayıcısında çalışır ve ana ekrana eklenebilir. Dosyayı seçin, Gönder'e dokunun ve hedefi belirleyin."],
       ["Şirketimdeki çalışanlar ne görebilir?", "Yalnızca yöneticinin onlarla paylaştığı bulut ve klasörleri. Yetki kişi bazında, görme ya da gönderme olarak verilir."],
+      ["Bir sınır var mı?", "Her hesap ayda 50 GB aktarabilir ve aynı anda iki aktarım çalıştırabilir; böylece hizmet herkes için hızlı kalır. Sınıra gelirseniz senkronlar durur ve ayın birinde kaldığı yerden sürer."],
       ["Bilgisayarım açık kalmalı mı?", "Hayır. Aktarımlar ve zamanlanmış senkronlar bizim tarafımızda çalışır, sayfayı kapatabilirsiniz."],
     ],
   },

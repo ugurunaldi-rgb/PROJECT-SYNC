@@ -20,7 +20,12 @@ var schema string
 // migrationLock is a fixed advisory lock key so concurrent workers migrate once.
 const migrationLock = 0x5359_4e43 // "SYNC"
 
-type DB struct{ pool *pgxpool.Pool }
+type DB struct {
+	pool *pgxpool.Pool
+	// FreeBytes is the volume each tenant may move per UTC month (fair use).
+	// 0 = no limit. DefaultOrg, the server's own tenant, is never limited.
+	FreeBytes int64
+}
 
 // Open connects (postgres://... URL or key=value DSN) and applies the schema.
 func Open(ctx context.Context, dsn string) (*DB, error) {

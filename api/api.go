@@ -583,8 +583,8 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, runs)
 }
 
-// usage returns transferred volume (the billing unit) for a UTC month:
-// ?month=YYYY-MM, default the current month.
+// usage returns transferred volume for a UTC month: ?month=YYYY-MM, default the
+// current month. "allowance" is this month's fair-use limit, null without one.
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	month := time.Now()
 	if m := r.URL.Query().Get("month"); m != "" {
@@ -600,7 +600,12 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"month": pgstate.MonthStart(month).Format("2006-01"), "total": total, "pairs": pairs})
+	free, err := s.DB.Allowance(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"allowance": free, "month": pgstate.MonthStart(month).Format("2006-01"), "total": total, "pairs": pairs})
 }
 
 // Serve runs the server on addr until ctx ends.

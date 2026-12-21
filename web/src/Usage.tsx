@@ -3,7 +3,7 @@ import { api, type Usage } from "./api";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
-// Decimal units: billing is per GB (10^9 bytes).
+// Decimal units: 1 GB = 10^9 bytes, like the monthly limit.
 export function formatBytes(n: number): string {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
   let i = 0;
@@ -48,7 +48,7 @@ export default function UsageView({ onError }: { onError: (e: unknown) => void }
         <h2>Usage (data transferred)</h2>
         <label>Month <input type="month" value={month} max={thisMonth()} onChange={(e) => setMonth(e.target.value)} /></label>
       </div>
-      <p className="muted">Billing is based on the volume of data transferred (GB). Months are calculated in UTC.</p>
+      <p className="muted">How much your account moved between clouds. Months are calculated in UTC.</p>
       {!usage ? <p className="muted">Loading…</p> : (
         <>
           <div className="stats">

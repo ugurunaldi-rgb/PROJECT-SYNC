@@ -15,6 +15,8 @@ import UsageView from "./Usage";
 import Connections from "./Connections";
 import Files from "./Files";
 import Syncs from "./Syncs";
+import Guide from "./Guide";
+import AllowanceBar from "./Allowance";
 
 type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
@@ -222,6 +224,9 @@ export default function App() {
           ))}
         </nav>
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
+        {(shown === "files" || shown === "clouds") && adminOK && <Guide at={shown} onTab={setTab} />}
+        {shown === "files" && <AllowanceBar warn onError={handle} />}
+        {(shown === "usage" || shown === "account") && <AllowanceBar onError={handle} />}
         {shown === "files" && <Files role={me.role} onError={handle} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
