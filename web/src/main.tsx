@@ -2,7 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/figtree/wght.css";
 import App from "./App";
+import { openInSavedLang } from "./landingText";
 import "./style.css";
+
+openInSavedLang();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

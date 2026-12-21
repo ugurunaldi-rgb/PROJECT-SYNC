@@ -9,7 +9,7 @@
 - **Support URL / email:** https://<domain> · support@<domain>
 - **Keywords (App Store, 100 chars):** cloud,sync,backup,onedrive,google drive,dropbox,box,transfer,files,s3
 - **Age rating:** 4+ / Everyone (no user-generated public content)
-- **Price:** Free (billing by transferred data happens on the website, not in the app)
+- **Price:** Free (the whole service is free during the launch period)
 
 ## Full description
 PROJECT SYNC moves your files between clouds, directly from one to the other.

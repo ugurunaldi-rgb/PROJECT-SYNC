@@ -8,7 +8,7 @@ const en = {
   hero: {
     h1: "Move files between clouds without downloading them",
     p: "Connect OneDrive, Google Drive, Dropbox, Amazon S3 and more. Drag a folder from one to the other, or keep both in sync on a schedule.",
-    cta: "Create a free account", how: "See how it works", fine: "10 GB of transfers free every month. No credit card.",
+    cta: "Create a free account", how: "See how it works", fine: "Free for now. No credit card.",
   },
   demo: {
     label: "Try it: send a file from one cloud to another", file: "Contract.pdf",
@@ -51,14 +51,13 @@ const en = {
     ],
   },
   pricing: {
-    h2: "Pay for what you transfer",
-    p: "Connections, users and folders are not counted. Prices are preliminary and will be final before launch.",
-    plans: [
-      { name: "Free", price: "$0", note: "10 GB of transfers a month", items: ["Every cloud connection", "Drag-and-drop transfers", "1 scheduled sync"], cta: "Start free" },
-      { name: "Pay as you go", price: "Per GB", note: "only what you transfer", items: ["Unlimited syncs", "Encryption with your own key", "Email support"], cta: "Try it free" },
-      { name: "Company", price: "Custom", note: "for teams and larger volumes", items: ["Permissions per person and folder", "Two-step verification for everyone", "Priority support and SLA"], cta: "Create a company account" },
-    ],
+    h2: "Free while we are starting out",
+    p: "Every feature is open to everyone, with no card and no transfer fee. If paid plans arrive later, we will tell you beforehand, and nothing is charged automatically.",
+    price: "$0", note: "for people and companies",
+    items: ["Every cloud connection", "Drag-and-drop transfers", "Scheduled and two-way syncs", "Encryption with your own key", "Permissions per person and folder", "Two-step verification and audit log"],
+    cta: "Create a free account",
   },
+  routes: "Popular routes between clouds",
   faq: {
     h2: "Questions people ask first",
     items: [
@@ -83,7 +82,7 @@ const tr: LandingText = {
   hero: {
     h1: "Dosyalarınızı indirmeden buluttan buluta taşıyın",
     p: "OneDrive, Google Drive, Dropbox, Amazon S3 ve diğerlerini bağlayın. Bir klasörü diğerine sürükleyin ya da ikisini zamanlanmış senkronla eşit tutun.",
-    cta: "Ücretsiz hesap aç", how: "Nasıl çalıştığını gör", fine: "Her ay 10 GB aktarım ücretsiz. Kredi kartı gerekmez.",
+    cta: "Ücretsiz hesap aç", how: "Nasıl çalıştığını gör", fine: "Şimdilik ücretsiz. Kredi kartı gerekmez.",
   },
   demo: {
     label: "Deneyin: bir dosyayı başka bir buluta gönderin", file: "Sözleşme.pdf",
@@ -126,14 +125,13 @@ const tr: LandingText = {
     ],
   },
   pricing: {
-    h2: "Aktardığınız kadar ödeyin",
-    p: "Bağlantı, kullanıcı ve klasör sayısı ücrete girmez. Fiyatlar taslaktır, yayından önce kesinleşecek.",
-    plans: [
-      { name: "Ücretsiz", price: "0 $", note: "ayda 10 GB aktarım", items: ["Tüm bulut bağlantıları", "Sürükle-bırak aktarım", "1 zamanlanmış senkron"], cta: "Ücretsiz başla" },
-      { name: "Kullandıkça öde", price: "GB başına", note: "yalnızca aktardığınız kadar", items: ["Sınırsız senkron", "Kendi anahtarınızla şifreleme", "E-posta desteği"], cta: "Ücretsiz dene" },
-      { name: "Şirket", price: "Teklif", note: "ekipler ve yüksek hacim için", items: ["Kişi ve klasör bazında yetki", "Herkese iki adımlı doğrulama", "Öncelikli destek ve SLA"], cta: "Şirket hesabı aç" },
-    ],
+    h2: "Başlangıç döneminde ücretsiz",
+    p: "Tüm özellikler herkese açık; kart istemiyoruz, aktarım ücreti almıyoruz. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz.",
+    price: "0 ₺", note: "kişiler ve şirketler için",
+    items: ["Tüm bulut bağlantıları", "Sürükle-bırak aktarım", "Zamanlanmış ve çift yönlü senkron", "Kendi anahtarınızla şifreleme", "Kişi ve klasör bazında yetki", "İki adımlı doğrulama ve denetim kaydı"],
+    cta: "Ücretsiz hesap aç",
   },
+  routes: "Bulutlar arasında en çok kullanılan yönler",
   faq: {
     h2: "İlk sorulan sorular",
     items: [
@@ -151,15 +149,25 @@ const tr: LandingText = {
 
 export const texts: Record<Lang, LandingText> = { en, tr };
 
+// Turkish pages live under /tr, so each language has its own address.
+export const langOf = (path: string): Lang => (path === "/tr" || path.startsWith("/tr/") ? "tr" : "en");
+
+// inLang returns the same page's address in language l.
+export function inLang(path: string, l: Lang) {
+  const plain = path.replace(/^\/tr(?=\/|$)/, "") || "/";
+  return l === "en" ? plain : plain === "/" ? "/tr" : "/tr" + plain;
+}
+
 const KEY = "ps-lang";
 
-// ?lang=tr in the address wins, then the visitor's last choice, then English.
-export function initialLang(): Lang {
-  const asked = new URLSearchParams(window.location.search).get("lang");
-  if (asked === "tr" || asked === "en") return asked;
-  try { return localStorage.getItem(KEY) === "tr" ? "tr" : "en"; } catch { return "en"; }
+// A visitor who chose Turkish before (or followed ?lang=tr) starts on /tr.
+export function openInSavedLang() {
+  if (window.location.pathname !== "/") return;
+  let l = new URLSearchParams(window.location.search).get("lang");
+  try { l ??= localStorage.getItem(KEY); } catch { /* storage blocked: English */ }
+  if (l === "tr") window.history.replaceState(null, "", "/tr" + window.location.hash);
 }
 
 export function saveLang(l: Lang) {
-  try { localStorage.setItem(KEY, l); } catch { /* private mode: keep it for this visit only */ }
+  try { localStorage.setItem(KEY, l); } catch { /* storage blocked: the address keeps the language */ }
 }

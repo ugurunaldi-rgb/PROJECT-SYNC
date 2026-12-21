@@ -322,7 +322,8 @@ func limitBody(h http.Handler) http.Handler {
 	})
 }
 
-// spa serves the panel's files and falls back to index.html for client routes.
+// spa serves the panel's files, the public pages built as "<path>.html" ("/"
+// is home.html), and falls back to index.html for client routes.
 func spa(files fs.FS) http.Handler {
 	fileServer := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -331,6 +332,13 @@ func spa(files fs.FS) http.Handler {
 			return
 		}
 		p := strings.TrimPrefix(r.URL.Path, "/")
+		page := cmp.Or(strings.TrimSuffix(p, "/"), "home") + ".html"
+		if f, err := fs.Stat(files, page); err == nil && !f.IsDir() {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/" + page
+			fileServer.ServeHTTP(w, r)
+			return
+		}
 		if _, err := fs.Stat(files, p); p != "" && err != nil {
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
