@@ -147,6 +147,7 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
             <>
               <img className="qr" src={setup.qr} alt={t("MFA QR code")} width={200} height={200} />
               <p className="muted">{t("Can't scan it? Enter this key:")} <code>{setup.secret}</code></p>
+              <p className="muted">{t("Already have a PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.")}</p>
             </>
           ) : (
             <p className="muted">{t("Preparing…")}</p>

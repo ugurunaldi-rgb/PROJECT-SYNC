@@ -84,6 +84,33 @@ func loginWithMFA(t *testing.T, b *browser, email, pw string) string {
 	return secret
 }
 
+// Reloading the setup page must not invalidate a QR code already scanned.
+func TestMFASetupReload(t *testing.T) {
+	srv := setup(t)
+	email, pw := mkUser(t, "admin")
+	login := map[string]string{"email": email, "password": pw}
+	first, second := newBrowser(t, srv), newBrowser(t, srv)
+	first.do("POST", "/api/v1/auth/login", login)
+	second.do("POST", "/api/v1/auth/login", login)
+	_, a := first.do("POST", "/api/v1/auth/mfa/setup", nil)
+	_, b := second.do("POST", "/api/v1/auth/mfa/setup", nil)
+	if a["secret"] == nil || a["secret"] != b["secret"] {
+		t.Fatal("second setup call replaced the pending secret")
+	}
+	if uri, _ := a["uri"].(string); !strings.Contains(uri, "PROJECT%20SYNC%20%28127.0.0.1%29:") {
+		t.Fatalf("issuer does not name the server: %s", strings.Split(uri, "?")[0])
+	}
+	otp, _ := auth.TOTPCode(a["secret"].(string), time.Now())
+	if code, me := first.do("POST", "/api/v1/auth/mfa/verify", map[string]string{"code": otp}); code != 200 || me["mfa_ok"] != true {
+		t.Fatalf("verify: %d %v", code, me)
+	}
+	// the stored secret must also work at the next sign-in, one step later
+	next, _ := auth.TOTPCode(a["secret"].(string), time.Now().Add(30*time.Second))
+	if code, me := second.do("POST", "/api/v1/auth/mfa/verify", map[string]string{"code": next}); code != 200 || me["mfa_ok"] != true {
+		t.Fatalf("later sign-in: %d %v", code, me)
+	}
+}
+
 func TestLoginMFAAndRoles(t *testing.T) {
 	srv := setup(t)
 

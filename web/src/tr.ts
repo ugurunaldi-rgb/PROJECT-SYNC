@@ -292,6 +292,7 @@ export default {
   "Two-factor authentication is required for your account. Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:":
     "Hesabınız için iki adımlı doğrulama zorunlu. Bu kodu Google Authenticator, Microsoft Authenticator ya da benzeri bir uygulamayla okutun:",
   "MFA QR code": "Doğrulama QR kodu",
+  "Already have a PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.": "Uygulamada zaten bir PROJECT SYNC kaydı var mı? Bunu da ekleyin ve yeni kaydın kodunu girin.",
   "Can't scan it? Enter this key:": "Okutamıyor musunuz? Şu anahtarı girin:",
   "6-digit code from your app": "Uygulamanızdaki 6 haneli kod",
   "Verify": "Doğrula",
