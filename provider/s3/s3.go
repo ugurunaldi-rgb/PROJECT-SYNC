@@ -84,6 +84,8 @@ func New(client *s3.Client, bucket, prefix string) *Store {
 	tm := transfermanager.New(client, func(o *transfermanager.Options) {
 		o.RequestChecksumCalculation = client.Options().RequestChecksumCalculation
 		o.MultipartUploadThreshold = singlePut
+		// Parts wait in memory: one at a time per file, as several files are copied at once.
+		o.Concurrency = 1
 	})
 	return &Store{client: client, tm: tm, bucket: bucket, prefix: prefix}
 }

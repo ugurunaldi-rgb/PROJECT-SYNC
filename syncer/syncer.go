@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -76,7 +77,8 @@ type Options struct {
 	// exceed this share of the synced objects (and more than MinDeleteGuard
 	// objects); 0 = off. The worker uses 10 unless a person approved the run.
 	MaxDeletePercent float64
-	Workers          int // parallel transfers; <=0 means 4
+	Workers          int         // parallel transfers; <=0 means 4
+	Slots            slots.Slots // shared with other runs: files copied at one time; nil = no limit
 	OnEvent          func(action, key string)
 	State            State // nil = ManifestState in the destination
 	// Cursors enables delta mode: when the source supports Changes, only the
@@ -370,8 +372,8 @@ func planRun(ctx context.Context, src, dst provider.Provider, manifest map[strin
 	return plan, ModeFull, next, err
 }
 
-func copyOne(ctx context.Context, src, dst provider.Provider, o provider.Object) (provider.Object, string, error) {
-	return transfer(ctx, src, dst, o, o.Path)
+func copyOne(ctx context.Context, s slots.Slots, src, dst provider.Provider, o provider.Object) (provider.Object, string, error) {
+	return transfer(ctx, s, src, dst, o, o.Path)
 }
 
 // ErrDigestMismatch: the bytes moved do not match a digest the source or
@@ -381,7 +383,12 @@ var ErrDigestMismatch = fmt.Errorf("%w: content digest mismatch", provider.ErrRe
 // transfer streams o to key on dst, computing SHA-256 (and the digests the
 // two sides report) on the way, and verifies them: the source's digest of
 // what was read and the destination's digest of what was stored.
-func transfer(ctx context.Context, from, to provider.Provider, o provider.Object, key string) (provider.Object, string, error) {
+func transfer(ctx context.Context, s slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, string, error) {
+	release, err := s.Acquire(ctx)
+	if err != nil {
+		return provider.Object{}, "", err
+	}
+	defer release()
 	rc, _, err := from.Get(ctx, o.Path, nil)
 	if err != nil {
 		return provider.Object{}, "", err
@@ -517,7 +524,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 		go func(c Copy) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			out, sum, err := copyOne(ctx, src, dst, c.Object)
+			out, sum, err := copyOne(ctx, opts.Slots, src, dst, c.Object)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
