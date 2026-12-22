@@ -16,6 +16,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/api"
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/internal/mailer"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
 	"github.com/ugurunaldi-rgb/project-sync/schedule"
@@ -280,6 +281,11 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
 			}
+			mails, err := mailer.FromEnv(os.Getenv)
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 2
+			}
 			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
 				MaxRunning: func(org int64) int {
 					if org == pgstate.DefaultOrg {
@@ -287,8 +293,17 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 					}
 					return atOnce
 				},
-				Finished: func(st transfer.Status) { _ = db.Notify(context.Background(), st.Request.Org, "transfers") },
-				Store:    transferStore{db}, Scope: pgstate.WithOrg,
+				Finished: func(st transfer.Status) {
+					_ = db.Notify(context.Background(), st.Request.Org, "transfers")
+					if mails != nil {
+						go func() {
+							if err := mails.TransferEnded(st); err != nil {
+								fmt.Fprintln(stderr, "transfer mail:", err)
+							}
+						}()
+					}
+				},
+				Store: transferStore{db}, Scope: pgstate.WithOrg,
 				Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
 		}
 		if srv.Transfers != nil { // resumes interrupted transfers; saves the running ones at shutdown
@@ -296,6 +311,11 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			kept := make(chan struct{})
 			go func() { defer close(kept); srv.Transfers.Keeper(kctx) }()
 			defer func() { stop(); <-kept }()
+		}
+		if conns != nil { // ends share links whose time is over
+			sctx, stop := context.WithCancel(ctx)
+			defer stop()
+			go srv.KeepShares(sctx)
 		}
 		note := ""
 		if panel == nil {

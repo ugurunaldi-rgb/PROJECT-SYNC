@@ -180,10 +180,17 @@ export default function App() {
     if (m.mfa_ok) go("/app");
   };
 
+  // From an empty side of the Files screen: straight to the cloud's own sign-in, or to the list of clouds.
+  const connect = (provider?: "microsoft" | "google" | "dropbox") => {
+    if (!provider) { setTab("clouds"); return; }
+    const name = { microsoft: "OneDrive", google: "Google Drive", dropbox: "Dropbox" }[provider];
+    api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); });
+  };
+
   const route = routeOf(path);
   if (route) return <RoutePage route={route} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
   if (path === "/" || path === "" || path === "/tr" || path === "/tr/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
-  if (path === "/privacy") return <Privacy />;
+  if (path === "/privacy" || path === "/tr/privacy") return <Privacy path={path} signedIn={!!me?.mfa_ok} />;
   if (me === undefined) return <p className="muted center">{t("Loading…")}</p>;
   const isSignup = path === "/signup" || path === "/kayit";
   const isLogin = path === "/login" || path === "/giris";
@@ -218,7 +225,7 @@ export default function App() {
           <button className="link" onClick={logout}>{t("Sign out")}</button>
         </div>
       </header>
-      <main className={inAdmin ? "admin" : "user"}>
+      <main className={(inAdmin ? "admin" : "user") + (shown === "files" ? " wide" : "")}>
         <nav>
           {tabs.map(([id, label]) => (
             <button key={id} className={shown === id ? "tab active" : "tab"} onClick={() => { setTab(id); setError(""); }}>
@@ -227,10 +234,10 @@ export default function App() {
           ))}
         </nav>
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
-        {(shown === "files" || shown === "clouds") && adminOK && <Guide at={shown} onTab={setTab} />}
+        {shown === "clouds" && adminOK && <Guide onTab={setTab} />}
         {shown === "files" && <AllowanceBar warn onError={handle} />}
         {(shown === "usage" || shown === "account") && <AllowanceBar onError={handle} />}
-        {shown === "files" && <Files role={me.role} onError={handle} />}
+        {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
         {shown === "pairs" && <Pairs role={me.role} onError={handle} />}
