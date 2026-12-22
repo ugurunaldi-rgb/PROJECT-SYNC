@@ -41,7 +41,7 @@ import (
 const (
 	OneDriveApp   = "onedrive_app"        // Entra app registration, application permissions (client credentials)
 	OneDriveOAuth = "onedrive_oauth"      // a user's delegated sign-in (refresh token)
-	S3Keys        = "s3_keys"             // AWS access key
+	S3Keys        = "s3_keys"             // access key of AWS or an S3-compatible service
 	S3Role        = "s3_role"             // AWS IAM role assumed with an external ID (preferred, MVP-SPEC §6)
 	AzureConnStr  = "azblob_connstr"      // Azure Storage connection string / SAS
 	GDriveOAuth   = "gdrive_oauth"        // a user's Google sign-in (refresh token)
@@ -51,6 +51,7 @@ const (
 	BoxOAuth      = "box_oauth"           // a user's Box sign-in (rotating refresh token)
 	FTPLogin      = "ftp_login"           // FTP / FTPS server, user name and password
 	SFTPLogin     = "sftp_login"          // SFTP (SSH) server, password or private key
+	WebDAVLogin   = "webdav_login"        // WebDAV server (Nextcloud, pCloud, NAS...), user name and (app) password
 )
 
 // Scheme returns the URI scheme a kind can serve.
@@ -74,6 +75,8 @@ func Scheme(kind string) string {
 		return "ftp"
 	case SFTPLogin:
 		return "sftp"
+	case WebDAVLogin:
+		return "webdav"
 	}
 	return ""
 }
@@ -87,7 +90,7 @@ type Secret struct {
 	ConnectionString   string `json:"connection_string,omitempty"`
 	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
 	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
-	Password           string `json:"password,omitempty"`             // FTP / SFTP
+	Password           string `json:"password,omitempty"`             // FTP / SFTP / WebDAV
 	PrivateKey         string `json:"private_key,omitempty"`          // SFTP, PEM
 	Passphrase         string `json:"passphrase,omitempty"`           // of an encrypted private_key
 }
@@ -177,7 +180,7 @@ type Manager struct {
 	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
 	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
 	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
-	// AllowPrivateHosts lets FTP/SFTP connections reach private networks
+	// AllowPrivateHosts lets FTP/SFTP/WebDAV/S3-compatible connections reach private networks
 	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
 	AllowPrivateHosts bool
 }
@@ -239,7 +242,7 @@ func Validate(in Input) error {
 	for k := range in.Meta {
 		switch k {
 		case "tenant_id", "client_id", "region", "account", "role_arn", "external_id", "impersonate", "project_id", "kms_key_arn",
-			"host", "port", "username", "folder", "tls", "tls_insecure", "host_key":
+			"host", "port", "username", "folder", "tls", "tls_insecure", "host_key", "service", "endpoint", "bucket":
 		default:
 			return fmt.Errorf("unknown field %q", k)
 		}
@@ -256,6 +259,7 @@ func Validate(in Input) error {
 		if in.Secret.AccessKeyID == "" || in.Secret.SecretAccessKey == "" {
 			return errors.New("access_key_id and secret_access_key are required")
 		}
+		return validateS3(in.Meta)
 	case S3Role:
 		if !strings.HasPrefix(in.Meta["role_arn"], "arn:aws") || !strings.Contains(in.Meta["role_arn"], ":role/") {
 			return errors.New("role_arn must be an IAM role ARN (arn:aws:iam::ACCOUNT:role/NAME)")
@@ -270,6 +274,7 @@ func Validate(in Input) error {
 		if !strings.Contains(in.Secret.ConnectionString, "=") {
 			return errors.New("connection_string is required")
 		}
+		return validateBucket(in.Meta)
 	case EncKey:
 		if arn := in.Meta["kms_key_arn"]; arn != "" {
 			if in.Secret.EncryptionKey != "" {
@@ -287,6 +292,9 @@ func Validate(in Input) error {
 			return err
 		}
 	case GCSAccount:
+		if err := validateBucket(in.Meta); err != nil {
+			return err
+		}
 		imp := strings.TrimSpace(in.Meta["impersonate"])
 		if imp != "" && !strings.HasSuffix(imp, ".iam.gserviceaccount.com") {
 			return errors.New("impersonate must be a service account email (NAME@PROJECT.iam.gserviceaccount.com)")
@@ -305,6 +313,8 @@ func Validate(in Input) error {
 		}
 	case FTPLogin, SFTPLogin:
 		return validateRemote(in)
+	case WebDAVLogin:
+		return validateWebDAV(in)
 	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
@@ -355,6 +365,17 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 			return c, fmt.Errorf("%w: %w", ErrConnect, err)
 		}
 	}
+	if in.Kind == WebDAVLogin {
+		u, _ := url.Parse(in.Meta["endpoint"])
+		c.Meta["account"] = in.Meta["username"] + "@" + u.Host
+	}
+	if testable(in.Kind, in.Meta) {
+		tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		if err := m.tryKeyed(tctx, c); err != nil {
+			return c, fmt.Errorf("%w: %w", ErrConnect, err)
+		}
+	}
 	id, err := m.DB.CreateConnection(ctx, c)
 	if err != nil {
 		return c, err
@@ -376,6 +397,10 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 	if err != nil {
 		return nil, err
 	}
+	return m.open(ctx, c, uri, endpoint)
+}
+
+func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint string) (provider.Provider, error) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != Scheme(c.Kind) {
 		return nil, fmt.Errorf("connection %q (%s) cannot open %s URIs", c.Name, c.Kind, schemeOf(uri))
@@ -386,11 +411,7 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 	}
 	switch c.Kind {
 	case S3Keys:
-		st, err := s3p.OpenStatic(ctx, u.Host, u.Path, endpoint, c.Meta["region"], sec.AccessKeyID, sec.SecretAccessKey)
-		if err == nil {
-			err = st.ApplyQuery(u.Query())
-		}
-		return st, err
+		return m.openS3(ctx, c, sec, u, endpoint)
 	case S3Role:
 		st, err := s3p.OpenRole(ctx, u.Host, u.Path, endpoint, c.Meta["region"], c.Meta["role_arn"], c.Meta["external_id"],
 			sec.AccessKeyID, sec.SecretAccessKey)
@@ -429,6 +450,8 @@ func (m *Manager) Open(ctx context.Context, id int64, uri, endpoint string) (pro
 		return st, nil
 	case FTPLogin, SFTPLogin:
 		return m.openRemote(c, sec, u)
+	case WebDAVLogin:
+		return m.openWebDAV(c, sec, u)
 	case BoxOAuth:
 		if m.BoxCloud.ClientID == "" {
 			return nil, errors.New("Box connections need CLOUDSYNC_BOX_CLIENT_ID/SECRET on the worker")
@@ -631,6 +654,11 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 		ts = m.refreshing(ctx, c, sec, m.boxConfig())
 	case FTPLogin, SFTPLogin:
 		return m.checkRemote(ctx, c, sec)
+	case WebDAVLogin, S3Keys, AzureConnStr, GCSAccount:
+		if !testable(c.Kind, c.Meta) {
+			return c, ErrNotCheckable
+		}
+		return m.checkKeyed(ctx, c)
 	default:
 		return c, ErrNotCheckable
 	}

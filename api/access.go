@@ -137,6 +137,12 @@ func (s *Server) pairFolders(w http.ResponseWriter, r *http.Request, p *Pair) bo
 			fail(w, http.StatusBadRequest, fmt.Sprintf("connection %q: %v", conn, err))
 			return false
 		}
+		// A pair's endpoint decides where the server connects (and sends
+		// tokens); a customer's service address is part of the connection.
+		if (p.SrcEndpoint != "" || p.DstEndpoint != "") && pgstate.OrgOf(r.Context()) != pgstate.DefaultOrg {
+			fail(w, http.StatusForbidden, "set the service address on the connection, not on the pair")
+			return false
+		}
 		if folder != nil && *uri == "" {
 			u, err := connections.URIFor(c.Kind, *folder)
 			if err != nil {

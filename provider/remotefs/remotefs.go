@@ -1,8 +1,8 @@
 // Package remotefs turns a remote file system reached over a session protocol
-// (FTP/FTPS, SFTP) into a Provider. Protocol packages implement FS; Store adds
+// (FTP/FTPS, SFTP, WebDAV) into a Provider. Protocol packages implement FS; Store adds
 // keys, listing, atomic uploads and pruning on top.
 //
-// Change token: size + modification time (servers give no content hash).
+// Change token: the server's own (Entry.Tag), else size + modification time.
 // Uploads go to "<name>.cloudsync-tmp" and are renamed into place, so a
 // reader never sees a half-written file. Content streams straight through
 // (ADR-0002): nothing is staged on our side.
@@ -31,6 +31,7 @@ type Entry struct {
 	Dir     bool
 	Size    int64
 	ModTime time.Time
+	Tag     string // server's own change token (WebDAV ETag), "" = none
 }
 
 // FS is the protocol side. Paths are absolute, '/'-separated. Methods return
@@ -47,6 +48,12 @@ type FS interface {
 	Remove(ctx context.Context, p string) error
 	RemoveDir(ctx context.Context, p string) error
 	Mkdir(ctx context.Context, p string) error // ok if it already exists
+}
+
+// SizedCreator is optionally implemented by an FS whose uploads need the
+// length up front (size -1 = unknown).
+type SizedCreator interface {
+	CreateSize(ctx context.Context, p string, r io.Reader, size int64) error
 }
 
 // Store is a Provider over FS rooted at an absolute folder.
@@ -80,8 +87,11 @@ func object(key string, e Entry) provider.Object {
 	if e.Dir {
 		return provider.Object{ID: key, Path: key, IsDir: true, ModTime: e.ModTime}
 	}
-	return provider.Object{ID: key, Path: key, Size: e.Size, ModTime: e.ModTime,
-		ETag: strconv.FormatInt(e.Size, 10) + "-" + strconv.FormatInt(e.ModTime.UnixNano(), 10)}
+	tag := e.Tag
+	if tag == "" {
+		tag = strconv.FormatInt(e.Size, 10) + "-" + strconv.FormatInt(e.ModTime.UnixNano(), 10)
+	}
+	return provider.Object{ID: key, Path: key, Size: e.Size, ModTime: e.ModTime, ETag: tag}
 }
 
 func join(dir, name string) string { return strings.TrimPrefix(dir+"/"+name, "/") }
@@ -221,7 +231,12 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader, meta provider.
 		return provider.Object{}, err
 	}
 	tmp := p + TmpSuffix
-	if err := s.fs.Create(ctx, tmp, r); err != nil {
+	if sc, ok := s.fs.(SizedCreator); ok {
+		err = sc.CreateSize(ctx, tmp, r, meta.Size)
+	} else {
+		err = s.fs.Create(ctx, tmp, r)
+	}
+	if err != nil {
 		_ = s.fs.Remove(context.WithoutCancel(ctx), tmp)
 		return provider.Object{}, err
 	}

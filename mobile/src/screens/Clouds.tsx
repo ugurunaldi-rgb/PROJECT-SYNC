@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
-import { api, can, kindLabel, signInKind, type Connection, type Role } from "../api";
+import { api, can, connLabel, signInKind, type Connection, type Role } from "../api";
 import { useLive } from "../live";
 import { Badge, Button, Card, colors, H2, Muted, Notice } from "../ui";
 
@@ -58,7 +58,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
           <View key={c.name} style={st.cloud}>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={st.name}>{c.name}</Text>
-              <Muted style={{ fontSize: 12 }}>{kindLabel[c.kind] ?? c.kind}{c.access === "read" ? " · view only" : ""}</Muted>
+              <Muted style={{ fontSize: 12 }}>{connLabel(c)}{c.access === "read" ? " · view only" : ""}</Muted>
               <Badge text={c.health === "reauth" ? "sign in again" : c.health === "error" ? "error" : "connected"} tone={c.health === "reauth" ? "warn" : c.health === "error" ? "error" : "ok"} />
             </View>
             <View style={{ gap: 6 }}>
@@ -79,7 +79,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
               <Text style={st.soon}>{enabled[p.key] ? "Connect ›" : "Not available"}</Text>
             </Pressable>
           ))}
-          <Muted style={{ fontSize: 12 }}>FTP/SFTP servers and business storage (S3, Azure, Google Cloud) can be added on the website.</Muted>
+          <Muted style={{ fontSize: 12 }}>Nextcloud, pCloud, Cloudflare R2, Backblaze B2, Amazon S3, FTP servers and 20 more can be added on the website.</Muted>
         </Card>
       )}
     </ScrollView>

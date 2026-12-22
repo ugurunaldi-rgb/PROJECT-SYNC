@@ -68,14 +68,21 @@ export const can = {
   manage: (r: Role) => r === "admin",
 };
 
-const browsableKinds = ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login"];
+const browsableKinds = ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"];
 export const browsable = (k: ConnKind) => browsableKinds.includes(k);
 
 export const kindLabel: Record<string, string> = {
   onedrive_oauth: "OneDrive", onedrive_app: "Microsoft 365", gdrive_oauth: "Google Drive", dropbox_oauth: "Dropbox", box_oauth: "Box",
   s3_keys: "Amazon S3", s3_role: "Amazon S3", gcs_service_account: "Google Cloud Storage", azblob_connstr: "Azure Blob Storage",
-  ftp_login: "FTP server", sftp_login: "SFTP server", encryption_key: "Encryption key",
+  ftp_login: "FTP server", sftp_login: "SFTP server", webdav_login: "WebDAV server", encryption_key: "Encryption key",
 };
+// Services added on the website by key or app password (web/src/services.ts).
+const serviceName: Record<string, string> = {
+  nextcloud: "Nextcloud", owncloud: "ownCloud", pcloud: "pCloud", yandex: "Yandex Disk", koofr: "Koofr", kdrive: "Infomaniak kDrive", webdav: "NAS / WebDAV",
+  r2: "Cloudflare R2", b2: "Backblaze B2", wasabi: "Wasabi", spaces: "DigitalOcean Spaces", hetzner: "Hetzner Object Storage", ovh: "OVHcloud", scaleway: "Scaleway",
+  ionos: "IONOS", idrive: "IDrive e2", mega: "MEGA S4", storj: "Storj", synology_c2: "Synology C2", oracle: "Oracle Cloud", alibaba: "Alibaba Cloud OSS", s3_other: "MinIO / S3",
+};
+export const connLabel = (c: Pick<Connection, "kind" | "meta">) => serviceName[c.meta?.service] ?? kindLabel[c.kind] ?? c.kind;
 export const signInKind: Record<string, "microsoft" | "google" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
 
 export function fmtBytes(n: number) {

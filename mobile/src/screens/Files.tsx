@@ -4,11 +4,11 @@ import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, authHeaders, browsable, can, fmtBytes, kindLabel, type Connection, type Entry, type Role, type Transfer } from "../api";
+import { api, authHeaders, browsable, can, fmtBytes, connLabel, type Connection, type Entry, type Role, type Transfer } from "../api";
 import { useLive } from "../live";
 import { Badge, Button, colors, H2, Muted, Progress, s as ui } from "../ui";
 
-const icon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", ftp_login: "🖥️", sftp_login: "🖥️" };
+const icon: Record<string, string> = { onedrive_oauth: "☁️", gdrive_oauth: "🟢", dropbox_oauth: "📦", box_oauth: "🗃️", ftp_login: "🖥️", sftp_login: "🖥️", webdav_login: "🖥️" };
 const parent = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 
 // Folder browser for one cloud: tap a folder to open it.
@@ -210,7 +210,7 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
     <View style={{ flex: 1 }}>
       <View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 6 }}>
         <CloudChips conns={conns} value={conn} onChange={setConn} />
-        {cur && <Muted style={{ fontSize: 12 }}>{kindLabel[cur.kind] ?? cur.kind}{!writable ? " · view only" : ""}</Muted>}
+        {cur && <Muted style={{ fontSize: 12 }}>{connLabel(cur)}{!writable ? " · view only" : ""}</Muted>}
         {cur && <Crumbs path={f.path} root={cur.root ?? ""} onOpen={f.setPath} />}
       </View>
       <FlatList

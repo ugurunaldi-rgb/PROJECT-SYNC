@@ -125,6 +125,13 @@ main.user nav button.tab.active { border-bottom-color: #1d4dff; }
 li.file .dl { text-decoration: none; color: #57606a; padding: 0 4px; visibility: hidden; }
 li.file:hover .dl, li.file.sel .dl, li.file .dl:focus { visibility: visible; }
 @media (hover: none) { li.file .dl { visibility: visible; } }
+.service-form h3, h3:has(+ .service-grid) { font-size: 15px; margin: 12px 0 6px; }
+.service-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 8px 0 16px; }
+.service-btn { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #fff; color: #1f2328; border: 1px solid #d0d7de; border-radius: 10px; font-size: 14px; font-weight: 600; text-align: left; }
+.service-btn svg { flex: none; }
+.service-btn:hover { border-color: #1d4dff; }
+.service-btn.on { border-color: #1d4dff; box-shadow: 0 0 0 1px #1d4dff; }
+.service-form { border-top: 1px solid #d0d7de; padding-top: 4px; margin-bottom: 16px; }
 .server-add { margin-top: 12px; }
 .server-add > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }

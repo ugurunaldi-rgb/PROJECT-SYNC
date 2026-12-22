@@ -1,5 +1,5 @@
 // Package s3 is the native adapter for Amazon S3 and S3-compatible stores
-// (MinIO, Cloudflare R2, Wasabi...).
+// (Cloudflare R2, Backblaze B2, Wasabi, MinIO...).
 package s3
 
 import (
@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
@@ -21,6 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/netguard"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -34,6 +38,9 @@ type Store struct {
 	// default), "AES256" (SSE-S3) or "aws:kms" (SSE-KMS, optional KMSKeyID).
 	SSE      string
 	KMSKeyID string
+
+	compat   bool  // S3-compatible service, not AWS
+	maxParts int64 // multipart limit when below AWS's 10,000 (0 = AWS's)
 }
 
 // ApplyQuery sets options from a URI query: ?sse=AES256 or ?sse=aws:kms&kms_key=ARN.
@@ -55,9 +62,14 @@ func (s *Store) ApplyQuery(q url.Values) error {
 	return nil
 }
 
-// kmsHashes drops MD5s taken from ETags: under SSE-KMS the ETag is not the MD5.
-func (s *Store) kmsHashes(o provider.Object) provider.Object {
-	if s.SSE == "aws:kms" {
+// singlePut is the largest body the transfer manager sends in one request.
+const singlePut = 16 << 20
+
+// trusted drops MD5s taken from ETags that may not be one: under SSE-KMS, and
+// on S3-compatible services for objects big enough to be multipart uploads
+// (some give those an ETag without the "-N" mark).
+func (s *Store) trusted(o provider.Object) provider.Object {
+	if s.SSE == "aws:kms" || s.compat && o.Size > singlePut {
 		o.Hashes = nil
 	}
 	return o
@@ -69,20 +81,25 @@ func New(client *s3.Client, bucket, prefix string) *Store {
 	if prefix != "" {
 		prefix += "/"
 	}
-	return &Store{client: client, tm: transfermanager.New(client), bucket: bucket, prefix: prefix}
+	tm := transfermanager.New(client, func(o *transfermanager.Options) {
+		o.RequestChecksumCalculation = client.Options().RequestChecksumCalculation
+		o.MultipartUploadThreshold = singlePut
+	})
+	return &Store{client: client, tm: tm, bucket: bucket, prefix: prefix}
 }
 
 // Open builds a client from the default AWS credential chain. endpoint may be ""
-// (AWS) or the URL of an S3-compatible service, which then uses path-style addressing.
+// (AWS) or the URL of an S3-compatible service, which then uses path-style
+// addressing (except Alibaba, which refuses it).
 func Open(ctx context.Context, bucket, prefix, endpoint string) (*Store, error) {
 	return open(ctx, bucket, prefix, endpoint)
 }
 
 // OpenStatic uses an access key instead of the default chain (stored connections).
 // region "" keeps the environment's region.
-func OpenStatic(ctx context.Context, bucket, prefix, endpoint, region, keyID, secret string) (*Store, error) {
-	opts := []func(*config.LoadOptions) error{
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(keyID, secret, ""))}
+func OpenStatic(ctx context.Context, bucket, prefix, endpoint, region, keyID, secret string,
+	opts ...func(*config.LoadOptions) error) (*Store, error) {
+	opts = append(opts, config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(keyID, secret, "")))
 	if region != "" {
 		opts = append(opts, config.WithRegion(region))
 	}
@@ -121,10 +138,34 @@ func open(ctx context.Context, bucket, prefix, endpoint string, opts ...func(*co
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		if endpoint != "" {
 			o.BaseEndpoint = aws.String(endpoint)
-			o.UsePathStyle = true
+			o.UsePathStyle = !virtualHostOnly(endpoint)
+			// Newer AWS checksum headers are not understood everywhere.
+			o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+			o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
+			if o.Region == "" {
+				o.Region = "us-east-1"
+			}
 		}
 	})
-	return New(client, bucket, prefix), nil
+	st := New(client, bucket, prefix)
+	st.compat = endpoint != ""
+	if strings.HasSuffix(strings.TrimRight(endpoint, "/"), ".scw.cloud") { // Scaleway
+		st.maxParts = 1000
+	}
+	return st, nil
+}
+
+// virtualHostOnly: services that only accept https://BUCKET.endpoint/key.
+func virtualHostOnly(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && strings.HasSuffix(u.Hostname(), ".aliyuncs.com")
+}
+
+// Guarded makes the client dial public addresses only (customer-supplied endpoints).
+func Guarded() func(*config.LoadOptions) error {
+	return config.WithHTTPClient(awshttp.NewBuildableClient().
+		WithDialerOptions(func(d *net.Dialer) { d.Control = netguard.Control(false) }).
+		WithTransportOptions(func(t *http.Transport) { t.Proxy = nil })) // the guard must see the real address
 }
 
 func (s *Store) Capabilities() provider.Caps {
@@ -141,6 +182,12 @@ func toObject(key string, size int64, etag *string, mod *time.Time) provider.Obj
 	return o
 }
 
+// Denied reports whether the service accepted the key but refused the action.
+func Denied(err error) bool {
+	var api smithy.APIError
+	return errors.As(err, &api) && (api.ErrorCode() == "AccessDenied" || api.ErrorCode() == "Forbidden")
+}
+
 func mapErr(err error) error {
 	if err == nil {
 		return nil
@@ -154,7 +201,7 @@ func mapErr(err error) error {
 			return fmt.Errorf("%w: %v", provider.ErrConflict, err)
 		case "SlowDown", "TooManyRequests", "RequestLimitExceeded":
 			return &provider.RateLimitedError{RetryAfter: time.Second}
-		case "ExpiredToken", "TokenRefreshRequired":
+		case "ExpiredToken", "TokenRefreshRequired", "InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidSecurity":
 			return fmt.Errorf("%w: %v", provider.ErrAuthExpired, err)
 		case "InternalError", "ServiceUnavailable", "RequestTimeout":
 			return fmt.Errorf("%w: %v", provider.ErrRetryable, err)
@@ -178,7 +225,7 @@ func (s *Store) List(ctx context.Context, path, cursor string) (provider.Page, e
 		if key == "" || strings.HasSuffix(key, "/") { // folder markers
 			continue
 		}
-		page.Objects = append(page.Objects, s.kmsHashes(toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified)))
+		page.Objects = append(page.Objects, s.trusted(toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified)))
 	}
 	if aws.ToBool(out.IsTruncated) {
 		page.NextCursor = aws.ToString(out.NextContinuationToken)
@@ -191,7 +238,7 @@ func (s *Store) Stat(ctx context.Context, path string) (provider.Object, error) 
 	if err != nil {
 		return provider.Object{}, mapErr(err)
 	}
-	return s.kmsHashes(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
+	return s.trusted(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
 }
 
 func (s *Store) Get(ctx context.Context, path string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
@@ -207,7 +254,7 @@ func (s *Store) Get(ctx context.Context, path string, rng *provider.Range) (io.R
 	if err != nil {
 		return nil, provider.Object{}, mapErr(err)
 	}
-	return out.Body, s.kmsHashes(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
+	return out.Body, s.trusted(toObject(path, aws.ToInt64(out.ContentLength), out.ETag, out.LastModified)), nil
 }
 
 // Put streams r; the transfer manager switches to multipart for large bodies.
@@ -228,7 +275,11 @@ func (s *Store) Put(ctx context.Context, path string, r io.Reader, meta provider
 	if s.KMSKeyID != "" {
 		in.SSEKMSKeyID = aws.String(s.KMSKeyID)
 	}
-	if _, err := s.tm.UploadObject(ctx, in); err != nil {
+	if _, err := s.tm.UploadObject(ctx, in, func(o *transfermanager.Options) {
+		if s.maxParts > 0 {
+			o.MaxUploadParts = s.maxParts
+		}
+	}); err != nil {
 		return provider.Object{}, mapErr(err)
 	}
 	return s.Stat(ctx, path)
@@ -283,7 +334,7 @@ func (s *Store) ListDir(ctx context.Context, dir string) ([]provider.Object, err
 			if key == "" || strings.HasSuffix(key, "/") {
 				continue
 			}
-			out = append(out, toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified))
+			out = append(out, s.trusted(toObject(key, aws.ToInt64(o.Size), o.ETag, o.LastModified)))
 		}
 		if !aws.ToBool(res.IsTruncated) {
 			return out, nil

@@ -3,7 +3,7 @@ export type Lang = "en" | "tr";
 
 const en = {
   title: "PROJECT SYNC: move and sync files between clouds",
-  description: "Copy files and keep folders in sync between OneDrive, Google Drive, Dropbox, Amazon S3, Azure and more. Files pass straight through; we never store them.",
+  description: "Copy files and keep folders in sync between OneDrive, Google Drive, Dropbox, Amazon S3, Nextcloud, Azure and 20 more. Files pass straight through; we never store them.",
   nav: { features: "Features", how: "How it works", pricing: "Pricing", faq: "FAQ", signIn: "Sign in", start: "Start free", app: "Go to app", menu: "Page sections", language: "Language" },
   hero: {
     h1: "Move files between clouds without downloading them",
@@ -62,7 +62,7 @@ const en = {
     h2: "Questions people ask first",
     items: [
       ["Are my files stored on your servers?", "No. Files are read from the source cloud and written directly to the destination. We only record which file was transferred and when."],
-      ["Do I give you my cloud passwords?", "Not for Microsoft, Google or Dropbox: you sign in on their own pages, and we only use the access you grant. Storage such as Amazon S3 or SFTP needs an access key or login, which we keep encrypted."],
+      ["Do I give you my cloud passwords?", "Not for Microsoft, Google or Dropbox: you sign in on their own pages, and we only use the access you grant. Storage such as Amazon S3, Nextcloud or SFTP needs an access key or app password, which we keep encrypted."],
       ["What happens if the file already exists at the destination?", "If it is the same file, it is skipped. If a different file has the same name, it is not overwritten; the new one is saved as \"name (2)\"."],
       ["Does it work on my phone?", "Yes. The site works in your phone's browser and can be added to the home screen. Select a file, tap Send and choose where it goes."],
       ["What can employees at my company see?", "Only the clouds and folders an admin has shared with them. Permissions are set per person, as view only or send."],
@@ -78,7 +78,7 @@ export type LandingText = typeof en;
 
 const tr: LandingText = {
   title: "PROJECT SYNC: bulutlar arasında dosya taşıma ve senkron",
-  description: "OneDrive, Google Drive, Dropbox, Amazon S3, Azure ve diğer bulutlar arasında dosya kopyalayın, klasörleri eşit tutun. Dosyalarınız bizde saklanmaz.",
+  description: "OneDrive, Google Drive, Dropbox, Amazon S3, Nextcloud, Azure ve 20 bulut daha arasında dosya kopyalayın, klasörleri eşit tutun. Dosyalarınız bizde saklanmaz.",
   nav: { features: "Özellikler", how: "Nasıl çalışır", pricing: "Fiyatlar", faq: "SSS", signIn: "Giriş yap", start: "Ücretsiz başla", app: "Uygulamaya git", menu: "Sayfa bölümleri", language: "Dil" },
   hero: {
     h1: "Dosyalarınızı indirmeden buluttan buluta taşıyın",
@@ -137,7 +137,7 @@ const tr: LandingText = {
     h2: "İlk sorulan sorular",
     items: [
       ["Dosyalarım sizin sunucunuzda kalıyor mu?", "Hayır. Dosyalar kaynak buluttan okunur ve doğrudan hedefe yazılır. Yalnızca hangi dosyanın ne zaman aktarıldığını kaydederiz."],
-      ["Bulut parolalarımı size veriyor muyum?", "Microsoft, Google ve Dropbox için hayır: kendi sayfalarında oturum açarsınız, biz yalnızca verdiğiniz izni kullanırız. Amazon S3 ya da SFTP gibi alanlar erişim anahtarı veya giriş bilgisi ister; bunları şifreli saklarız."],
+      ["Bulut parolalarımı size veriyor muyum?", "Microsoft, Google ve Dropbox için hayır: kendi sayfalarında oturum açarsınız, biz yalnızca verdiğiniz izni kullanırız. Amazon S3, Nextcloud ya da SFTP gibi alanlar erişim anahtarı veya uygulama parolası ister; bunları şifreli saklarız."],
       ["Aynı dosya hedefte varsa ne olur?", "Aynı dosyaysa atlanır. Aynı adda farklı bir dosya varsa üzerine yazılmaz; yenisi \"ad (2)\" olarak kaydedilir."],
       ["Telefonumda çalışır mı?", "Evet. Site telefon tarayıcısında çalışır ve ana ekrana eklenebilir. Dosyayı seçin, Gönder'e dokunun ve hedefi belirleyin."],
       ["Şirketimdeki çalışanlar ne görebilir?", "Yalnızca yöneticinin onlarla paylaştığı bulut ve klasörleri. Yetki kişi bazında, görme ya da gönderme olarak verilir."],

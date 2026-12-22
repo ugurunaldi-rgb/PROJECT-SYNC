@@ -12,7 +12,7 @@ import safe1500 from "./img/safe-1500.webp";
 import "./landing.css";
 
 // Names only: no third-party logos.
-const clouds = ["OneDrive", "Google Drive", "Dropbox", "Amazon S3", "SharePoint", "Azure Blob", "Google Cloud Storage", "Box", "SFTP / FTP"];
+const clouds = ["OneDrive", "Google Drive", "Dropbox", "Amazon S3", "SharePoint", "Azure Blob", "Google Cloud Storage", "Cloudflare R2", "Backblaze B2", "Wasabi", "DigitalOcean Spaces", "Hetzner", "OVHcloud", "MEGA S4", "Nextcloud", "ownCloud", "pCloud", "Yandex Disk", "Koofr", "Oracle Cloud", "MinIO", "WebDAV", "SFTP / FTP"];
 
 export function Logo({ href = "/" }: { href?: string }) {
   return (

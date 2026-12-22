@@ -11,6 +11,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
 // ErrNeedFolder: the path is a connection's root of buckets or containers,
@@ -20,7 +21,7 @@ var ErrNeedFolder = errors.New("choose a bucket or folder first")
 // Browsable reports whether the file browser can open a connection kind.
 func Browsable(kind string) bool {
 	switch kind {
-	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount, FTPLogin, SFTPLogin:
+	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount, FTPLogin, SFTPLogin, WebDAVLogin:
 		return true
 	}
 	return false
@@ -62,7 +63,7 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		uri, rel = "dropbox://root/", p
 	case BoxOAuth:
 		uri, rel = "box://root/", p
-	case FTPLogin, SFTPLogin:
+	case FTPLogin, SFTPLogin, WebDAVLogin:
 		uri, rel = Scheme(c.Kind)+"://root/", p
 	case S3Keys, S3Role, AzureConnStr, GCSAccount:
 		if p == "" {
@@ -73,15 +74,19 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 	default:
 		return nil, "", fmt.Errorf("connection %q (%s) cannot be browsed", c.Name, c.Kind)
 	}
-	endpoint := ""
-	if c.Kind == S3Keys || c.Kind == S3Role {
-		endpoint = m.S3Endpoint
-	}
-	if c.Kind == GCSAccount {
-		endpoint = m.GCSEndpoint
-	}
-	pr, err := m.Open(ctx, c.ID, uri, endpoint)
+	pr, err := m.open(ctx, c, uri, m.browseEndpoint(c))
 	return pr, rel, err
+}
+
+// browseEndpoint is the operator's service URL override for the file browser.
+func (m *Manager) browseEndpoint(c pgstate.Connection) string {
+	switch {
+	case c.Kind == S3Role, c.Kind == S3Keys && c.Meta["endpoint"] == "":
+		return m.S3Endpoint
+	case c.Kind == GCSAccount:
+		return m.GCSEndpoint
+	}
+	return ""
 }
 
 // Entry is one row of the file browser.
@@ -138,6 +143,13 @@ func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return m.rootsOf(ctx, c)
+}
+
+func (m *Manager) rootsOf(ctx context.Context, c pgstate.Connection) ([]Entry, error) {
+	if b := c.Meta["bucket"]; b != "" { // the credentials may not list the others
+		return []Entry{{Name: b, Path: b, Dir: true}}, nil
+	}
 	sec, err := m.unseal(c)
 	if err != nil {
 		return nil, err
@@ -146,7 +158,7 @@ func (m *Manager) roots(ctx context.Context, name string) ([]Entry, error) {
 	switch c.Kind {
 	case S3Keys, S3Role:
 		var pr provider.Provider
-		if pr, err = m.Open(ctx, c.ID, "s3://bucket-list/", m.S3Endpoint); err == nil {
+		if pr, err = m.open(ctx, c, "s3://bucket-list/", m.browseEndpoint(c)); err == nil {
 			names, err = pr.(*s3p.Store).Buckets(ctx)
 		}
 	case AzureConnStr:
@@ -181,9 +193,9 @@ func URIFor(kind, folder string) (string, error) {
 		return "dropbox://root/" + p, nil
 	case BoxOAuth:
 		return "box://root/" + p, nil
-	case FTPLogin, SFTPLogin:
+	case FTPLogin, SFTPLogin, WebDAVLogin:
 		return Scheme(kind) + "://root/" + p, nil
-	case S3Keys, S3Role, AzureConnStr:
+	case S3Keys, S3Role, AzureConnStr, GCSAccount:
 		if p == "" {
 			return "", ErrNeedFolder
 		}
@@ -206,9 +218,9 @@ func FolderOf(kind, uri string) (string, bool) {
 		rest, found = strings.CutPrefix(uri, "dropbox://root/")
 	case BoxOAuth:
 		rest, found = strings.CutPrefix(uri, "box://root/")
-	case FTPLogin, SFTPLogin:
+	case FTPLogin, SFTPLogin, WebDAVLogin:
 		rest, found = strings.CutPrefix(uri, Scheme(kind)+"://root/")
-	case S3Keys, S3Role, AzureConnStr:
+	case S3Keys, S3Role, AzureConnStr, GCSAccount:
 		rest, found = strings.CutPrefix(uri, Scheme(kind)+"://")
 		if i := strings.IndexAny(rest, "?#"); i >= 0 {
 			rest = rest[:i]
@@ -236,6 +248,9 @@ func (m *Manager) Space(ctx context.Context, name string) (sp provider.Space, ok
 		return sp, false, nil
 	}
 	sp, err = r.Space(ctx)
+	if errors.Is(err, provider.ErrUnsupported) { // this server reports none
+		return sp, false, nil
+	}
 	return sp, err == nil, err
 }
 

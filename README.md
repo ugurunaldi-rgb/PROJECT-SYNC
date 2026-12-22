@@ -3,7 +3,7 @@
 Go engine and CLI for **one-way incremental sync** between object stores, following
 [ADR-0001](docs/adr/0001-sync-engine-architecture.md) (custom Go core + `Provider` adapters).
 
-Adapters today: **S3** (and S3-compatible: MinIO, Cloudflare R2, Wasabi…), **Google Cloud Storage**, **Azure Blob Storage**, **OneDrive / SharePoint** (Graph, with delta), **Google Drive** (with changes feed), **local directory**, **in-memory** (tests).
+Adapters today: **S3** (and S3-compatible: Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Hetzner, OVHcloud, MinIO…), **Google Cloud Storage**, **Azure Blob Storage**, **OneDrive / SharePoint** (Graph, with delta), **Google Drive** (with changes feed), **Dropbox**, **Box**, **WebDAV** (Nextcloud, ownCloud, pCloud, Yandex Disk, Koofr, kDrive, NAS), **FTP / SFTP**, **local directory**, **in-memory** (tests).
 
 ## Build
 
@@ -44,6 +44,7 @@ Credentials:
 - **GCS** (`gs://`): Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, workload identity).
 - **OneDrive / SharePoint** (`onedrive://users/UPN/folder`, `onedrive://sites/SITE_ID/folder`, `onedrive://DRIVE_ID/folder`, or `onedrive://me/folder` with delegated sign-in): `MS_GRAPH_TOKEN`, or DefaultAzureCredential for an app registration (Files.Read.All + Sites.Read.All as a source; Files.ReadWrite.All as a destination). Pilot setup: [docs/PILOT.md](docs/PILOT.md).
 - **Google Drive** (`gdrive://root/folder`, or a folder / shared drive id instead of `root`): Application Default Credentials with the Drive scope. As a sync source, Google Docs, Sheets, Slides and Drawings are exported as .docx, .xlsx, .pptx and .pdf (re-exported when edited; Drive's export API caps a file at 10 MB); Forms and other native types are skipped. A Drive destination never lists or touches native documents. Deletes go to the Drive trash.
+- **S3-compatible and WebDAV services** are added in the panel (My clouds). The list, with addresses and regions, is `web/src/services.ts`; the server only stores the resulting endpoint (`connections/keyed.go`), so a new S3 or WebDAV service is one line there.
 - **Azure** (`az://container/prefix`): `AZURE_STORAGE_CONNECTION_STRING`, or `AZURE_STORAGE_ACCOUNT` + DefaultAzureCredential (env, managed identity, `az login`).
 
 ## Broker model (no customer data at rest)

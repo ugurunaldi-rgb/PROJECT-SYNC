@@ -26,7 +26,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login";
 
 export interface Connection {
   name: string;
@@ -46,7 +46,8 @@ export interface Access { connection: string; level: "read" | "write"; root: str
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
 export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
-export const checkable = (k: ConnKind) => k === "onedrive_app" || k === "ftp_login" || k === "sftp_login" || k in signInKind;
+export const checkable = ({ kind: k, meta }: Pick<Connection, "kind" | "meta">) => k === "onedrive_app" || k === "ftp_login" || k === "sftp_login" || k === "webdav_login" || k in signInKind
+  || (k === "s3_keys" || k === "azblob_connstr" || k === "gcs_service_account") && !!(meta.service || meta.endpoint || meta.bucket);
 
 export function fmtBytes(n: number) {
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -69,7 +70,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", webdav_login: "webdav://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -194,7 +195,7 @@ export interface Transfer {
 }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
 
 export class Unauthorized extends Error {}
 
@@ -254,6 +255,11 @@ const messages: Record<string, Key> = {
   "sign-up is closed": "Sign-ups are currently closed",
   "too many sign-ups from this address, try again later": "Too many sign-ups from this address. Please try again later.",
   "invalid file name": "Invalid file name",
+  "connection test failed: the service refused the user name, password or key": "The service refused the username, password or key",
+  "connection test failed: no such bucket or folder": "There is no such bucket or folder",
+  "connection test failed: this key may not list buckets: enter the bucket name": "This key can't list buckets. Enter the bucket name as well.",
+  "connection test failed: this server address is on a private network and is not allowed": "This address is on a private network. The server must be reachable from the internet.",
+  "the server address must start with https://": "The address must start with https://",
   "choose a file or folder to download": "Choose a file or folder to download",
   "choose a bucket or folder first": "Open a bucket or folder first",
   "bad transfer request: nothing to transfer": "Nothing to transfer",
