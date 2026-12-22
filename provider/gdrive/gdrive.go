@@ -78,7 +78,7 @@ func New(svc *drive.Service, rootID, prefix string) *Store {
 		rootID = "root"
 	}
 	return &Store{svc: svc, root: rootID, prefix: strings.Trim(prefix, "/"),
-		ChunkSize: googleapi.DefaultUploadChunkSize, dirs: map[string]string{"": rootID}}
+		ChunkSize: 8 << 20, dirs: map[string]string{"": rootID}}
 }
 
 // Open uses Application Default Credentials with the drive scope.

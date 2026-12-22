@@ -130,3 +130,18 @@ func TestHelpHidesStateURL(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxFiles(t *testing.T) {
+	for v, want := range map[string]int{"": 5, "12": 12, "0": 0} {
+		t.Setenv("CLOUDSYNC_MAX_FILES", v)
+		if s, err := maxFiles(); err != nil || cap(s) != want {
+			t.Errorf("%q: %d slots, err %v; want %d", v, cap(s), err, want)
+		}
+	}
+	for _, v := range []string{"-1", "x"} {
+		t.Setenv("CLOUDSYNC_MAX_FILES", v)
+		if _, err := maxFiles(); err == nil {
+			t.Errorf("%q was accepted", v)
+		}
+	}
+}

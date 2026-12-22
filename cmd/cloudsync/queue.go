@@ -275,7 +275,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
 			}
-			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Meter: db.RecordTransfer, Left: transferLeft(db),
+			files, err := maxFiles()
+			if err != nil {
+				fmt.Fprintln(stderr, "error:", err)
+				return 2
+			}
+			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
 				MaxRunning: func(org int64) int {
 					if org == pgstate.DefaultOrg {
 						return 0
@@ -311,7 +316,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 			fmt.Fprintln(stderr, "error:", err)
 			return 2
 		}
-		jc := jobs.Config{Workers: *workers, Transfers: *transfers,
+		files, err := maxFiles()
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		jc := jobs.Config{Workers: *workers, Transfers: *transfers, Slots: files,
 			Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
 		if u := os.Getenv("CLOUDSYNC_WEBHOOK_URL"); u != "" {
 			jc.Notify = jobs.NewNotifier(u)

@@ -28,6 +28,7 @@ services:
     env_file: .env
     environment:
       CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
+      GOMEMLIMIT: ${GOMEMLIMIT:-220MiB} # sized for CLOUDSYNC_MAX_FILES=5 on a 1 GB server; raise both together
     ports: ["127.0.0.1:8080:8080"]
     dns: &dns [1.1.1.1, 8.8.8.8] # some home routers refuse queries from Docker's resolver
     depends_on: { db: { condition: service_healthy } }
@@ -42,6 +43,7 @@ services:
     env_file: .env
     environment:
       CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
+      GOMEMLIMIT: ${GOMEMLIMIT:-220MiB} # sized for CLOUDSYNC_MAX_FILES=5 on a 1 GB server; raise both together
     depends_on: { db: { condition: service_healthy }, serve: { condition: service_started } }
     read_only: true
     stop_grace_period: 30s # running copies are paused and saved first

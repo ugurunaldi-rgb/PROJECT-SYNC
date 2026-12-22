@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -67,6 +68,7 @@ type syncWorker struct {
 	openConn  ConnOpener
 	key       KeyFunc
 	transfers int
+	slots     slots.Slots
 	notify    Notifier
 	logf      func(format string, args ...any)
 	active    *sync.Map // ids of the jobs this process runs now
@@ -187,7 +189,7 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 		return nil, err
 	}
 	opts := syncer.Options{State: pair, Cursors: pair, Full: args.Full,
-		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers}
+		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers, Slots: w.slots}
 	if free != nil {
 		opts.MaxBytes = free.Left()
 	}
@@ -315,6 +317,7 @@ func Migrate(ctx context.Context, db *pgstate.DB) error {
 type Config struct {
 	Workers       int           // concurrent pair runs in this process (default 4)
 	Transfers     int           // parallel transfers inside one run (default 4)
+	Slots         slots.Slots   // files copied at one time by all runs together; nil = no limit
 	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
 	OpenConn      ConnOpener    // stored connections; nil = environment credentials only
 	Key           KeyFunc       // encryption keys of pairs with client-side encryption
@@ -337,7 +340,7 @@ func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], 
 	}
 	active := &sync.Map{}
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, key: cfg.Key, transfers: cfg.Transfers,
+	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, key: cfg.Key, transfers: cfg.Transfers, slots: cfg.Slots,
 		notify: cfg.Notify, logf: cfg.Logf, active: active})
 	river.AddWorker(workers, &scheduleWorker{db: db, active: active, after: cfg.StuckAfter, logf: cfg.Logf})
 	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers,

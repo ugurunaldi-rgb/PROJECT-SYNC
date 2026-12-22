@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -94,14 +95,14 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 		c.Saved = ConflictDir + stamp + "/" + c.Key
 		var err error
 		if c.Winner == "source" { // destination version loses
-			_, err = copyAs(ctx, dst, dst, c.dst, c.Saved)
+			_, err = copyAs(ctx, opts.Slots, dst, dst, c.dst, c.Saved)
 			if err == nil && opts.ConflictPolicy == KeepBoth {
-				_, err = copyAs(ctx, dst, src, c.dst, c.Saved)
+				_, err = copyAs(ctx, opts.Slots, dst, src, c.dst, c.Saved)
 			}
 		} else {
-			_, err = copyAs(ctx, src, src, c.src, c.Saved)
+			_, err = copyAs(ctx, opts.Slots, src, src, c.src, c.Saved)
 			if err == nil && opts.ConflictPolicy == KeepBoth {
-				_, err = copyAs(ctx, src, dst, c.src, c.Saved)
+				_, err = copyAs(ctx, opts.Slots, src, dst, c.src, c.Saved)
 			}
 		}
 		if err != nil {
@@ -146,7 +147,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 			if c.Reverse {
 				from, to = dst, src
 			}
-			out, sum, err := transfer(ctx, from, to, c.Object, c.Object.Path)
+			out, sum, err := transfer(ctx, opts.Slots, from, to, c.Object, c.Object.Path)
 			mu.Lock()
 			defer mu.Unlock()
 			k := c.Object.Path
@@ -283,7 +284,7 @@ func winner(s, d provider.Object, policy string) string {
 }
 
 // copyAs streams o from one provider to key on another (or the same) one.
-func copyAs(ctx context.Context, from, to provider.Provider, o provider.Object, key string) (provider.Object, error) {
-	out, _, err := transfer(ctx, from, to, o, path.Clean(key))
+func copyAs(ctx context.Context, s slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, error) {
+	out, _, err := transfer(ctx, s, from, to, o, path.Clean(key))
 	return out, err
 }

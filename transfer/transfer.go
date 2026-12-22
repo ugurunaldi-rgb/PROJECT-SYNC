@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -70,8 +71,9 @@ type Status struct {
 // Manager runs transfers in this process and remembers the latest ones.
 type Manager struct {
 	Open    Opener
-	Workers int // parallel files per transfer (default 4)
-	Keep    int // finished transfers remembered (default 50)
+	Workers int         // parallel files per transfer (default 4)
+	Keep    int         // finished transfers remembered (default 50)
+	Slots   slots.Slots // files copied at one time by all transfers together; nil = no limit
 	// Meter records what a finished transfer moved (billing); may be nil.
 	Meter func(ctx context.Context, bytes, files int64) error
 	Logf  func(format string, args ...any)
@@ -567,6 +569,10 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	}()
 	const attempts = 3
 	for a := 1; ; a++ {
+		release, serr := m.Slots.Acquire(ctx) // not held while waiting for a retry
+		if serr != nil {
+			return false, serr
+		}
 		var rc io.ReadCloser
 		var o provider.Object
 		rc, o, err = f.src.Get(ctx, f.srcKey, nil)
@@ -587,6 +593,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 			}
 			moved = c.c
 		}
+		release()
 		if err == nil {
 			j.copied.Add(moved)
 			if f.size < 0 && j.stored.Load() { // its size cannot tell later that it is complete
