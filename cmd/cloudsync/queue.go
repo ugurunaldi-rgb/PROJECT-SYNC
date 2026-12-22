@@ -56,7 +56,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 	cronExpr := fs.String("cron", "", `pair add: cron schedule instead of --every, e.g. "CRON_TZ=Europe/Istanbul 0 2 * * *"`)
 	full := fs.Bool("full", false, "enqueue: list everything instead of using the delta token")
 	workers := fs.Int("workers", 4, "worker: concurrent pair runs in this process")
-	transfers := fs.Int("transfers", 4, "worker: parallel transfers inside one run")
+	transfers := fs.Int("transfers", 8, "worker: parallel transfers inside one run (at most 4 of big files)")
 	addr := fs.String("addr", ":8080", "serve: listen address")
 	insecure := fs.Bool("insecure-http", false, "serve: allow session cookies over plain HTTP (local development only)")
 	role := fs.String("role", "viewer", "user add: admin, operator or viewer")

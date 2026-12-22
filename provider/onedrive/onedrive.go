@@ -21,6 +21,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -407,7 +408,8 @@ func (s *Store) uploadSession(ctx context.Context, p string, r io.Reader, size i
 		map[string]string{"If-Match": ifMatch}, &sess); err != nil {
 		return provider.Object{}, err
 	}
-	chunk := max(s.ChunkSize/chunkUnit, 1) * chunkUnit
+	chunk, release := readahead.Grow(max(s.ChunkSize/chunkUnit, 1)*chunkUnit, size)
+	defer release()
 	buf := make([]byte, chunk)
 	for off := int64(0); off < size; {
 		n, err := io.ReadFull(r, buf[:min(chunk, size-off)])

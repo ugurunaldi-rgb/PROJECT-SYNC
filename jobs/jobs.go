@@ -68,7 +68,7 @@ type syncWorker struct {
 	openConn  ConnOpener
 	key       KeyFunc
 	transfers int
-	slots     slots.Slots
+	slots     *slots.Slots
 	notify    Notifier
 	logf      func(format string, args ...any)
 	active    *sync.Map // ids of the jobs this process runs now
@@ -317,7 +317,7 @@ func Migrate(ctx context.Context, db *pgstate.DB) error {
 type Config struct {
 	Workers       int           // concurrent pair runs in this process (default 4)
 	Transfers     int           // parallel transfers inside one run (default 4)
-	Slots         slots.Slots   // files copied at one time by all runs together; nil = no limit
+	Slots         *slots.Slots  // files copied at one time by all runs together; nil = no limit
 	ScheduleEvery time.Duration // scheduler period (default 30s); <0 disables it
 	OpenConn      ConnOpener    // stored connections; nil = environment credentials only
 	Key           KeyFunc       // encryption keys of pairs with client-side encryption

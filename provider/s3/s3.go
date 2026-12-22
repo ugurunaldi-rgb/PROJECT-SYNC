@@ -25,8 +25,12 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/netguard"
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
+
+// partSize is what the transfer manager uses by default.
+const partSize = 8 << 20
 
 type Store struct {
 	client *s3.Client
@@ -84,7 +88,8 @@ func New(client *s3.Client, bucket, prefix string) *Store {
 	tm := transfermanager.New(client, func(o *transfermanager.Options) {
 		o.RequestChecksumCalculation = client.Options().RequestChecksumCalculation
 		o.MultipartUploadThreshold = singlePut
-		// Parts wait in memory: one at a time per file, as several files are copied at once.
+		o.PartSizeBytes = partSize
+		// Parts wait in memory: one at a time per file (Put adds one when there is room).
 		o.Concurrency = 1
 	})
 	return &Store{client: client, tm: tm, bucket: bucket, prefix: prefix}
@@ -277,7 +282,10 @@ func (s *Store) Put(ctx context.Context, path string, r io.Reader, meta provider
 	if s.KMSKeyID != "" {
 		in.SSEKMSKeyID = aws.String(s.KMSKeyID)
 	}
+	parts, release := readahead.Grow(partSize, meta.Size)
+	defer release()
 	if _, err := s.tm.UploadObject(ctx, in, func(o *transfermanager.Options) {
+		o.Concurrency = int(parts / partSize) // a second part uploads while the first is being stored
 		if s.maxParts > 0 {
 			o.MaxUploadParts = s.maxParts
 		}

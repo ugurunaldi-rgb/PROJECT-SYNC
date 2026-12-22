@@ -2,6 +2,7 @@ package syncer_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,9 +23,10 @@ func TestSlots(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, dst := memory.New(), memory.New()
-			put(t, src, "a", "1", "b", "2")
+			one, two := strings.Repeat("1", slots.Small+1), strings.Repeat("2", slots.Small+1)
+			put(t, src, "a", one, "b", two)
 			s := slots.New(1)
-			release, _ := s.Acquire(context.Background())
+			release, _ := s.Acquire(context.Background(), -1)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 			defer cancel()
 			if res, err := run(ctx, src, dst, syncer.Options{MaxDelete: -1, Slots: s}); err == nil && len(res.Copied) > 0 {

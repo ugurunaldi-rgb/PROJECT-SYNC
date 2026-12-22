@@ -30,6 +30,7 @@ services:
       CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
       GOMEMLIMIT: ${GOMEMLIMIT:-220MiB} # sized for CLOUDSYNC_MAX_FILES=5 on a 1 GB server; raise both together
     ports: ["127.0.0.1:8080:8080"]
+    sysctls: &sysctls { net.ipv4.tcp_slow_start_after_idle: 0 } # keep full speed between upload chunks
     dns: &dns [1.1.1.1, 8.8.8.8] # some home routers refuse queries from Docker's resolver
     depends_on: { db: { condition: service_healthy } }
     read_only: true
@@ -39,6 +40,7 @@ services:
   worker:
     image: ${CLOUDSYNC_IMAGE:-cloudsync:latest}
     command: ["worker", "--workers", "4"]
+    sysctls: *sysctls
     dns: *dns
     env_file: .env
     environment:

@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
@@ -25,9 +27,9 @@ func freeTransfers() (int, error) {
 }
 
 // maxFiles reads CLOUDSYNC_MAX_FILES: how many files this process copies at one
-// time for all tenants together (default 5, 0 = no cap). Each file holds up to
-// about 30 MB of upload chunks, so the cap is what keeps a small server alive.
-func maxFiles() (slots.Slots, error) {
+// time for all tenants together (default 5, 0 = no cap), and twice as many small
+// ones. Each big file holds up to about 30 MB of upload chunks, so the cap is what keeps a small server alive.
+func maxFiles() (*slots.Slots, error) {
 	v := os.Getenv("CLOUDSYNC_MAX_FILES")
 	if v == "" {
 		return slots.New(5), nil
@@ -37,6 +39,29 @@ func maxFiles() (slots.Slots, error) {
 		return nil, fmt.Errorf("CLOUDSYNC_MAX_FILES must be a whole number (0 = no cap), not %q", v)
 	}
 	return slots.New(n), nil
+}
+
+// bufferBudget reads CLOUDSYNC_BUFFER_MB: memory of this process that makes
+// copies faster by reading ahead and sending bigger chunks (default 48, 0 = none).
+func bufferBudget() (*readahead.Budget, error) {
+	v := os.Getenv("CLOUDSYNC_BUFFER_MB")
+	if v == "" {
+		return readahead.NewBudget(readahead.DefaultBudget), nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return nil, fmt.Errorf("CLOUDSYNC_BUFFER_MB must be a whole number (0 = none), not %q", v)
+	}
+	return readahead.NewBudget(int64(n) << 20), nil
+}
+
+// tuneHTTP keeps enough connections open for all parallel copies: by default Go
+// keeps two per server and pays a new TLS handshake for every other request.
+func tuneHTTP() {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		t.MaxIdleConnsPerHost = 32
+		t.WriteBufferSize, t.ReadBufferSize = 64<<10, 64<<10
+	}
 }
 
 // transferLeft adapts the tenant's monthly allowance to transfer.Manager.Left.
