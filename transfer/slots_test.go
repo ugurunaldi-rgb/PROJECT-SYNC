@@ -32,6 +32,7 @@ func TestSlotsShared(t *testing.T) {
 	m, c, _ := setup()
 	slow := &slowPut{Provider: c["b"]}
 	c["b"] = slow
+	m.Meter = nil // the test one is not made for several transfers at one time
 	m.Slots = slots.New(3)
 	var ids []string
 	for i := range 5 {
