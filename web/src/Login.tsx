@@ -3,6 +3,7 @@ import { link } from "./nav";
 import "./landing.css";
 import QRCode from "qrcode";
 import { api, type Me } from "./api";
+import { BrandLogo, brandById, readPicked } from "./brands";
 import LangSwitch from "./LangSwitch";
 import { t, type Key } from "./i18n";
 
@@ -16,9 +17,28 @@ const signInErrors: Record<string, Key> = {
   disabled: "This user is disabled. Ask your admin.",
 };
 
+const RouteArrow = () => (
+  <svg width="34" height="12" viewBox="0 0 34 12" fill="none" stroke="#3fdc86" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 6h30M27 2l4.5 4-4.5 4" /></svg>
+);
+
+// The sign-in providers' own marks, as their guidelines ask on such buttons.
+const SignInLogo = ({ of }: { of: "google" | "microsoft" }) => (
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+    {of === "microsoft" ? <><path fill="#f25022" d="M2 2h9.500v9.500H2z" /><path fill="#7fba00" d="M12.500 2H22v9.500h-9.500z" /><path fill="#00a4ef" d="M2 12.500h9.500V22H2z" /><path fill="#ffb900" d="M12.500 12.500H22V22h-9.500z" /></> : (
+      <>
+        <path fill="#4285f4" d="M23 12.300c0-.8-.1-1.500-.2-2.300H12v4.500h6.200a5.300 5.300 0 0 1-2.300 3.500v2.900h3.700c2.200-2 3.400-5 3.400-8.600z" />
+        <path fill="#34a853" d="M12 23.500c3.100 0 5.700-1 7.600-2.800l-3.700-2.900a6.900 6.900 0 0 1-10.300-3.600H1.800v3a11.500 11.500 0 0 0 10.200 6.300z" />
+        <path fill="#fbbc04" d="M5.600 14.200a6.900 6.900 0 0 1 0-4.400v-3H1.800a11.500 11.500 0 0 0 0 10.400z" />
+        <path fill="#ea4335" d="M12 5.100c1.700 0 3.200.6 4.400 1.700l3.300-3.300A11.500 11.500 0 0 0 1.800 6.800l3.800 3A6.900 6.900 0 0 1 12 5.100z" />
+      </>
+    )}
+  </svg>
+);
+
 // AuthPage is the public sign-in and sign-up screen.
 export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (me: Me) => void }) {
   const signup = mode === "signup";
+  const [picked] = useState(readPicked);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [type, setType] = useState<"personal" | "company">("personal");
@@ -57,8 +77,9 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
   return (
     <AuthShell>
       <form className="auth-card" onSubmit={submit}>
-        <h1>{signup ? t("Create your free account") : t("Welcome back")}</h1>
-        <p className="muted">{signup ? t("Get started in a minute. No credit card required.") : t("Sign in to access your clouds.")}</p>
+        {signup && picked && <p className="route" aria-label={`${brandById(picked.from)!.name} → ${brandById(picked.to)!.name}`}><BrandLogo id={picked.from} size={30} /><RouteArrow /><BrandLogo id={picked.to} size={30} /> <span>{t("Ready to move")}</span></p>}
+        <h1>{signup ? picked ? t("Last step: open your account") : t("Create your free account") : t("Welcome back")}</h1>
+        <p className="muted">{signup ? t("Free. We don't ask for a card.") : t("Sign in to access your clouds.")}</p>
         {signup && (
           <div className="seg" role="radiogroup" aria-label={t("Account type")}>
             <button type="button" className={type === "personal" ? "on" : ""} onClick={() => setType("personal")}>{t("Personal")}</button>
@@ -70,8 +91,8 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
         )}
         {(providers.google || providers.microsoft) && (
           <>
-            {providers.google && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("google")}>{t("Continue with Google")}</button>}
-            {providers.microsoft && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("microsoft")}>{t("Continue with Microsoft")}</button>}
+            {providers.google && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("google")}><SignInLogo of="google" />{t("Continue with Google")}</button>}
+            {providers.microsoft && <button type="button" className="btn ghost" disabled={busy} onClick={() => signInWith("microsoft")}><SignInLogo of="microsoft" />{t("Continue with Microsoft")}</button>}
             <p className="or">{t("or with your email")}</p>
           </>
         )}
@@ -81,7 +102,7 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
             value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn primary" disabled={busy}>{signup ? t("Create account") : t("Sign in")}</button>
+        <button type="submit" className="btn sun" disabled={busy}>{signup ? t("Create account") : t("Sign in")}</button>
         <p className="switch">
           {signup ? <>{t("Already have an account?")} <a {...link("/login")}>{t("Sign in")}</a></> : <>{t("Don't have an account?")} <a {...link("/signup")}>{t("Sign up free")}</a></>}
         </p>
@@ -94,14 +115,10 @@ export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="auth-page">
       <aside className="auth-side">
-        <a className="brand" {...link("/")}><span className="brand-mark" aria-hidden>⇄</span> {t("PROJECT SYNC")}</a>
-        <div>
-          <h2>{t("All your clouds in one place.")}</h2>
-          <p>{t("Drag and drop files between OneDrive, Google Drive, Amazon S3, and more. We never store your files.")}</p>
-        </div>
-        <p className="small">{t("Secure connection · Optional two-factor authentication")}</p>
+        <h2>{t("Our promise to early members")}</h2>
+        <p>{t("Free today. If paid plans come later, the first members keep a discount for life.")}</p>
       </aside>
-      <main className="auth-main">{children}<LangSwitch /></main>
+      <main className="auth-main"><a className="brand" {...link("/")}><span className="brand-mark" aria-hidden>⇄</span> {t("PROJECT SYNC")}</a>{children}<LangSwitch /></main>
     </div>
   );
 }
@@ -160,7 +177,7 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
           onChange={(e) => setCode(e.target.value)} autoFocus required />
       </label>
       {error && <p className="error">{error}</p>}
-      <button type="submit" className="btn primary" disabled={busy}>{t("Verify")}</button>
+      <button type="submit" className="btn sun" disabled={busy}>{t("Verify")}</button>
       <button type="button" className="link" onClick={onCancel}>{t("Sign in with a different account")}</button>
     </form>
     </AuthShell>

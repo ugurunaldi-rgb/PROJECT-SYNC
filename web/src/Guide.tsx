@@ -9,7 +9,7 @@ const closedKey = "ps-guide-closed";
 const closed = () => { try { return localStorage.getItem(closedKey) === "1"; } catch { return false; } };
 const close = () => { try { localStorage.setItem(closedKey, "1"); } catch { /* private window: shown again next time */ } };
 
-export default function Guide({ at, onTab }: { at: "files" | "clouds"; onTab: (t: "files" | "clouds") => void }) {
+export default function Guide({ onTab }: { onTab: (t: "files" | "clouds") => void }) {
   const [hidden, setHidden] = useState(closed);
   const [s, setS] = useState<{ clouds: number; moved: boolean; started: boolean } | null>(null);
   const load = useCallback(() => {
@@ -28,7 +28,7 @@ export default function Guide({ at, onTab }: { at: "files" | "clouds"; onTab: (t
   const steps: { title: Key; text: Key; tab: "files" | "clouds"; button: Key }[] = [
     { title: "Connect your first cloud", text: "Sign in on the cloud's own page. We never see your password.", tab: "clouds", button: "Choose a cloud" },
     { title: "Connect a second one", text: "Files go straight from one to the other.", tab: "clouds", button: "Choose a cloud" },
-    { title: "Send your first file", text: at === "files" ? "Open both clouds below. Drag a file onto a folder in the other cloud, or tick it and press Send." : "Pick a file in one cloud and send it to the other.", tab: "files", button: "Go to Files" },
+    { title: "Send your first file", text: "Tick a file on the left, choose a folder on the right and press Move.", tab: "files", button: "Go to Files" },
   ];
   const hide = () => { close(); setHidden(true); };
   return (
@@ -45,7 +45,7 @@ export default function Guide({ at, onTab }: { at: "files" | "clouds"; onTab: (t
               <div>
                 <strong>{t(x.title)}</strong>
                 {i < step ? <span className="sr-only"> {t("(done)")}</span> : <p>{t(x.text)}</p>}
-                {i === step && x.tab !== at && <button onClick={() => onTab(x.tab)}>{t(x.button)}</button>}
+                {i === step && x.tab !== "clouds" && <button onClick={() => onTab(x.tab)}>{t(x.button)}</button>}
               </div>
             </li>
           ))}

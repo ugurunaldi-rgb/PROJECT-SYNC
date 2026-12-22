@@ -78,11 +78,11 @@ export function routeText(r: Route, lang: Lang) {
       title: `${a} → ${b}: dosya taşıma ve senkron | PROJECT SYNC`,
       description: `${a} dosyalarınızı bilgisayarınıza indirmeden ${b} hesabına kopyalayın ya da iki klasörü zamanlanmış senkronla eşit tutun. Şimdilik ücretsiz.`,
       h1: `${a} dosyalarını ${b} hesabına taşıyın`,
-      p: `Klasörü seçin, ${b} üzerine bırakın. Dosyalar bilgisayarınıza inmeden buluttan buluta gider; asılları ${a} içinde kalır.`,
+      p: `Solda klasörü, sağda hedefi seçin, Taşı düğmesine basın. Dosyalar bilgisayarınıza inmeden buluttan buluta gider; asılları ${a} içinde kalır.`,
       stepsTitle: "Üç adımda", steps: [["İki hesabı bağlayın", `${r.from.connect.tr} ${r.to.connect.tr}`],
-        ["Klasörü gönderin", `${a} içindeki dosya ya da klasörü ${b} klasörüne sürükleyin. Telefonda seçip Gönder'e dokunun.`],
+        ["Klasörü gönderin", `Solda ${a} dosya ya da klasörünü, sağda ${b} klasörünü seçip Taşı düğmesine basın.`],
         ["İsterseniz eşit tutun", "Klasörler sık değişiyorsa saatlik, günlük ya da kendi takviminize göre senkron kurun."]],
-      notesTitle: "Bilmeniz gerekenler", notes: [...notes, `Sürükle-bırak kopyada ${b} içinde aynı adda farklı bir dosya varsa üzerine yazılmaz; yenisi "ad (2)" olarak kaydedilir.`],
+      notesTitle: "Bilmeniz gerekenler", notes: [...notes, `Taşırken ${b} içinde aynı adda farklı bir dosya varsa üzerine yazılmaz; yenisi "ad (2)" olarak kaydedilir.`],
       others: "Diğer yönler",
     };
   }
@@ -90,11 +90,11 @@ export function routeText(r: Route, lang: Lang) {
     title: `Move files from ${a} to ${b} | PROJECT SYNC`,
     description: `Copy files and folders from ${a} to ${b} without downloading them, or keep two folders in sync on a schedule. Free for now.`,
     h1: `Move files from ${a} to ${b}`,
-    p: `Pick a folder and drop it on ${b}. Files go from cloud to cloud without passing through your computer, and the originals stay in ${a}.`,
+    p: `Pick a folder on the left, its new place on the right, and press Move. Files go from cloud to cloud without passing through your computer, and the originals stay in ${a}.`,
     stepsTitle: "Three steps", steps: [["Connect both accounts", `${r.from.connect.en} ${r.to.connect.en}`],
-      ["Send the folder", `Drag a file or folder from ${a} onto a folder in ${b}. On a phone, select it and tap Send.`],
+      ["Send the folder", `Tick a file or folder in ${a} on the left, choose a folder in ${b} on the right and press Move.`],
       ["Keep them in sync, if you like", "If the folder changes often, set up a sync that runs hourly, daily or on your own schedule."]],
-    notesTitle: "Good to know", notes: [...notes, `In a drag-and-drop copy, a different file with the same name in ${b} is not overwritten; the new one is saved as "name (2)".`],
+    notesTitle: "Good to know", notes: [...notes, `When you move files, a different file with the same name in ${b} is not overwritten; the new one is saved as "name (2)".`],
     others: "Other routes",
   };
 }

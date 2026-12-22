@@ -1,4 +1,4 @@
-import { Cloud, Doc } from "./RouteDemo";
+import { Cloud, Doc } from "./Drawings";
 import { Footer, Header, useHead } from "./Landing";
 import { langOf, texts } from "./landingText";
 import { link } from "./nav";
@@ -42,7 +42,7 @@ export default function RoutePage({ route, path, signedIn }: { route: Route; pat
             </svg>
           </div>
         </section>
-        <section className="band ink">
+        <section className="band">
           <h2>{t.stepsTitle}</h2>
           <ol className="line-steps three">{t.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}</ol>
         </section>
