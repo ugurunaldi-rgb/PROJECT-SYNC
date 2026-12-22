@@ -120,6 +120,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	}
 	res.Plan.Conflicts = conflicts
 
+	share := opts.Slots.PerRun(bigFiles)
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -147,7 +148,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 			if c.Reverse {
 				from, to = dst, src
 			}
-			out, sum, err := transfer(ctx, opts.Slots, from, to, c.Object, c.Object.Path)
+			out, sum, err := transfer(ctx, share, from, to, c.Object, c.Object.Path)
 			mu.Lock()
 			defer mu.Unlock()
 			k := c.Object.Path
@@ -284,7 +285,7 @@ func winner(s, d provider.Object, policy string) string {
 }
 
 // copyAs streams o from one provider to key on another (or the same) one.
-func copyAs(ctx context.Context, s slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, error) {
+func copyAs(ctx context.Context, s *slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, error) {
 	out, _, err := transfer(ctx, s, from, to, o, path.Clean(key))
 	return out, err
 }

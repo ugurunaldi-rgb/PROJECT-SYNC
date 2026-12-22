@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
@@ -71,9 +72,9 @@ type Status struct {
 // Manager runs transfers in this process and remembers the latest ones.
 type Manager struct {
 	Open    Opener
-	Workers int         // parallel files per transfer (default 4)
-	Keep    int         // finished transfers remembered (default 50)
-	Slots   slots.Slots // files copied at one time by all transfers together; nil = no limit
+	Workers int          // parallel files per transfer (default 8, at most bigFiles big ones)
+	Keep    int          // finished transfers remembered (default 50)
+	Slots   *slots.Slots // files copied at one time by all transfers together; nil = no limit
 	// Meter records what a finished transfer moved (billing); may be nil.
 	Meter func(ctx context.Context, bytes, files int64) error
 	Logf  func(format string, args ...any)
@@ -136,7 +137,10 @@ func (j *job) update(f func(*Status)) {
 	j.mu.Unlock()
 }
 
-const maxErrors = 20
+const (
+	maxErrors = 20
+	bigFiles  = 4 // big files that one transfer copies at one time
+)
 
 func (j *job) fail(key string, err error) {
 	j.update(func(s *Status) {
@@ -492,9 +496,10 @@ func (j *job) takeBefore() bool {
 func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, files []file) {
 	workers := m.Workers
 	if workers <= 0 {
-		workers = 4
+		workers = 8
 	}
 	ch := make(chan file)
+	share := m.Slots.PerRun(bigFiles)
 	full, stop := context.WithCancel(ctx) // ends when the limit is reached
 	defer stop()
 	var once sync.Once
@@ -505,7 +510,7 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 			defer wg.Done()
 			for f := range ch {
 				j.update(func(s *Status) { s.Current = f.display })
-				skipped, err := m.copyFile(ctx, j, dst, f)
+				skipped, err := m.copyFile(ctx, j, dst, f, share)
 				var over errLimit
 				switch {
 				case errors.As(err, &over): // one message, not one per file
@@ -552,7 +557,7 @@ func (c *counter) Read(p []byte) (int, error) {
 
 // copyFile streams one file. An identical file (same size) at the target is
 // skipped; a different one is kept and the copy gets a " (2)" style name.
-func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f file) (skipped bool, err error) {
+func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f file, s *slots.Slots) (skipped bool, err error) {
 	key, same, err := m.keyFor(ctx, j, dst, f)
 	if err != nil || same {
 		return same, err
@@ -567,15 +572,15 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		j.claim.Add(moved - max(f.size, 0))
 	}()
-	const attempts = 3
+	attempts := 3
 	for a := 1; ; a++ {
-		release, serr := m.Slots.Acquire(ctx) // not held while waiting for a retry
+		release, serr := s.Acquire(ctx, f.size) // not held while waiting for a retry
 		if serr != nil {
 			return false, serr
 		}
 		var rc io.ReadCloser
 		var o provider.Object
-		rc, o, err = f.src.Get(ctx, f.srcKey, nil)
+		rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
 		if err == nil {
 			size := f.size
 			if o.Size >= 0 && o.Size != size {
@@ -600,16 +605,19 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 				m.setName(ctx, j, f.dstKey, Name{Key: key, Done: true})
 			}
 		}
-		if err == nil || a == attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
+		var rl *provider.RateLimitedError
+		if errors.As(err, &rl) {
+			attempts = 8 // the cloud only asks to slow down
+		}
+		if err == nil || a >= attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err
 		}
 		wait := time.Duration(a) * 2 * time.Second
-		var rl *provider.RateLimitedError
-		if errors.As(err, &rl) && rl.RetryAfter > wait {
+		if rl != nil && rl.RetryAfter > wait {
 			wait = rl.RetryAfter
 		}
 		select {
-		case <-time.After(wait):
+		case <-time.After(m.every(wait)):
 		case <-ctx.Done():
 			return false, ctx.Err()
 		}

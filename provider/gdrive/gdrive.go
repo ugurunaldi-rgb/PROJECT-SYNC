@@ -21,6 +21,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -368,7 +369,12 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.Pu
 	if meta.IfMatch != "" && (existing == nil || strconv.FormatInt(existing.Version, 10) != meta.IfMatch) {
 		return provider.Object{}, fmt.Errorf("%w: %s changed", provider.ErrConflict, p)
 	}
-	mopts := []googleapi.MediaOption{googleapi.ChunkSize(s.ChunkSize)}
+	chunk, release := readahead.Grow(int64(s.ChunkSize), meta.Size)
+	defer release()
+	if meta.Size >= 0 { // the client takes a whole chunk of memory even for a tiny file
+		chunk = min(chunk, meta.Size+1)
+	}
+	mopts := []googleapi.MediaOption{googleapi.ChunkSize(int(chunk))}
 	if meta.ContentType != "" {
 		mopts = append(mopts, googleapi.ContentType(meta.ContentType))
 	}

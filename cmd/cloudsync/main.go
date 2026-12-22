@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
@@ -32,6 +33,13 @@ const version = "0.1.0"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	tuneHTTP()
+	budget, err := bufferBudget()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(2)
+	}
+	readahead.Shared = budget
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, open))
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestSlotsShared(t *testing.T) {
 	for i := range 5 {
 		dir := fmt.Sprintf("d%d", i)
 		for j := range 6 {
-			put(t, c["a"], fmt.Sprintf("%s/%d.txt", dir, j), "x")
+			put(t, c["a"], fmt.Sprintf("%s/%d.txt", dir, j), strings.Repeat("x", slots.Small+1))
 		}
 	}
 	for i := range 5 {
@@ -62,9 +63,9 @@ func TestSlotsShared(t *testing.T) {
 // A transfer waiting for a slot can be canceled.
 func TestCancelWaiting(t *testing.T) {
 	m, c, _ := setup()
-	put(t, c["a"], "x.txt", "x")
+	put(t, c["a"], "x.txt", strings.Repeat("x", slots.Small+1))
 	m.Slots = slots.New(1)
-	if _, err := m.Slots.Acquire(context.Background()); err != nil {
+	if _, err := m.Slots.Acquire(context.Background(), -1); err != nil {
 		t.Fatal(err)
 	}
 	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "x.txt"}}}, "u")

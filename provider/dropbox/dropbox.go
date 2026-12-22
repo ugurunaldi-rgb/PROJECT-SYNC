@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -380,7 +381,9 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 		err := s.contentJSON(ctx, "/files/upload", s.commit(p, pm.IfMatch), r, pm.Size, &m)
 		return s.object(m), err
 	}
-	buf := make([]byte, s.ChunkSize)
+	chunk, release := readahead.Grow(s.ChunkSize, pm.Size)
+	defer release()
+	buf := make([]byte, chunk)
 	n, err := io.ReadFull(r, buf)
 	if err == io.EOF || err == io.ErrUnexpectedEOF {
 		err = s.contentJSON(ctx, "/files/upload", s.commit(p, pm.IfMatch), bytes.NewReader(buf[:n]), int64(n), &m)
