@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import { api, browsable, type Access, type Connection, type Role, type User } from "./api";
-import { kindLabel } from "./Connections";
+import { connLabel } from "./Connections";
 import { t, type Key } from "./i18n";
 
 const ROLES: { value: Role; label: Key }[] = [
@@ -35,7 +35,7 @@ function AccessEditor({ user, conns, onSaved, onError }: { user: User; conns: Co
             const a = rows[c.name];
             return (
               <tr key={c.name}>
-                <td>{c.name}<div className="muted small">{t(kindLabel[c.kind])}</div></td>
+                <td>{c.name}<div className="muted small">{connLabel(c)}</div></td>
                 <td>
                   <select value={a?.level ?? ""} onChange={(e) => set(c.name, e.target.value ? { connection: c.name, level: e.target.value as Access["level"], root: a?.root ?? "" } : null)}>
                     <option value="">{t("No access")}</option>

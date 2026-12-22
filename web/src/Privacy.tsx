@@ -16,7 +16,7 @@ export default function Privacy() {
       <main className="legal">
         <h1>Privacy policy</h1>
         <p className="fine">Last updated {updated}</p>
-        <p>PROJECT SYNC moves and synchronizes files between the cloud storage accounts you connect (for example OneDrive, Google Drive, Dropbox, Box, Amazon S3 or your own FTP/SFTP server). This policy explains what we store, why, and how to delete it. It applies to the website, the web app and the PROJECT SYNC apps for Android and iOS.</p>
+        <p>PROJECT SYNC moves and synchronizes files between the cloud storage accounts you connect (for example OneDrive, Google Drive, Dropbox, Box, Amazon S3 and other S3-compatible storage, or your own Nextcloud, WebDAV or FTP/SFTP server). This policy explains what we store, why, and how to delete it. It applies to the website, the web app and the PROJECT SYNC apps for Android and iOS.</p>
 
         <h2>Your files</h2>
         <p>File contents stream from one of your clouds to another through our servers and are never stored by us. We keep only metadata needed to sync: file and folder names and paths, sizes, modification times and checksums, so that the next run copies only what changed.</p>

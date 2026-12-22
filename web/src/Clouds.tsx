@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLive } from "./live";
-import { api, browsable, can, signInKind, type Connection, type Role } from "./api";
-import { kindLabel } from "./Connections";
-import { go } from "./nav";
+import { api, browsable, can, checkable, signInKind, type Connection, type Role } from "./api";
+import { connLabel } from "./Connections";
+import { connBrand } from "./CloudLogo";
 import ServerForm from "./ServerForm";
+import StorageForm from "./StorageForm";
 import { t } from "./i18n";
 
 // Customer-facing "My clouds": connect a cloud by signing in, see health, reconnect.
@@ -13,8 +14,6 @@ const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string
   { id: "dropbox", label: "Dropbox", color: "#0061ff", base: "Dropbox" },
   { id: "box", label: "Box", color: "#0061d5", base: "Box" },
 ];
-
-const color: Record<string, string> = { onedrive_oauth: "#0078d4", onedrive_app: "#038387", gdrive_oauth: "#1fa463", dropbox_oauth: "#0061ff", box_oauth: "#0061d5", s3_keys: "#ff9900", s3_role: "#ff9900", azblob_connstr: "#0089d6", ftp_login: "#6e7781", sftp_login: "#24292f" };
 
 export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [list, setList] = useState<Connection[] | null>(null);
@@ -65,6 +64,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     }
   };
 
+  const added = (n: string) => { setNotice(t("\"{name}\" is connected. You can now see it on the Files screen.", { name: n })); load(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const operate = can.operate(role);
   return (
     <>
@@ -78,10 +78,10 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
             {list.map((c) => (
               <div key={c.name} className="cloud-card">
                 <div className="cloud-head">
-                  <span className="cloud-dot" style={{ background: color[c.kind] ?? "#64748b" }} />
+                  <span className="cloud-dot" style={{ background: connBrand(c).color }} />
                   <div>
                     <strong>{c.name}</strong>
-                    <div className="muted small">{t(kindLabel[c.kind])}{c.meta.account ? ` · ${c.meta.account}` : ""}</div>
+                    <div className="muted small">{connLabel(c)}{c.meta.account ? ` · ${c.meta.account}` : ""}</div>
                   </div>
                 </div>
                 <div className="cloud-foot">
@@ -91,7 +91,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                   {c.access === "read" && <span className="badge">{t("view only")}</span>}
                   <span className="spacer" />
                   {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>{t("Reconnect")}</button>}
-                  {operate && (c.kind === "ftp_login" || c.kind === "sftp_login") && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>{t("Test")}</button>}
+                  {operate && !(c.kind in signInKind) && checkable(c) && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>{t("Test")}</button>}
                   {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>{t("Remove")}</button>}
                 </div>
               </div>
@@ -116,14 +116,13 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
             })}
           </div>
           {can.manage(role) && list && (
-            <details className="server-add">
-              <summary>{t("Connect an FTP / SFTP server")}</summary>
-              <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(t("\"{name}\" is connected. You can now see it on the Files screen.", { name: n })); load(); }} />
-            </details>
-          )}
-          {can.manage(role) && (
-            <p className="hint">{t("To connect Amazon S3, Azure Blob, or Google Cloud Storage with an access key, go to")}{" "}
-              <button className="link" onClick={() => go("/admin?tab=connections")}>{t("Admin panel → Connections")}</button>.</p>
+            <>
+              <StorageForm taken={list.map((c) => c.name)} onAdded={added} />
+              <details className="server-add">
+                <summary>{t("Connect an FTP / SFTP server")}</summary>
+                <ServerForm taken={list.map((c) => c.name)} onAdded={added} />
+              </details>
+            </>
           )}
         </section>
       )}

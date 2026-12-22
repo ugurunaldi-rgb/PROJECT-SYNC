@@ -229,6 +229,7 @@ func TestOneDriveOAuthConnection(t *testing.T) {
 
 func TestS3KeysConnection(t *testing.T) {
 	m, _ := setup(t)
+	m.AllowPrivateHosts = true // the fake S3 is on loopback
 	ctx := context.Background()
 	endpoint := aws.ToString(s3fake.Client(t, "bkt").Options().BaseEndpoint)
 	c, err := m.Create(ctx, connections.Input{Name: name(t), Kind: connections.S3Keys, Meta: map[string]string{"region": "us-east-1"},

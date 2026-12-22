@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
 import { formatBytes } from "./Usage";
-import { kindLabel } from "./Connections";
-import { CloudBadge, brandOf } from "./CloudLogo";
+import { connLabel } from "./Connections";
+import { CloudBadge, connBrand } from "./CloudLogo";
 import { locale, rich, t, tServer, type Key } from "./i18n";
 
 // The Files screen is a map of the user's clouds: each connection is a cloud
@@ -573,16 +573,16 @@ export default function Files({ role, onError }: { role: Role; onError: (e: unkn
             const rootLoc = { conn: c.name, path: root };
             const sp = spaces[c.name];
             const rs = sizes[keyOf(c.name, root)];
-            const b = brandOf(c.kind);
+            const b = connBrand(c);
             const drops = operate ? dropHandlers(rootLoc) : {};
             const flowing = transfers.some((t) => !t.finished && (t.request.source_connection === c.name || t.request.destination_connection === c.name));
             return (
               <div key={c.name} className={"cloud-col" + (isOpen ? " open" : "")} style={{ ["--brand" as string]: b.color, ["--tint" as string]: b.tint }}>
                 <div ref={reg(cloudKey(c.name))} onMouseEnter={() => hoverIn(c.name, root, spaces[c.name] === null)} onMouseLeave={hoverOut} className={"cloud-head" + (isOver(rootLoc) ? " over" : "") + (flowing ? " flowing" : "")} {...drops}>
                   <button className="cloud-btn" onClick={() => toggleCloud(c)} aria-expanded={isOpen} title={isOpen ? t("Close") : t("Open")}>
-                    <CloudBadge kind={c.kind} active={isOpen || isOver(rootLoc)} />
+                    <CloudBadge conn={c} active={isOpen || isOver(rootLoc)} />
                     <span className="cloud-name">{c.name}</span>
-                    <span className="muted small">{t(kindLabel[c.kind])}{c.access === "read" && " · " + t("view only")}{root && ` · ${baseName(root)}`}</span>
+                    <span className="muted small">{connLabel(c)}{c.access === "read" && " · " + t("view only")}{root && ` · ${baseName(root)}`}</span>
                   </button>
                   {sp ? (
                     <div className="quota" title={spaceText(sp)}>

@@ -1,3 +1,6 @@
+import { serviceOf, type Service } from "./services";
+import type { Connection } from "./api";
+
 // Cloud-shaped badges with each provider's mark, for the Files cloud map.
 
 export const brand: Record<string, { color: string; tint: string }> = {
@@ -11,9 +14,25 @@ export const brand: Record<string, { color: string; tint: string }> = {
   azblob_connstr: { color: "#0078d4", tint: "#e6f2fb" },
   ftp_login: { color: "#57606a", tint: "#f0f2f4" },
   sftp_login: { color: "#1a7f37", tint: "#e9f7ee" },
+  webdav_login: { color: "#57606a", tint: "#f0f2f4" },
 };
 const fallback = { color: "#57606a", tint: "#f0f2f4" };
-export const brandOf = (kind?: string) => (kind && brand[kind]) || fallback;
+const brandOf = (kind?: string) => (kind && brand[kind]) || fallback;
+export const connBrand = (c: Connection) => {
+  const s = serviceOf(c);
+  return s ? { color: s.color, tint: `color-mix(in srgb, ${s.color} 10%, white)` } : brandOf(c.kind);
+};
+
+// Services without a drawing of their own: a disc with their initials.
+export function ServiceMark({ service: s }: { service: Service }) {
+  if (s.id === "aws" || s.id === "azure" || s.id === "gcs") return <Mark kind={s.kind} />;
+  return (
+    <g>
+      <circle cx="12" cy="12" r="11" fill={s.color} />
+      <text x="12" y={s.short.length > 2 ? 15 : 16} textAnchor="middle" fontSize={s.short.length > 2 ? 8.5 : 11} fontWeight="700" fontFamily="Arial, sans-serif" fill="#fff">{s.short}</text>
+    </g>
+  );
+}
 
 // The provider mark, drawn in a 24x24 box.
 export function Mark({ kind }: { kind?: string }) {
@@ -85,12 +104,13 @@ export function Mark({ kind }: { kind?: string }) {
 const cloudPath = "M30 76C14 76 5 64 9 51c3-10 12-15 21-14 2-16 17-27 33-25 13 1 22 10 25 20 15-2 28 9 28 23 0 12-10 21-22 21z";
 
 // A cloud outline in the provider's colour with its mark inside.
-export function CloudBadge({ kind, active, size = 120 }: { kind?: string; active?: boolean; size?: number }) {
-  const b = brandOf(kind);
+export function CloudBadge({ conn, active, size = 120 }: { conn: Connection; active?: boolean; size?: number }) {
+  const b = connBrand(conn);
+  const s = serviceOf(conn);
   return (
     <svg className={"cloud-badge" + (active ? " active" : "")} width={size} height={(size * 84) / 120} viewBox="0 0 120 84" aria-hidden="true">
-      <path d={cloudPath} fill={b.tint} stroke={b.color} strokeWidth={active ? 4 : 3} strokeLinejoin="round" />
-      <g transform="translate(43 35) scale(1.45)"><Mark kind={kind} /></g>
+      <path d={cloudPath} style={{ fill: b.tint }} stroke={b.color} strokeWidth={active ? 4 : 3} strokeLinejoin="round" />
+      <g transform="translate(43 35) scale(1.45)">{s ? <ServiceMark service={s} /> : <Mark kind={conn.kind} />}</g>
     </svg>
   );
 }

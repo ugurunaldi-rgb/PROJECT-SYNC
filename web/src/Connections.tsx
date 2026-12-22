@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import ServerForm from "./ServerForm";
+import StorageForm from "./StorageForm";
+import { serviceOf } from "./services";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
 import { locale, t, type Key } from "./i18n";
 
@@ -13,11 +15,15 @@ export const kindLabel: Record<ConnKind, Key> = {
   dropbox_oauth: "Dropbox (Dropbox sign-in)",
   ftp_login: "FTP / FTPS server",
   sftp_login: "SFTP server (SSH)",
+  webdav_login: "WebDAV server",
   box_oauth: "Box (Box sign-in)",
   encryption_key: "Encryption key (end-to-end)",
   s3_role: "Amazon S3 (IAM role, recommended)",
   gcs_service_account: "Google Cloud Storage (service account)",
 };
+
+// connLabel names a connection's service: "Cloudflare R2" rather than "Amazon S3 (access key)".
+export const connLabel = (c: Connection) => serviceOf(c)?.name ?? (kindLabel[c.kind] ? t(kindLabel[c.kind]) : c.kind);
 
 // leastPrivilege: the minimum permissions to grant, shown while adding a connection (docs/PERMISSIONS.md).
 const leastPrivilege: Partial<Record<string, string>> = {
@@ -41,12 +47,12 @@ roles/iam.serviceAccountTokenCreator on it; this way no long-lived key is create
 // newKey makes a random 256-bit key in the browser (base64).
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
-type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login"> | "microsoft_sign_in" | "google_sign_in";
+type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login"> | "microsoft_sign_in" | "google_sign_in";
 const signInLabel: Record<string, Key> = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google" };
 
 function details(c: Connection) {
   const m = c.meta;
-  const parts = [m.account, m.tenant_id && `tenant ${m.tenant_id}`, m.client_id && `app ${m.client_id}`, m.region];
+  const parts = [m.account, m.tenant_id && `tenant ${m.tenant_id}`, m.client_id && `app ${m.client_id}`, m.region, m.bucket, m.endpoint?.replace(/^https:\/\//, "")];
   return parts.filter(Boolean).join(" · ") || "—";
 }
 
@@ -56,7 +62,7 @@ function Health({ c }: { c: Connection }) {
     case "ok": return <><span className="badge ok">{t("working")}</span><div className="muted small">{when}</div></>;
     case "reauth": return <><span className="badge reauth" title={c.health_error}>{t("needs reconnect")}</span><div className="muted small">{when}</div></>;
     case "error": return <><span className="badge error" title={c.health_error}>{t("error")}</span><div className="err-short" title={c.health_error}>{c.health_error}</div></>;
-    default: return <span className="muted">{checkable(c.kind) ? t("not checked") : t("checked at run time")}</span>;
+    default: return <span className="muted">{checkable(c) ? t("not checked") : t("checked at run time")}</span>;
   }
 }
 
@@ -261,6 +267,12 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
       {manage && list && <AddConnection key={`${signIn}-${google}`} signIn={signIn} google={google} onAdded={(n) => { setNotice(t("\"{name}\" saved", { name: n })); load(); }} />}
       {manage && list && (
         <section className="card add">
+          <h2>{t("More clouds and storage")}</h2>
+          <StorageForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(t("\"{name}\" saved", { name: n })); load(); }} />
+        </section>
+      )}
+      {manage && list && (
+        <section className="card add">
           <h2>{t("FTP / SFTP server")}</h2>
           <ServerForm taken={list.map((c) => c.name)} onAdded={(n) => { setNotice(t("\"{name}\" saved", { name: n })); load(); }} />
         </section>
@@ -277,14 +289,14 @@ export default function Connections({ role, onError }: { role: Role; onError: (e
               {list.map((c) => (
                 <tr key={c.name}>
                   <td>{c.name}</td>
-                  <td>{t(kindLabel[c.kind]) ?? c.kind}</td>
+                  <td>{connLabel(c)}</td>
                   <td className="uri">{details(c)}</td>
                   <td><Health c={c} /></td>
                   <td>{c.used_by.length ? c.used_by.join(", ") : <span className="muted">—</span>}</td>
                   <td>{c.created_by || "—"}<div className="muted small">{new Date(c.created_at).toLocaleString(locale())}</div></td>
                   {operate && (
                     <td className="actions">
-                      {checkable(c.kind) && <button className="secondary" onClick={() => check(c)}>{t("Test")}</button>}
+                      {checkable(c) && <button className="secondary" onClick={() => check(c)}>{t("Test")}</button>}
                       {manage && signInKind[c.kind] && (
                         <button className={c.health === "reauth" ? "" : "secondary"} onClick={() => reconnect(c)}>{t("Reconnect")}</button>
                       )}
