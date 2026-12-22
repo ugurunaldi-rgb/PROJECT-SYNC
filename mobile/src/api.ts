@@ -5,7 +5,7 @@ import Constants from "expo-constants";
 // from the website: it signs in with a session token (no cookies) and sends
 // it as a bearer token. The token lives in the device's secure storage.
 
-export const DEFAULT_SERVER: string = (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? "https://app.projectsync.io";
+export const DEFAULT_SERVER: string = (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? "https://flingsync.com";
 
 const TOKEN = "ps.session";
 const SERVER = "ps.server";

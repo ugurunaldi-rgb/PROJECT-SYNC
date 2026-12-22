@@ -20,8 +20,8 @@ npx expo start            # needs a development build (native modules)
 ```
 
 ## Configuration
-- `APP_API_URL`: production API (default `https://app.projectsync.io`, set
-  the repository variable once the domain exists). Users of a company's own
+- `APP_API_URL`: production API (default `https://flingsync.com`; a
+  repository variable overrides it). Users of a company's own
   server enter its address under "Company server?" on the sign-in screen.
 - IDs: Android `com.projectsync.app`, iOS `com.projectsync.app`.
 

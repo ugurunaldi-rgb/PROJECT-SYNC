@@ -6,7 +6,7 @@ import { Footer, Header, useHead } from "./Landing";
 const updated = { en: "December 22, 2026", tr: "22 Aralık 2026" };
 // Address until the brand and domain are final. The data controller's name and
 // postal address are still missing: the KVKK notice must have them before launch.
-const contact = "ugurunaldi@gmail.com";
+const contact = "info@flingsync.com";
 export const privacyHead = {
   en: { title: "Privacy policy | PROJECT SYNC", description: "What PROJECT SYNC stores and what it doesn't: your files stream from cloud to cloud and are never saved on our server." },
   tr: { title: "Gizlilik ve KVKK | PROJECT SYNC", description: "PROJECT SYNC neyi tutar, neyi tutmaz: dosyalarınız buluttan buluta akar, sunucumuza kaydedilmez." },

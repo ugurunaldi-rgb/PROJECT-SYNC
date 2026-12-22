@@ -2,3 +2,5 @@ User-agent: *
 Disallow: /api/
 Disallow: /app
 Disallow: /admin
+
+Sitemap: https://flingsync.com/sitemap.xml
