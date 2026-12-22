@@ -365,3 +365,26 @@ func (s *Store) Buckets(ctx context.Context) ([]string, error) {
 	}
 	return out, nil
 }
+
+// maxLink is the longest a signed S3 address can work.
+const maxLink = 7 * 24 * time.Hour
+
+// CreateLink signs a download address for one file (provider.Linker). It ends
+// by itself and cannot be closed earlier.
+func (s *Store) CreateLink(ctx context.Context, p string, dir bool, until time.Time) (provider.Link, error) {
+	if dir {
+		return provider.Link{}, fmt.Errorf("%w: S3 can share files, not folders", provider.ErrUnsupported)
+	}
+	if _, err := s.Stat(ctx, p); err != nil {
+		return provider.Link{}, err
+	}
+	life := min(time.Until(until), maxLink).Truncate(time.Second)
+	req, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: aws.String(s.prefix + p),
+		ResponseContentDisposition: aws.String("attachment")}, s3.WithPresignExpires(life))
+	if err != nil {
+		return provider.Link{}, mapErr(err)
+	}
+	return provider.Link{URL: req.URL, Expires: time.Now().Add(life)}, nil
+}
+
+func (s *Store) CloseLink(context.Context, string) error { return provider.ErrUnsupported }

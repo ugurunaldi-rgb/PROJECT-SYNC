@@ -122,6 +122,12 @@ func (db *DB) Connections(ctx context.Context) ([]Connection, error) {
 	return out, rows.Err()
 }
 
+// ConnectionInUse reports whether a pair uses the connection.
+func (db *DB) ConnectionInUse(ctx context.Context, id int64) (used bool, err error) {
+	err = db.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sync_pairs WHERE $1 IN (src_conn_id, dst_conn_id, crypt_conn_id))", id).Scan(&used)
+	return used, err
+}
+
 // DeleteConnection removes a connection; it fails with ErrConnInUse while a pair uses it.
 func (db *DB) DeleteConnection(ctx context.Context, id int64) error {
 	tag, err := db.pool.Exec(ctx, "DELETE FROM connections WHERE id = $1", id)

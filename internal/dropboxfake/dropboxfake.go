@@ -223,6 +223,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(w, map[string]any{"entries": out, "cursor": fmt.Sprintf("C|%s|%t|%d", dir, rec, s.seq), "has_more": false})
+	case "/files/search_v2":
+		var out []any
+		q, _ := in["query"].(string)
+		for _, f := range s.files {
+			m := s.fileMeta(f)
+			if name, _ := m["name"].(string); strings.Contains(strings.ToLower(name), strings.ToLower(q)) {
+				out = append(out, map[string]any{"metadata": map[string]any{".tag": "metadata", "metadata": m}})
+			}
+		}
+		reply(w, map[string]any{"matches": out, "has_more": false, "cursor": "s"})
 	case "/files/get_metadata":
 		if f := s.files[path]; f != nil {
 			reply(w, s.fileMeta(f))

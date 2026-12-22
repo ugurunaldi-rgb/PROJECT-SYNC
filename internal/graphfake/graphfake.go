@@ -31,8 +31,9 @@ type node struct {
 }
 
 type Server struct {
-	URL      string // drive URL, e.g. http://127.0.0.1:1234/v1.0/me/drive
-	PageSize int    // children page size (small by default to exercise paging)
+	URL      string          // drive URL, e.g. http://127.0.0.1:1234/v1.0/me/drive
+	PageSize int             // children page size (small by default to exercise paging)
+	Links    map[string]bool // items with an open "anyone" link
 
 	mu      sync.Mutex
 	nodes   map[string]*node
@@ -48,7 +49,7 @@ type upload struct {
 }
 
 func New(t testing.TB) *Server {
-	s := &Server{PageSize: 2, nodes: map[string]*node{"root": {id: "root", dir: true}}, uploads: map[string]*upload{}}
+	s := &Server{PageSize: 2, Links: map[string]bool{}, nodes: map[string]*node{"root": {id: "root", dir: true}}, uploads: map[string]*upload{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	s.URL = s.srv.URL + "/v1.0/me/drive"
@@ -186,6 +187,31 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.children(w, r, s.nodes["root"])
 	case p == "/root/delta":
 		s.delta(w, r)
+	case strings.HasPrefix(p, "/root/search(q='"):
+		s.search(w, strings.TrimSuffix(strings.TrimPrefix(p, "/root/search(q='"), "')"))
+	case strings.HasPrefix(p, "/items/") && strings.HasSuffix(p, "/createLink"):
+		n := s.nodes[strings.TrimSuffix(strings.TrimPrefix(p, "/items/"), "/createLink")]
+		if n == nil || n.deleted {
+			fail(w, 404, "itemNotFound")
+			return
+		}
+		s.Links[n.id] = true
+		reply(w, 201, map[string]any{"id": "perm1", "link": map[string]any{"webUrl": "https://1drv.example/" + n.id}})
+	case strings.HasPrefix(p, "/items/") && strings.HasSuffix(p, "/permissions/perm1") && r.Method == http.MethodDelete:
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/items/"), "/permissions/perm1")
+		if !s.Links[id] {
+			fail(w, 404, "itemNotFound")
+			return
+		}
+		delete(s.Links, id)
+		w.WriteHeader(http.StatusNoContent)
+	case strings.HasPrefix(p, "/items/") && !strings.Contains(p[len("/items/"):], "/"):
+		n := s.nodes[p[len("/items/"):]]
+		if n == nil || n.deleted {
+			fail(w, 404, "itemNotFound")
+			return
+		}
+		reply(w, 200, s.json(n))
 	case strings.HasPrefix(p, "/items/") && strings.HasSuffix(p, "/children"):
 		n := s.nodes[strings.TrimSuffix(strings.TrimPrefix(p, "/items/"), "/children")]
 		if n == nil || n.deleted {
@@ -204,6 +230,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, 404, "notFound")
 	}
+}
+
+// search answers like Graph: matches anywhere in the drive, some for other
+// reasons than their name, and without the items' paths.
+func (s *Server) search(w http.ResponseWriter, q string) {
+	q = strings.ToLower(strings.ReplaceAll(q, "''", "'"))
+	vals := []any{}
+	for _, n := range s.nodes {
+		if n.id == "root" || n.deleted || !strings.Contains(strings.ToLower(n.name), q) && !strings.Contains(string(n.data), q) {
+			continue
+		}
+		m := s.json(n)
+		delete(m, "parentReference")
+		vals = append(vals, m)
+	}
+	reply(w, 200, map[string]any{"value": vals})
 }
 
 func (s *Server) children(w http.ResponseWriter, r *http.Request, n *node) {

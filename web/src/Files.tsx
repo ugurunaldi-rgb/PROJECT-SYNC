@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLive } from "./live";
-import { api, browsable, can, type Connection, type Entry, type Pair, type Role, type Transfer, type TransferItem, Unauthorized } from "./api";
+import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, Unauthorized } from "./api";
 import { formatBytes } from "./Usage";
 import { connLabel } from "./Connections";
 import { BrandLogo, brandById, brandIdOf, readPicked } from "./brands";
 import { arrived, Transfers } from "./Transfers";
+import { Search } from "./Search";
+import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, type Key } from "./i18n";
 
 // The Files screen has two sides: the source cloud on the left, the target
@@ -105,6 +107,7 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 // ---- The two sides ----
 
 type Side = "src" | "dst";
+const shareable = ["onedrive_oauth", "gdrive_oauth", "s3_keys"]; // connections.Shareable
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // The browser folder a sync's address names (mirrors connections.FolderOf).
@@ -128,6 +131,9 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const [into, setInto] = useState<string | null>(null); // the folder chosen on the right (null = the cloud's top)
   const [expanded, setExpanded] = useState<Set<string>>(new Set()); // opened folders (side + keyOf)
   const [pairs, setPairs] = useState<Pair[]>([]);
+  const [sharing, setSharing] = useState<ToShare | null>(null);
+  const [links, setLinks] = useState<Share[]>([]);
+  const foundDirs = useRef(new Set<string>()); // folders chosen from the search, whose listing may still load
   const [news, setNews] = useState(""); // "… has arrived"
   const [lists, setLists] = useState<Record<string, Listing>>({});
   const [sizes, setSizes] = useState<Record<string, Size>>({});
@@ -185,6 +191,8 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   useEffect(() => { fetchConns(); }, [fetchConns]);
   const loadPairs = useCallback(() => { api.pairs().then(setPairs, onError); }, [onError]);
   useEffect(loadPairs, [loadPairs]);
+  const loadLinks = useCallback(() => { api.shares().then((r) => setLinks(r.shares), onError); }, [onError]);
+  useEffect(loadLinks, [loadLinks]);
   useLive(["pairs"], loadPairs);
   useLive(["connections"], fetchConns); // a cloud added or removed on the website or in the app
 
@@ -318,13 +326,27 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   });
   const itemsFor = (conn: string, en: Entry): TransferItem[] => {
     const l = Object.values(lists).flatMap((x) => (Array.isArray(x) ? x : []));
-    if (sel.conn === conn && sel.paths.has(en.path)) return [...sel.paths].map((p) => ({ path: p, dir: l.find((x) => x.path === p)?.dir ?? false }));
+    if (sel.conn === conn && sel.paths.has(en.path)) return [...sel.paths].map((p) => ({ path: p, dir: l.find((x) => x.path === p)?.dir ?? foundDirs.current.has(keyOf(conn, p)) }));
     return [{ path: en.path, dir: en.dir }];
   };
   const toggleSel = (conn: string, p: string) => {
     const s = new Set(sel.conn === conn ? sel.paths : []);
     if (s.has(p)) s.delete(p); else s.add(p);
     setSel({ conn, paths: s });
+  };
+  // choose ticks a search result on the source side, with its folders opened.
+  const choose = (f: Found) => {
+    const root = rootOf(f.connection);
+    const parents = new Set(expanded);
+    for (let p = parentOf(f.path); p !== root && p !== ""; p = parentOf(p)) {
+      parents.add("src" + keyOf(f.connection, p));
+      load(f.connection, p);
+    }
+    if (side.src !== f.connection) show("src", f.connection);
+    setExpanded(parents);
+    if (f.dir) foundDirs.current.add(keyOf(f.connection, f.path));
+    setSel({ conn: f.connection, paths: new Set([f.path]) });
+    document.querySelector(".sides")?.scrollIntoView({ block: "start" });
   };
   const send = async (from: Drag, to: Loc) => {
     setPending(null);
@@ -459,11 +481,14 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     } catch (e) { onError(e); }
   };
   const count = picked.length;
+  const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
+  const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read" && shareable.includes(c.kind); };
   return (
     <>
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}
-      <Transfers list={transfers} brandOf={(n) => { const c = connOf(n); return c ? brandIdOf(c) : ""; }} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} running />
+      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} running />
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
+      {conns.length > 0 && <Search brandOf={brandOf} canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
       {operate && (
         <div className={"movebar" + (count || pending ? "" : " idle")}>
@@ -477,6 +502,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
               <span className="movebar-text">{!count ? t("Tick a folder or file on the left.") : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: where(to.conn, to.path) })}</>}</span>
               <span className="movebar-go">
+                {from?.items.length === 1 && canShare(from.conn) && <button type="button" className="secondary" onClick={() => setSharing({ conn: from.conn, ...from.items[0] })}>{t("Share")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
                 <button type="button" className="go" disabled={!ready} onClick={() => from && to && send(from, to)}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
               </span>
@@ -484,7 +510,9 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
           )}
         </div>
       )}
-      <Transfers list={transfers} brandOf={(n) => { const c = connOf(n); return c ? brandIdOf(c) : ""; }} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} />
+      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} />
+      <OpenLinks list={links} brandOf={brandOf} onChange={loadLinks} onError={onError} />
+      {sharing && <ShareDialog item={sharing} onClose={() => setSharing(null)} onMade={loadLinks} />}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => { onPicked(e.target.files); e.target.value = ""; }} />
     </>
   );

@@ -562,3 +562,102 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	}
 	return provider.Space{Used: a.StorageQuota.Usage, Total: a.StorageQuota.Limit}, nil
 }
+
+// searchPages bounds one Search.
+const searchPages = 5
+
+// Search finds items by name (provider.Searcher).
+func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]provider.Object, error) {
+	q := "trashed = false"
+	for _, w := range strings.Fields(name) {
+		q += " and name contains " + quote(w)
+	}
+	base := s.full(dir)
+	if base != "" {
+		base += "/"
+	}
+	var out []provider.Object
+	token := ""
+	for range searchPages {
+		l, err := s.list(ctx, q, token, listPageSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range l.Files {
+			ext := ""
+			if strings.HasPrefix(f.MimeType, googleAppsMT) && f.MimeType != folderMime {
+				var ok bool
+				if ext, _, ok = s.exported(f); !ok {
+					continue
+				}
+			}
+			if !provider.NameContains(f.Name+ext, name) {
+				continue
+			}
+			full, ok, err := s.pathOf(ctx, f)
+			if errors.Is(err, provider.ErrNotFound) {
+				continue // in a folder this account cannot see
+			}
+			if err != nil {
+				return nil, err
+			}
+			if full += ext; !ok || !strings.HasPrefix(full, base) {
+				continue // shared with the user, not in their drive
+			}
+			if out = append(out, toObject(f, s.rel(full))); len(out) == limit {
+				return out, nil
+			}
+		}
+		if token = l.NextPageToken; token == "" {
+			break
+		}
+	}
+	return out, nil
+}
+
+// CreateLink lets anyone with the link view the file or folder
+// (provider.Linker). An item that is public already keeps its own setting:
+// the link then has no ID, so closing ours never undoes what the owner set.
+func (s *Store) CreateLink(ctx context.Context, p string, dir bool, _ time.Time) (provider.Link, error) {
+	var id string
+	if dir {
+		var err error
+		if id, err = s.folderID(ctx, s.full(p), false); err != nil {
+			return provider.Link{}, err
+		}
+	} else {
+		f, err := s.lookup(ctx, p)
+		if err != nil {
+			return provider.Link{}, err
+		}
+		id = f.Id
+	}
+	f, err := s.svc.Files.Get(id).Context(ctx).SupportsAllDrives(true).Fields("id,webViewLink").Do()
+	if err != nil {
+		return provider.Link{}, mapErr(err)
+	}
+	perms, err := s.svc.Permissions.List(id).Context(ctx).SupportsAllDrives(true).PageSize(100).Fields("permissions(id,type)").Do()
+	if err != nil {
+		return provider.Link{}, mapErr(err)
+	}
+	for _, x := range perms.Permissions {
+		if x.Type == "anyone" {
+			return provider.Link{URL: f.WebViewLink}, nil
+		}
+	}
+	perm, err := s.svc.Permissions.Create(id, &drive.Permission{Type: "anyone", Role: "reader"}).
+		Context(ctx).SupportsAllDrives(true).Fields("id").Do()
+	if err != nil {
+		return provider.Link{}, mapErr(err)
+	}
+	return provider.Link{URL: f.WebViewLink, ID: id + "/" + perm.Id}, nil
+}
+
+// CloseLink removes the link's permission.
+func (s *Store) CloseLink(ctx context.Context, id string) error {
+	file, perm, ok := strings.Cut(id, "/")
+	if !ok {
+		return fmt.Errorf("%w: bad link id", provider.ErrFatal)
+	}
+	return mapErr(s.svc.Permissions.Delete(file, perm).Context(ctx).SupportsAllDrives(true).Do())
+}

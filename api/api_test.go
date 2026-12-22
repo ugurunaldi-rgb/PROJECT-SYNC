@@ -28,7 +28,10 @@ import (
 
 const token = "s3cret"
 
-var testDB *pgstate.DB
+var (
+	testDB  *pgstate.DB
+	testAPI *api.Server
+)
 
 func setup(t *testing.T) *httptest.Server {
 	dsn := os.Getenv("PGSTATE_TEST_URL")
@@ -62,6 +65,7 @@ func setup(t *testing.T) *httptest.Server {
 		Panel: fstest.MapFS{"index.html": {Data: []byte("<html>panel</html>")}, "assets/app.js": {Data: []byte("js")},
 			"home.html": {Data: []byte("<html>panel home</html>")}, "tr.html": {Data: []byte("<html>panel tr</html>")},
 			"tr/move/a-to-b.html": {Data: []byte("<html>panel route</html>")}}}
+	testAPI = s
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return srv

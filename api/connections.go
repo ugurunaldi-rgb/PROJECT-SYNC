@@ -153,6 +153,15 @@ func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
+		var used bool
+		if used, err = s.DB.ConnectionInUse(r.Context(), c.ID); used {
+			err = pgstate.ErrConnInUse
+		}
+	}
+	if err == nil { // afterwards nobody could close its links
+		err = s.closeAll(r.Context(), c.ID)
+	}
+	if err == nil {
 		err = s.DB.DeleteConnection(r.Context(), c.ID)
 	}
 	switch {

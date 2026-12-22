@@ -1,4 +1,4 @@
-import { locale, t, tServer, type Key } from "./i18n";
+import { appLang, locale, t, tServer, type Key } from "./i18n";
 export interface Pair {
   name: string;
   source: string;
@@ -176,6 +176,11 @@ export interface Entry {
   modified?: string;
 }
 
+// One match of a search by name.
+export interface Found extends Entry { connection: string }
+export interface ShareLink { url: string; id?: number; expires_at?: string; closable: boolean }
+export interface Share { id: number; connection: string; path: string; by: string; expires_at: string }
+
 export interface TransferItem { path: string; dir: boolean }
 
 export interface Transfer {
@@ -327,7 +332,7 @@ export const api = {
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang() }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
   // upload streams one file from the user's computer into folder of conn (XHR for progress).
   upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal) =>
@@ -349,6 +354,10 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
+  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  shares: () => call<{ shares: Share[] }>("GET", "/shares"),
+  share: (connection: string, path: string, dir: boolean, days: number) => call<ShareLink>("POST", "/shares", { connection, path, dir, days }),
+  closeShare: (id: number) => call<void>("DELETE", `/shares/${id}`),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),
 };

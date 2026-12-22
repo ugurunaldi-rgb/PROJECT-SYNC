@@ -83,6 +83,9 @@ when it recovers (`run_recovered`); retries of a failing pair stay quiet. The bo
 so Slack, Discord, Google Chat and Mattermost incoming webhooks work directly. `ntfy+https://ntfy.sh/TOPIC`
 sends ntfy push notifications instead. `cloudsync notify-test` sends a test notification.
 
+Set `CLOUDSYNC_SMTP_URL=smtp://USER:PASSWORD@HOST:587` and `CLOUDSYNC_MAIL_FROM=address` on the API server
+to mail people when a transfer that ran for a minute or longer ends. Without them no mail is sent.
+
 Scheduled runs stop before changing anything when they would delete more than 10% of a pair's synced
 objects (and more than 5); an admin approves one run with `POST /api/v1/pairs/NAME/run?allow_deletes=true`.
 `POST /api/v1/pairs/NAME/preview` (panel: Önizle) is a dry run: what would be copied and deleted, and the

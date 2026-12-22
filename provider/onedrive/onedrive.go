@@ -588,3 +588,79 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	}
 	return provider.Space{Used: d.Quota.Used, Total: d.Quota.Total}, nil
 }
+
+// searchPages bounds one Search: Graph also matches file contents, so many
+// answers may be left out here.
+const searchPages = 5
+
+// Search finds items by name (provider.Searcher).
+func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]provider.Object, error) {
+	q := url.PathEscape(strings.ReplaceAll(name, "'", "''"))
+	base := s.drive + "/root"
+	if full := s.full(dir); full != "" {
+		base = s.itemURL(full)
+	}
+	u := base + "/search(q='" + q + "')?$top=" + strconv.Itoa(listPageSize)
+	var out []provider.Object
+	for page := 0; u != "" && page < searchPages && len(out) < limit; page++ {
+		var col collection
+		if err := s.call(ctx, http.MethodGet, u, nil, nil, &col); err != nil {
+			return nil, err
+		}
+		for _, it := range col.Value {
+			if it.Folder == nil && it.File == nil || !provider.NameContains(it.Name, name) {
+				continue
+			}
+			full, ok := s.key(it)
+			if !ok { // search answers often leave the path out
+				if err := s.call(ctx, http.MethodGet, s.drive+"/items/"+url.PathEscape(it.ID), nil, nil, &it); err != nil {
+					if errors.Is(err, provider.ErrNotFound) {
+						continue // shared from another drive, or just deleted
+					}
+					return nil, err
+				}
+				if full, ok = s.key(it); !ok {
+					continue
+				}
+			}
+			if s.prefix != "" && !strings.HasPrefix(full, s.prefix+"/") {
+				continue
+			}
+			if out = append(out, s.toObject(it, s.rel(full))); len(out) == limit {
+				break
+			}
+		}
+		u = col.NextLink
+	}
+	return out, nil
+}
+
+// CreateLink makes a view link for anyone (provider.Linker). Graph keeps one
+// such link per item and app and returns it again when asked twice.
+func (s *Store) CreateLink(ctx context.Context, p string, _ bool, _ time.Time) (provider.Link, error) {
+	var it item
+	if err := s.call(ctx, http.MethodGet, s.itemURL(s.full(p)), nil, nil, &it); err != nil {
+		return provider.Link{}, err
+	}
+	var perm struct {
+		ID   string `json:"id"`
+		Link struct {
+			URL string `json:"webUrl"`
+		} `json:"link"`
+	}
+	err := s.call(ctx, http.MethodPost, s.drive+"/items/"+url.PathEscape(it.ID)+"/createLink",
+		map[string]string{"type": "view", "scope": "anonymous"}, nil, &perm)
+	if err != nil {
+		return provider.Link{}, err
+	}
+	return provider.Link{URL: perm.Link.URL, ID: it.ID + "/" + perm.ID}, nil
+}
+
+// CloseLink removes the link's permission.
+func (s *Store) CloseLink(ctx context.Context, id string) error {
+	item, perm, ok := strings.Cut(id, "/")
+	if !ok {
+		return fmt.Errorf("%w: bad link id", provider.ErrFatal)
+	}
+	return s.call(ctx, http.MethodDelete, s.drive+"/items/"+url.PathEscape(item)+"/permissions/"+url.PathEscape(perm), nil, nil, nil)
+}

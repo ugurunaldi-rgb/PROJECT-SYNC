@@ -502,7 +502,14 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "password is wrong")
 		return
 	}
-	orgDeleted, err := s.DB.DeleteAccount(r.Context(), p.user.ID)
+	var orgDeleted bool
+	alone, err := s.DB.LastUser(r.Context(), p.user.ID)
+	if err == nil && alone && s.Conns != nil { // the clouds go too: nobody could close their links
+		err = s.closeAll(r.Context(), 0)
+	}
+	if err == nil {
+		orgDeleted, err = s.DB.DeleteAccount(r.Context(), p.user.ID)
+	}
 	switch {
 	case errors.Is(err, pgstate.ErrLastAdmin):
 		fail(w, http.StatusConflict, err.Error())

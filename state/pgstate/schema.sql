@@ -239,3 +239,20 @@ CREATE TABLE IF NOT EXISTS transfer_names (
     done        boolean NOT NULL DEFAULT false,
     PRIMARY KEY (transfer_id, want)
 );
+
+-- v17: share links that we close ourselves. The address is not stored (it
+-- opens the file); link_id lets the cloud's API close it.
+CREATE TABLE IF NOT EXISTS share_links (
+    id         bigserial PRIMARY KEY,
+    org_id     bigint NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    conn_id    bigint NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+    path       text NOT NULL,
+    link_id    text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    try_at     timestamptz NOT NULL DEFAULT now(), -- closing failed: next attempt
+    UNIQUE (conn_id, link_id)
+);
+CREATE INDEX IF NOT EXISTS share_links_expires ON share_links(expires_at);
+CREATE INDEX IF NOT EXISTS share_links_org ON share_links(org_id);

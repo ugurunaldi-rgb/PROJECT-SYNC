@@ -43,6 +43,7 @@ type file struct {
 
 type Server struct {
 	PageSize int
+	Public   map[string]bool // files that anyone with the link may read
 
 	mu      sync.Mutex
 	files   map[string]*file
@@ -60,7 +61,7 @@ type session struct {
 
 // New starts the fake and returns it with a Drive service pointed at it.
 func New(t testing.TB) (*Server, *drive.Service) {
-	s := &Server{PageSize: 2, files: map[string]*file{RootID: {id: RootID, name: "My Drive", mime: folderMime}},
+	s := &Server{PageSize: 2, Public: map[string]bool{}, files: map[string]*file{RootID: {id: RootID, name: "My Drive", mime: folderMime}},
 		uploads: map[string]*session{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
@@ -119,7 +120,7 @@ func (s *Server) create(m file) *file {
 }
 
 func (s *Server) json(f *file) map[string]any {
-	m := map[string]any{"id": f.id, "name": f.name, "mimeType": f.mime, "parents": f.parents, "trashed": f.trashed,
+	m := map[string]any{"webViewLink": "https://drive.example/" + f.id, "id": f.id, "name": f.name, "mimeType": f.mime, "parents": f.parents, "trashed": f.trashed,
 		"version": strconv.FormatInt(f.version, 10), "modifiedTime": f.mod.Format(time.RFC3339Nano)}
 	if f.mime != folderMime && !strings.HasPrefix(f.mime, "application/vnd.google-apps.") {
 		sum := md5.Sum(f.data)
@@ -144,6 +145,17 @@ var (
 	reName   = regexp.MustCompile(`name = '((?:[^'\\]|\\.)*)'`)
 	reMime   = regexp.MustCompile(`mimeType (!?=) '([^']*)'`)
 )
+
+var reContains = regexp.MustCompile(`name contains '((?:[^'\\]|\\.)*)'`)
+
+func containsAll(name string, words [][]string) bool {
+	for _, w := range words {
+		if !strings.Contains(strings.ToLower(name), strings.ToLower(unq(w[1]))) {
+			return false
+		}
+	}
+	return true
+}
 
 func unq(s string) string { return strings.NewReplacer(`\'`, `'`, `\\`, `\`).Replace(s) }
 
@@ -170,6 +182,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", q.Get("mimeType"))
 		fmt.Fprintf(w, "export of %s as %s v%d", f.name, q.Get("mimeType"), f.version)
+	case strings.HasPrefix(p, "/drive/v3/files/") && strings.Contains(p, "/permissions"):
+		id, perm, _ := strings.Cut(strings.TrimPrefix(p, "/drive/v3/files/"), "/permissions")
+		switch {
+		case s.files[id] == nil, r.Method == http.MethodDelete && (perm != "/anyoneWithLink" || !s.Public[id]):
+			fail(w, 404, "not found")
+		case r.Method == http.MethodDelete:
+			delete(s.Public, id)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost:
+			s.Public[id] = true
+			reply(w, 200, map[string]any{"id": "anyoneWithLink"})
+		default:
+			perms := []any{map[string]any{"id": "1", "type": "user"}}
+			if s.Public[id] {
+				perms = append(perms, map[string]any{"id": "anyoneWithLink", "type": "anyone"})
+			}
+			reply(w, 200, map[string]any{"permissions": perms})
+		}
 	case strings.HasPrefix(p, "/drive/v3/files/"):
 		f := s.files[s.resolve(strings.TrimPrefix(p, "/drive/v3/files/"))]
 		if f == nil {
@@ -257,6 +287,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if m := reName.FindStringSubmatch(q); m != nil && f.name != unq(m[1]) {
+			continue
+		}
+		if !containsAll(f.name, reContains.FindAllStringSubmatch(q, -1)) {
 			continue
 		}
 		if m := reMime.FindStringSubmatch(q); m != nil && (f.mime == m[2]) != (m[1] == "=") {

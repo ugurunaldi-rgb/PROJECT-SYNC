@@ -48,3 +48,10 @@ func (db *DB) DeleteAccount(ctx context.Context, userID int64) (orgDeleted bool,
 	}
 	return orgDeleted, tx.Commit(ctx)
 }
+
+// LastUser reports whether deleting userID's account deletes its tenant too.
+func (db *DB) LastUser(ctx context.Context, userID int64) (last bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT u.org_id <> $2 AND NOT EXISTS (SELECT 1 FROM users o WHERE o.org_id = u.org_id AND o.id <> u.id)
+		FROM users u WHERE u.id = $1`, userID, DefaultOrg).Scan(&last)
+	return last, err
+}

@@ -194,7 +194,7 @@ label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
 main.wide { max-width: none; padding: 0; }
 main.wide > nav { max-width: 1200px; margin: 0 auto; padding: 0 24px; border: 0; }
 main.wide > section.card, main.wide > .error, main.wide > .toast { max-width: 1152px; margin: 16px auto; }
-.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: min(62vh, 640px); }
+.sides { scroll-margin-top: 60px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: min(62vh, 640px); }
 .side { min-width: 0; padding: 22px clamp(16px, 3vw, 44px) 32px; background: var(--card); }
 .side.dst { background: var(--blue); --mut: #fff; --bd: #6d8dff; }
 .side.src { padding-left: max(16px, calc((100vw - 1152px) / 2)); }
@@ -285,3 +285,30 @@ button.switch[aria-checked="true"] i::before { translate: 18px; }
   .finished .run-line { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .line > div, .tile, button.switch i, button.switch i::before { transition: none; } }
+
+/* Search in all clouds, share links */
+input::placeholder { color: var(--mut); opacity: .85; }
+.search { max-width: 1184px; margin: 0 auto; padding: 14px 16px; }
+.search form { display: flex; gap: 10px; }
+.search input { flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 10px; font-size: 16px; }
+.search form button { min-height: 48px; padding: 0 24px; border-radius: 10px; font-size: 16px; }
+.found > p { margin: 14px 0 6px; }
+.found ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.found li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--bd2); }
+.found .tile, .finished li > .tile { width: 40px; height: 40px; border-radius: 9px; }
+.found-name { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.found-go { display: flex; gap: 8px; }
+.found-go button { min-height: 40px; padding: 0 16px; }
+dialog.share { width: min(460px, calc(100vw - 32px)); padding: 26px; border: 0; border-radius: 14px; background: var(--card); color: var(--fg); }
+dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
+.share h2 { margin: 0 0 10px; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.share fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
+.share legend { margin-bottom: 8px; padding: 0; }
+.share fieldset label { flex: 1; display: grid; place-items: center; min-height: 48px; border: 1px solid #7282c8; border-radius: 10px; cursor: pointer; white-space: nowrap; }
+.share fieldset label.on { border-color: var(--sun); box-shadow: inset 0 0 0 1px var(--sun); font-weight: 600; }
+.share fieldset label:has(:focus-visible) { outline: 3px solid var(--sun); outline-offset: 2px; }
+.share fieldset input { position: absolute; opacity: 0; }
+.share > input { width: 100%; box-sizing: border-box; min-height: 46px; padding: 0 12px; }
+.share-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: 16px 0 6px; }
+.share-go > * { flex: 1 1 150px; display: grid; place-items: center; min-height: 48px; border-radius: 10px; font-size: 16px; }
+.share-go .wa { background: var(--sun); color: #0a1440; font-weight: 600; text-decoration: none; text-align: center; }

@@ -520,3 +520,39 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	}
 	return provider.Space{Used: u.Used, Total: u.Allocation.Allocated}, nil
 }
+
+// Search finds items by name (provider.Searcher).
+func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]provider.Object, error) {
+	var out []provider.Object
+	var res struct {
+		Matches []struct {
+			Metadata struct {
+				Metadata meta `json:"metadata"`
+			} `json:"metadata"`
+		} `json:"matches"`
+		Cursor  string `json:"cursor"`
+		HasMore bool   `json:"has_more"`
+	}
+	err := s.rpc(ctx, "/files/search_v2", map[string]any{"query": name,
+		"options": map[string]any{"path": s.full(dir), "max_results": 100, "filename_only": true}}, &res)
+	for page := 1; ; page++ {
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range res.Matches {
+			m := x.Metadata.Metadata
+			if (m.Tag != "file" && m.Tag != "folder") || !provider.NameContains(m.Name, name) {
+				continue
+			}
+			if out = append(out, s.object(m)); len(out) == limit {
+				return out, nil
+			}
+		}
+		if !res.HasMore || page == 5 {
+			return out, nil
+		}
+		cur := res.Cursor
+		res.Matches, res.HasMore = nil, false
+		err = s.rpc(ctx, "/files/search/continue_v2", map[string]string{"cursor": cur}, &res)
+	}
+}
