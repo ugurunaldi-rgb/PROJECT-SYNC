@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -339,12 +340,46 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "mfa is already set up; an admin can reset it")
 		return
 	}
-	secret := auth.NewTOTPSecret()
-	if err := s.DB.SetTOTPPending(r.Context(), p.user.ID, s.Box.Seal(secret)); err != nil {
-		s.internal(w, err)
-		return
+	secret, ok := s.openPending(p.user.TOTPPending, time.Now())
+	if !ok {
+		secret = auth.NewTOTPSecret()
+		sealed := s.Box.Seal(secret + "|" + strconv.FormatInt(time.Now().Unix(), 10))
+		if err := s.DB.SetTOTPPending(r.Context(), p.user.ID, sealed); err != nil {
+			s.internal(w, err)
+			return
+		}
 	}
-	writeJSON(w, 200, map[string]string{"secret": secret, "uri": auth.TOTPURI("PROJECT SYNC", p.user.Email, secret)})
+	writeJSON(w, 200, map[string]string{"secret": secret, "uri": auth.TOTPURI(totpIssuer(r), p.user.Email, secret)})
+}
+
+// pendingTTL is how long setup keeps offering the same secret, so that
+// reloading the page does not invalidate a QR code already scanned.
+const pendingTTL = time.Hour
+
+// openPending returns the secret of an unfinished setup if it is still fresh.
+// The sealed value is "secret|unix time".
+func (s *Server) openPending(sealed string, now time.Time) (string, bool) {
+	if sealed == "" {
+		return "", false
+	}
+	plain, err := s.Box.Open(sealed)
+	if err != nil {
+		return "", false
+	}
+	secret, at, _ := strings.Cut(plain, "|")
+	sec, err := strconv.ParseInt(at, 10, 64)
+	return secret, err == nil && now.Sub(time.Unix(sec, 0)) < pendingTTL
+}
+
+// totpIssuer names this installation, so entries for two servers with the same
+// email can be told apart in the authenticator app. The port is left out: a
+// colon would end the issuer part of the label.
+func totpIssuer(r *http.Request) string {
+	host := (&url.URL{Host: r.Host}).Hostname()
+	if host == "" || strings.Contains(host, ":") {
+		return "PROJECT SYNC"
+	}
+	return "PROJECT SYNC (" + host + ")"
 }
 
 func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
@@ -380,11 +415,12 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	last := u.TOTPLastStep
 	if enrolling {
+		secret, _, _ = strings.Cut(secret, "|") // see openPending
 		last = 0
 	}
 	step, ok := auth.VerifyTOTP(secret, in.Code, time.Now(), last)
 	if ok && enrolling {
-		err = s.DB.EnrollTOTP(r.Context(), u.ID, step)
+		err = s.DB.EnrollTOTP(r.Context(), u.ID, step, sealed, s.Box.Seal(secret))
 	} else if ok {
 		ok, err = s.DB.UseTOTPStep(r.Context(), u.ID, step)
 	}

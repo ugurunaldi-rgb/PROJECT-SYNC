@@ -102,9 +102,10 @@ func (db *DB) SetTOTPPending(ctx context.Context, id int64, sealed string) error
 	return db.exec1(ctx, "UPDATE users SET totp_pending = $2 WHERE id = $1", id, sealed)
 }
 
-// EnrollTOTP promotes the pending secret after a valid first code.
-func (db *DB) EnrollTOTP(ctx context.Context, id, step int64) error {
-	return db.exec1(ctx, "UPDATE users SET totp_sealed = totp_pending, totp_pending = '', totp_last_step = $2 WHERE id = $1 AND totp_pending <> ''", id, step)
+// EnrollTOTP stores sealed as the user's secret after a valid first code. It
+// fails if pending, the setup the code was checked against, was replaced.
+func (db *DB) EnrollTOTP(ctx context.Context, id, step int64, pending, sealed string) error {
+	return db.exec1(ctx, "UPDATE users SET totp_sealed = $4, totp_pending = '', totp_last_step = $2 WHERE id = $1 AND totp_sealed = '' AND totp_pending = $3 AND totp_pending <> ''", id, step, pending, sealed)
 }
 
 // UseTOTPStep records a used step; false if it was already used (replay race).
