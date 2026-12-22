@@ -283,7 +283,14 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 					return atOnce
 				},
 				Finished: func(st transfer.Status) { _ = db.Notify(context.Background(), st.Request.Org, "transfers") },
-				Logf:     func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
+				Store:    transferStore{db}, Scope: pgstate.WithOrg,
+				Logf: func(f string, a ...any) { fmt.Fprintf(stderr, f+"\n", a...) }}
+		}
+		if srv.Transfers != nil { // resumes interrupted transfers; saves the running ones at shutdown
+			kctx, stop := context.WithCancel(ctx)
+			kept := make(chan struct{})
+			go func() { defer close(kept); srv.Transfers.Keeper(kctx) }()
+			defer func() { stop(); <-kept }()
 		}
 		note := ""
 		if panel == nil {
@@ -325,10 +332,10 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		fmt.Fprintf(stdout, "worker started (%d concurrent pairs); Ctrl-C to stop\n", *workers)
 		<-ctx.Done()
-		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := client.Stop(stopCtx); err != nil {
-			fmt.Fprintln(stderr, "error: stop:", err)
+		select { // the ended ctx stops the client; runs still going after a moment are interrupted
+		case <-client.Stopped():
+		case <-time.After(25 * time.Second):
+			fmt.Fprintln(stderr, "error: stop: runs did not end in time")
 			return 1
 		}
 	}

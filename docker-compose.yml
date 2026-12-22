@@ -32,6 +32,7 @@ services:
     dns: &dns [1.1.1.1, 8.8.8.8] # some home routers refuse queries from Docker's resolver
     depends_on: { db: { condition: service_healthy } }
     read_only: true
+    stop_grace_period: 30s # running copies are paused and saved first
     restart: unless-stopped
 
   worker:
@@ -43,6 +44,7 @@ services:
       CLOUDSYNC_STATE_URL: postgres://cloudsync:${POSTGRES_PASSWORD}@db:5432/cloudsync?sslmode=disable
     depends_on: { db: { condition: service_healthy }, serve: { condition: service_started } }
     read_only: true
+    stop_grace_period: 30s # running copies are paused and saved first
     restart: unless-stopped
 
   caddy:
