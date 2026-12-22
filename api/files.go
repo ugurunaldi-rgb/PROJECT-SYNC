@@ -98,6 +98,8 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, transfer.ErrBusy):
 		fail(w, http.StatusTooManyRequests, err.Error())
+	case errors.Is(err, transfer.ErrStopping):
+		fail(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, transfer.ErrBadRequest), errors.Is(err, connections.ErrNeedFolder):
 		fail(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, pgstate.ErrConnNotFound):

@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,9 +28,21 @@ type DB struct {
 	FreeBytes int64
 }
 
+// minConns is the pool size unless the DSN sets pool_max_conns. Each running
+// pair holds a connection for its lock and needs more to work with, so pgx's
+// default (4 on small servers) would let a few runs block each other for good.
+const minConns = 20
+
 // Open connects (postgres://... URL or key=value DSN) and applies the schema.
 func Open(ctx context.Context, dsn string) (*DB, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(dsn, "pool_max_conns") {
+		cfg.MaxConns = max(cfg.MaxConns, minConns)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

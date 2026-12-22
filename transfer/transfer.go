@@ -1,7 +1,8 @@
 // Package transfer runs one-shot copies started from the panel's file
 // browser: files and folders dragged from one connection onto a folder of
 // another. Content streams from source to destination (ADR-0002: no staging
-// copies); progress lives in memory and the moved volume is metered.
+// copies); the moved volume is metered. With a Store, transfers survive a
+// restart of the process (resume.go).
 package transfer
 
 import (
@@ -83,9 +84,19 @@ type Manager struct {
 	MaxRunning func(org int64) int
 	// Finished is called when a transfer ends (live updates); may be nil.
 	Finished func(st Status)
+	// Store keeps transfers across restarts (run Keeper too); nil = they end
+	// with the process. Scope gives a resumed transfer its tenant's context.
+	Store Store
+	Scope func(ctx context.Context, org int64) context.Context
 
-	mu   sync.Mutex
-	jobs []*job
+	mu       sync.Mutex
+	jobs     []*job
+	stopping bool
+
+	wg     sync.WaitGroup // running transfers
+	idOnce sync.Once
+	id     string // names this process in the Store
+	speed  int    // tests: divides the waiting times
 
 	claimMu sync.Mutex // one claim at a time, so files cannot share the same rest
 }
@@ -96,6 +107,16 @@ type job struct {
 	bytes  atomic.Int64
 	claim  atomic.Int64 // bytes of files copied or being copied (fair use)
 	cancel context.CancelFunc
+
+	copied   atomic.Int64    // bytes of the files that are complete
+	before   atomic.Int64    // files done before an interruption, not seen again yet
+	names    map[string]Name // guarded by mu
+	resumed  bool
+	stored   atomic.Bool // the Store has it
+	canceled atomic.Bool // by the user
+	lost     atomic.Bool // taken over by another process, or deleted
+	saveMu   sync.Mutex
+	saved    bool // nothing left to save (guarded by saveMu)
 }
 
 func (j *job) snapshot() Status {
@@ -176,6 +197,11 @@ func (m *Manager) Start(ctx context.Context, r Request, by string) (Status, erro
 	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &job{st: Status{ID: newID(), Request: r, By: by, State: Listing, Started: time.Now().UTC()}, cancel: cancel}
 	m.mu.Lock()
+	if m.stopping {
+		m.mu.Unlock()
+		cancel()
+		return Status{}, ErrStopping
+	}
 	if m.MaxRunning != nil {
 		if limit := m.MaxRunning(r.Org); limit > 0 && m.running(r.Org) >= limit {
 			m.mu.Unlock()
@@ -185,9 +211,33 @@ func (m *Manager) Start(ctx context.Context, r Request, by string) (Status, erro
 	}
 	m.jobs = append([]*job{j}, m.jobs...)
 	m.trim()
+	m.wg.Add(1)
 	m.mu.Unlock()
-	go m.run(run, j, dst, dstRel)
+	if m.Store != nil {
+		if err := m.Store.Create(ctx, m.runner(), j.snapshot()); err != nil {
+			cancel()
+			m.forget(j)
+			m.wg.Done()
+			return Status{}, fmt.Errorf("save transfer: %w", err)
+		}
+		j.stored.Store(true)
+	}
+	go func() {
+		defer m.wg.Done()
+		m.run(run, j, dst, dstRel)
+	}()
 	return j.snapshot(), nil
+}
+
+func (m *Manager) forget(j *job) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, o := range m.jobs {
+		if o == j {
+			m.jobs = append(m.jobs[:i:i], m.jobs[i+1:]...)
+			return
+		}
+	}
 }
 
 // running counts org's unfinished transfers. Callers hold m.mu.
@@ -232,12 +282,16 @@ func (m *Manager) take(ctx context.Context, j *job, size int64) error {
 	return nil
 }
 
+func (m *Manager) keep() int {
+	if m.Keep > 0 {
+		return m.Keep
+	}
+	return 50
+}
+
 // trim forgets the oldest finished transfers beyond Keep. Callers hold m.mu.
 func (m *Manager) trim() {
-	keep := m.Keep
-	if keep <= 0 {
-		keep = 50
-	}
+	keep := m.keep()
 	if len(m.jobs) <= keep {
 		return
 	}
@@ -279,6 +333,7 @@ func (m *Manager) Cancel(id string) bool {
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
 		if j.st.ID == id {
+			j.canceled.Store(true)
 			j.cancel()
 			return true
 		}
@@ -295,13 +350,52 @@ type file struct {
 	display string
 }
 
+// run copies j's files. dst is nil for a resumed transfer: it is opened here.
 func (m *Manager) run(ctx context.Context, j *job, dst provider.Provider, dstRel string) {
-	defer j.cancel()
-	files, err := m.plan(ctx, j, dstRel)
+	files, dst, err := m.prepare(ctx, j, dst, dstRel)
 	if err == nil {
 		j.update(func(s *Status) { s.State = Copying })
 		m.copyAll(ctx, j, dst, files)
 	}
+	m.finish(ctx, j, err)
+}
+
+// prepare lists what to copy. A resumed transfer often starts while the
+// server (and its network) is starting too, so it gets a few tries.
+func (m *Manager) prepare(ctx context.Context, j *job, dst provider.Provider, dstRel string) (files []file, _ provider.Provider, err error) {
+	for a := 1; ; a++ {
+		if dst == nil {
+			r := j.st.Request
+			if dst, dstRel, err = m.Open(ctx, r.DstConn, r.DstPath); err != nil {
+				dst, err = nil, fmt.Errorf("destination: %w", err)
+			}
+		}
+		if err == nil {
+			files, err = m.plan(ctx, j, dstRel)
+		}
+		if err == nil || !j.resumed || a == 4 {
+			return files, dst, err
+		}
+		select {
+		case <-time.After(m.every(time.Duration(a) * 5 * time.Second)):
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+}
+
+// finish ends j, or leaves it to be resumed when the process is stopping.
+func (m *Manager) finish(ctx context.Context, j *job, err error) {
+	defer j.cancel()
+	if m.interrupted(ctx, j) {
+		if j.lost.Load() {
+			m.forget(j)
+		}
+		return
+	}
+	j.update(func(s *Status) { // a file done before an interruption may have been copied again
+		s.FilesDone = max(min(s.FilesDone, s.Files-s.Skipped), 0)
+	})
 	st := j.snapshot()
 	state := Done
 	switch {
@@ -323,6 +417,9 @@ func (m *Manager) run(ctx context.Context, j *job, dst provider.Provider, dstRel
 	j.update(func(s *Status) { s.State, s.Finished, s.Current = state, &now, "" })
 	if m.Logf != nil {
 		m.Logf("transfer %s %s: %d/%d files, %d bytes", st.ID, state, st.FilesDone, st.Files, moved)
+	}
+	if m.Store != nil { // if this fails, Keeper tries again
+		m.logErr("save result", m.save(context.WithoutCancel(ctx), j))
 	}
 	if m.Finished != nil {
 		m.Finished(j.snapshot())
@@ -376,6 +473,20 @@ func (m *Manager) plan(ctx context.Context, j *job, dstRel string) ([]file, erro
 	return files, nil
 }
 
+// takeBefore reports whether a file found at the destination is one that this
+// transfer copied before it was interrupted (already counted in FilesDone).
+func (j *job) takeBefore() bool {
+	for {
+		n := j.before.Load()
+		if n <= 0 {
+			return false
+		}
+		if j.before.CompareAndSwap(n, n-1) {
+			return true
+		}
+	}
+}
+
 func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, files []file) {
 	workers := m.Workers
 	if workers <= 0 {
@@ -401,6 +512,7 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 				case err != nil && ctx.Err() == nil:
 					j.fail(f.display, err)
 				case err != nil:
+				case skipped && j.takeBefore():
 				case skipped:
 					j.update(func(s *Status) { s.Skipped++ })
 				default:
@@ -439,7 +551,7 @@ func (c *counter) Read(p []byte) (int, error) {
 // copyFile streams one file. An identical file (same size) at the target is
 // skipped; a different one is kept and the copy gets a " (2)" style name.
 func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f file) (skipped bool, err error) {
-	key, same, err := freeKey(ctx, dst, f)
+	key, same, err := m.keyFor(ctx, j, dst, f)
 	if err != nil || same {
 		return same, err
 	}
@@ -475,6 +587,12 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 			}
 			moved = c.c
 		}
+		if err == nil {
+			j.copied.Add(moved)
+			if f.size < 0 && j.stored.Load() { // its size cannot tell later that it is complete
+				m.setName(ctx, j, f.dstKey, Name{Key: key, Done: true})
+			}
+		}
 		if err == nil || a == attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err
 		}
@@ -491,9 +609,15 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	}
 }
 
+type statter interface {
+	Stat(ctx context.Context, key string) (provider.Object, error)
+}
+
+func isNotFound(err error) bool { return errors.Is(err, provider.ErrNotFound) }
+
 // freeKey picks the destination key: f.dstKey if free, "same" if an
 // identical-size file is already there, else "name (2).ext", "name (3).ext"...
-func freeKey(ctx context.Context, dst provider.Provider, f file) (key string, same bool, err error) {
+func freeKey(ctx context.Context, dst statter, f file) (key string, same bool, err error) {
 	dir, base := path.Split(f.dstKey)
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)

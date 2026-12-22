@@ -213,3 +213,29 @@ CREATE TABLE IF NOT EXISTS user_identities (
     PRIMARY KEY (provider, subject)
 );
 CREATE INDEX IF NOT EXISTS user_identities_user ON user_identities(user_id);
+
+-- v16: drag-and-drop transfers survive a restart. status is transfer.Status
+-- as JSON; beat is the owner's heartbeat (NULL = released, free to take over).
+CREATE TABLE IF NOT EXISTS transfers (
+    id          text PRIMARY KEY,
+    org_id      bigint NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    status      json NOT NULL, -- not jsonb: names may hold characters it refuses
+    copied      bigint NOT NULL DEFAULT 0, -- bytes of the files that are complete
+    runner      text NOT NULL,
+    beat        timestamptz,
+    crashes     int NOT NULL DEFAULT 0,
+    started_at  timestamptz NOT NULL,
+    finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS transfers_open ON transfers(beat) WHERE finished_at IS NULL;
+CREATE INDEX IF NOT EXISTS transfers_started ON transfers(started_at DESC);
+CREATE INDEX IF NOT EXISTS transfers_org ON transfers(org_id);
+-- Destination names chosen while copying ("name (2).txt"), kept until the
+-- transfer ends so that a resumed one does not copy those files again.
+CREATE TABLE IF NOT EXISTS transfer_names (
+    transfer_id text NOT NULL REFERENCES transfers(id) ON DELETE CASCADE,
+    want        text NOT NULL,
+    got         text NOT NULL,
+    done        boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (transfer_id, want)
+);

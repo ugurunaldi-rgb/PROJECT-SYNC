@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -68,13 +69,20 @@ type syncWorker struct {
 	transfers int
 	notify    Notifier
 	logf      func(format string, args ...any)
+	active    *sync.Map // ids of the jobs this process runs now
 }
 
 // Timeout: large pairs can run for hours; cancellation comes from shutdown.
+// River never rescues jobs without a timeout, so requeueStuck does.
 func (*syncWorker) Timeout(*river.Job[SyncPairArgs]) time.Duration { return -1 }
 
 func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) error {
+	w.active.Store(job.ID, true)
+	defer w.active.Delete(job.ID)
 	cfg, err := w.db.PairConfig(ctx, job.Args.PairID)
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err() // shutting down, not a missing pair
+	}
 	if err != nil {
 		return river.JobCancel(err)
 	}
@@ -95,6 +103,12 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 
 	started := time.Now()
 	res, err := w.run(ctx, cfg, pair, job.Args)
+	if err != nil && ctx.Err() != nil {
+		// The worker is shutting down. That is no failure of the pair: River
+		// makes the job available again without using up an attempt, and the
+		// next worker continues from the last checkpoint.
+		return ctx.Err()
+	}
 	rec := pgstate.NewRunRecord(started, res, err)
 	switch {
 	case job.Args.AllowDeletes:
@@ -187,7 +201,7 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	} else {
 		res, err = syncer.Run(ctx, src, dst, opts)
 	}
-	if uerr := pair.Meter(ctx, res); uerr != nil && err == nil {
+	if uerr := pair.Meter(context.WithoutCancel(ctx), res); uerr != nil && err == nil {
 		err = fmt.Errorf("record usage: %w", uerr)
 	}
 	if errors.Is(err, syncer.ErrByteLimit) {
@@ -249,10 +263,16 @@ func openSides(ctx context.Context, cfg pgstate.PairConfig, open Opener, openCon
 
 type scheduleWorker struct {
 	river.WorkerDefaults[ScheduleArgs]
-	db *pgstate.DB
+	db     *pgstate.DB
+	active *sync.Map
+	after  time.Duration
+	logf   func(format string, args ...any)
 }
 
 func (w *scheduleWorker) Work(ctx context.Context, _ *river.Job[ScheduleArgs]) error {
+	if err := requeueStuck(ctx, w.db, w.active, w.after, w.logf); err != nil && w.logf != nil {
+		w.logf("restart interrupted runs: %v", err) // due pairs still get their runs
+	}
 	ids, err := w.db.ClaimDue(ctx)
 	if err != nil || len(ids) == 0 {
 		return err
@@ -300,18 +320,28 @@ type Config struct {
 	Key           KeyFunc       // encryption keys of pairs with client-side encryption
 	Notify        Notifier      // status-change events (failed / recovered); nil = none
 	Logf          func(format string, args ...any)
+	StuckAfter    time.Duration // age from which a run whose worker died is started again (default 2m)
 }
+
+// softStop is how long runs may go on at shutdown before they are interrupted
+// (Docker kills the process 10 s after asking it to stop, unless told otherwise).
+const softStop = 4 * time.Second
 
 // NewClient builds a River client that works the queue. Call Start to begin.
 func NewClient(db *pgstate.DB, open Opener, cfg Config) (*river.Client[pgx.Tx], error) {
 	if cfg.Workers <= 0 {
 		cfg.Workers = 4
 	}
+	if cfg.StuckAfter <= 0 {
+		cfg.StuckAfter = 2 * time.Minute
+	}
+	active := &sync.Map{}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &syncWorker{db: db, open: open, openConn: cfg.OpenConn, key: cfg.Key, transfers: cfg.Transfers,
-		notify: cfg.Notify, logf: cfg.Logf})
-	river.AddWorker(workers, &scheduleWorker{db: db})
-	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers}
+		notify: cfg.Notify, logf: cfg.Logf, active: active})
+	river.AddWorker(workers, &scheduleWorker{db: db, active: active, after: cfg.StuckAfter, logf: cfg.Logf})
+	rc := &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}, Workers: workers,
+		SoftStopTimeout: softStop}
 	if cfg.ScheduleEvery == 0 {
 		cfg.ScheduleEvery = 30 * time.Second
 	}
