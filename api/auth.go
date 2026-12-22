@@ -260,6 +260,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.reset(keys[0])
+	if err := s.linkPending(w, r, u); err != nil {
+		s.internal(w, err)
+		return
+	}
 	s.startSession(w, r, u, "login.password")
 }
 

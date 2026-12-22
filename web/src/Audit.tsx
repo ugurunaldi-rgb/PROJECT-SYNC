@@ -7,7 +7,7 @@ const labels: Record<string, Key> = {
   "login.mfa_fail": "Invalid MFA code", "mfa.enroll": "MFA set up", "pair.create": "Pair added",
   "pair.update": "Pair updated", "pair.delete": "Pair deleted", "pair.run": "Run queued",
   "user.create": "User added", "user.update": "User updated", "user.delete": "User deleted",
-  "user.reset_mfa": "MFA reset", "user.password": "Password changed",
+  "user.reset_mfa": "MFA reset", "user.link": "Google or Microsoft sign-in linked", "user.password": "Password changed",
   "connection.create": "Connection added", "connection.delete": "Connection deleted",
   "connection.oauth_start": "Microsoft sign-in started", "connection.oauth_fail": "Microsoft sign-in failed",
 };
