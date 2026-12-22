@@ -9,7 +9,7 @@ import { t, type Key } from "./i18n";
 const signInErrors: Record<string, Key> = {
   failed: "The sign-in did not complete. Please try again.",
   cancelled: "The sign-in was cancelled.",
-  exists: "An account with this email already exists. Sign in with its password.",
+  exists: "You already have an account with this email. Enter its password once to link it; after that this button signs you in directly.",
   work: "Microsoft work and school accounts can't be used to sign in yet. Create an account with your email, then connect your work OneDrive.",
   closed: "Sign-up is closed.",
   busy: "Too many sign-ups from this address. Try again later.",

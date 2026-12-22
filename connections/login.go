@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,10 +35,23 @@ const (
 	msPersonalTenant = "9188040d-6c67-4c5b-b112-36a304b66dad" // Microsoft accounts (outlook.com, hotmail.com...)
 )
 
+// msMailDomains are the common domains of Microsoft's own mail service. One
+// missing here only means its users enter their password once (api.login).
+var msMailDomains = []string{
+	"outlook.com", "hotmail.com", "live.com", "msn.com",
+	"outlook.com.tr", "hotmail.com.tr", "live.com.tr",
+	"hotmail.co.uk", "live.co.uk", "hotmail.fr", "outlook.fr", "live.fr",
+	"hotmail.de", "outlook.de", "live.de", "hotmail.it", "outlook.it", "live.it",
+	"hotmail.es", "outlook.es", "live.nl",
+}
+
 // Login is a verified identity from a sign-in, with what StartLogin was given.
 type Login struct {
 	Provider, Subject, Email string
-	Meta                     map[string]string
+	// EmailOwned: the provider runs this address's mailbox, so whoever signed
+	// in owns it now. Any other address was at best checked once, long ago.
+	EmailOwned bool
+	Meta       map[string]string
 }
 
 // ErrWorkAccount refuses Microsoft work and school accounts (see identity).
@@ -142,9 +156,9 @@ func (m *Manager) identity(provider, raw, clientID, nonce string) (Login, error)
 		return Login{}, errors.New("sign-in response is malformed")
 	}
 	var c struct {
-		Iss, Aud, Sub, Nonce, Email, Tid, Oid string
-		Exp                                   int64
-		EmailVerified                         bool `json:"email_verified"`
+		Iss, Aud, Sub, Nonce, Email, Tid, Oid, Hd string
+		Exp                                       int64
+		EmailVerified                             bool `json:"email_verified"`
 	}
 	if err := json.Unmarshal(body, &c); err != nil {
 		return Login{}, errors.New("sign-in response is malformed")
@@ -165,6 +179,8 @@ func (m *Manager) identity(provider, raw, clientID, nonce string) (Login, error)
 			return Login{}, errors.New("verify your email address with Google first")
 		}
 		l.Subject = c.Sub
+		// https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+		l.EmailOwned = strings.HasSuffix(l.Email, "@gmail.com") || c.Hd != ""
 	case LoginMicrosoft:
 		if c.Tid == "" || c.Iss != m.authority()+"/"+c.Tid+"/v2.0" {
 			return Login{}, errors.New("sign-in response has an unexpected issuer")
@@ -178,6 +194,8 @@ func (m *Manager) identity(provider, raw, clientID, nonce string) (Login, error)
 			return Login{}, ErrWorkAccount
 		}
 		l.Subject = c.Tid + ":" + c.Oid
+		_, domain, _ := strings.Cut(l.Email, "@")
+		l.EmailOwned = slices.Contains(msMailDomains, domain)
 	}
 	if !strings.Contains(l.Email, "@") {
 		return Login{}, errors.New("the account has no email address")

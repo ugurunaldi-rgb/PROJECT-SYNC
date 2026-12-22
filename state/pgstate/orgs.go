@@ -76,6 +76,23 @@ func (db *DB) UserByIdentity(ctx context.Context, provider, subject string) (Use
 		JOIN user_identities i ON i.user_id = u.id WHERE i.provider = $1 AND i.subject = $2`, provider, subject))
 }
 
+// IdentityProviders lists the providers a user signs in with.
+func (db *DB) IdentityProviders(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := db.pool.Query(ctx, "SELECT provider FROM user_identities WHERE user_id = $1", userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// LinkIdentity lets an existing user sign in with provider as subject. An
+// identity that already belongs to a user stays with them.
+func (db *DB) LinkIdentity(ctx context.Context, userID int64, provider, subject string) error {
+	_, err := db.pool.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id) VALUES ($1, $2, $3)
+		ON CONFLICT (provider, subject) DO NOTHING`, provider, subject, userID)
+	return err
+}
+
 func (db *DB) signUp(ctx context.Context, orgName, kind, email, passwordHash, provider, subject string) (Org, User, error) {
 	var o Org
 	var u User

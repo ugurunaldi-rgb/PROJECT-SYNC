@@ -263,7 +263,7 @@ export default {
   // Sign-in and sign-up
   "The sign-in did not complete. Please try again.": "Giriş tamamlanmadı. Lütfen yeniden deneyin.",
   "The sign-in was cancelled.": "Giriş iptal edildi.",
-  "An account with this email already exists. Sign in with its password.": "Bu e-postayla bir hesap zaten var. Parolasıyla giriş yapın.",
+  "You already have an account with this email. Enter its password once to link it; after that this button signs you in directly.": "Bu e-postayla bir hesabınız zaten var. Bağlamak için parolasını bir kez girin; sonrasında bu düğme sizi doğrudan içeri alır.",
   "Microsoft work and school accounts can't be used to sign in yet. Create an account with your email, then connect your work OneDrive.":
     "Microsoft iş ve okul hesaplarıyla henüz giriş yapılamıyor. E-postanızla hesap açın, sonra iş OneDrive'ınızı bağlayın.",
   "Sign-up is closed.": "Yeni kayıt kapalı.",
@@ -478,6 +478,7 @@ export default {
   "Disable": "Devre dışı bırak",
   "Reset MFA for {email}? They will set it up again at next sign-in.": "{email} için iki adımlı doğrulama sıfırlansın mı? Sonraki girişinde yeniden kurar.",
   "MFA reset": "İki adımlı doğrulama sıfırlandı",
+  "Google or Microsoft sign-in linked": "Google ya da Microsoft girişi bağlandı",
   "Reset MFA": "Doğrulamayı sıfırla",
   "Delete {email}?": "{email} silinsin mi?",
   "User deleted": "Kullanıcı silindi",
