@@ -74,6 +74,9 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
         <section id="how-it-works" className="band">
           <h2>{t.how.h2}</h2>
           <p className="lead">{t.how.p}</p>
+          {/* Recorded from the app by web/tour/record.mjs; loaded only when played. */}
+          <video key={lang} className="tour" controls playsInline preload="none" width={1200} height={900}
+            src={`/video/tour-${lang}.mp4`} poster={`/video/tour-${lang}.jpg`} aria-label={t.how.video} />
           <ol className="line-steps">
             {t.how.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}
           </ol>

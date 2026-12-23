@@ -81,6 +81,7 @@ html:has(.home) { scroll-padding-top: 76px; }
 .home .lead { margin-top: 16px; font-size: clamp(17px, 1.5vw, 20px); max-width: 36em; }
 
 /* One route with four stops */
+.tour { display: block; width: 100%; max-width: 880px; height: auto; aspect-ratio: 4 / 3; margin-top: 32px; border-radius: 16px; background: #0a1440; box-shadow: 0 20px 50px rgb(0 0 0 / .35); }
 .line-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: clamp(36px, 5vw, 64px) !important; }
 .line-steps li { position: relative; padding: 56px 28px 0 0; }
 .line-steps li::before { content: ""; position: absolute; top: 10px; left: 0; right: 0; height: 12px; background: var(--brand); }

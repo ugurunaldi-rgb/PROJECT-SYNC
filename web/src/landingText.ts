@@ -23,6 +23,7 @@ const en = {
   how: {
     h2: "Your files pass through. They never stay.",
     p: "FlingSync is the connection between your clouds, not another place to keep files.",
+    video: "Watch how it works (30 seconds)",
     steps: [
       ["Connect", "Sign in on Microsoft's, Google's or Dropbox's own page. We never see that password, and you can withdraw access at any time."],
       ["Stream", "Each file is read from the source and written to the destination in one pass, through memory. No copy is saved on our servers."],
@@ -67,6 +68,7 @@ const tr: LandingText = {
   how: {
     h2: "Dosyalarınız buradan geçer, burada kalmaz.",
     p: "FlingSync bulutlarınız arasındaki bağlantıdır; dosya saklanan yeni bir yer değildir.",
+    video: "Nasıl çalıştığını izleyin (30 saniye)",
     steps: [
       ["Bağlayın", "Microsoft, Google ya da Dropbox'ın kendi sayfasında oturum açın. Parolanızı görmeyiz, izni istediğiniz an geri alabilirsiniz."],
       ["Aktarın", "Her dosya kaynaktan okunup tek geçişte, bellek üzerinden hedefe yazılır. Sunucularımıza kopya kaydedilmez."],
@@ -109,6 +111,7 @@ const es: LandingText = {
   how: {
     h2: "Tus archivos pasan. Nunca se quedan.",
     p: "FlingSync es la conexión entre tus nubes, no otro sitio donde guardar archivos.",
+    video: "Mira cómo funciona (30 segundos)",
     steps: [
       ["Conecta", "Inicia sesión en la página de Microsoft, Google o Dropbox. Nunca vemos esa contraseña y puedes retirar el acceso cuando quieras."],
       ["Transfiere", "Cada archivo se lee del origen y se escribe en el destino de una sola pasada, por la memoria. No se guarda copia en nuestros servidores."],
@@ -151,6 +154,7 @@ const it: LandingText = {
   how: {
     h2: "I tuoi file passano. Non restano mai.",
     p: "FlingSync è il collegamento tra i tuoi cloud, non un altro posto dove conservare file.",
+    video: "Guarda come funziona (30 secondi)",
     steps: [
       ["Collega", "Accedi sulla pagina di Microsoft, Google o Dropbox. Quella password non la vediamo mai e puoi revocare l'accesso quando vuoi."],
       ["Trasferisci", "Ogni file viene letto dall'origine e scritto nella destinazione in un solo passaggio, in memoria. Nessuna copia resta sui nostri server."],
@@ -193,6 +197,7 @@ const de: LandingText = {
   how: {
     h2: "Deine Dateien fließen durch. Sie bleiben nie.",
     p: "FlingSync ist die Verbindung zwischen deinen Clouds, kein weiterer Ablageort.",
+    video: "So funktioniert es (30 Sekunden)",
     steps: [
       ["Verbinden", "Melde dich auf der Seite von Microsoft, Google oder Dropbox an. Dieses Passwort sehen wir nie, und du kannst den Zugriff jederzeit entziehen."],
       ["Übertragen", "Jede Datei wird aus der Quelle gelesen und in einem Durchgang über den Arbeitsspeicher ins Ziel geschrieben. Auf unseren Servern bleibt keine Kopie."],
