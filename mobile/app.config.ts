@@ -37,7 +37,7 @@ const config: ExpoConfig = {
     "expo-secure-store",
     "expo-web-browser",
     "expo-sharing",
-    ["expo-build-properties", { android: { usesCleartextTraffic: true } }], // company servers on the local network
+    ["expo-build-properties", { android: { usesCleartextTraffic: true, buildArchs: ["arm64-v8a"] } }], // company servers on the local network
   ],
   extra: { apiUrl },
 };
