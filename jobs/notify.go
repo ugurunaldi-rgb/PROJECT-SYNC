@@ -52,15 +52,15 @@ func NewNotifier(url string) Notifier {
 
 func message(e Event) (title, body string) {
 	if e.Event == "test" {
-		return "PROJECT SYNC: test notification", "Notifications are working. If a pair fails, you will see it here."
+		return "FlingSync: test notification", "Notifications are working. If a pair fails, you will see it here."
 	}
 	if e.Event == "conflict" {
-		return fmt.Sprintf("PROJECT SYNC: %s conflict", e.PairName), fmt.Sprintf("%s ↔ %s\n%s", e.Src, e.Dst, e.Error)
+		return fmt.Sprintf("FlingSync: %s conflict", e.PairName), fmt.Sprintf("%s ↔ %s\n%s", e.Src, e.Dst, e.Error)
 	}
 	if e.Event == "run_failed" {
-		return fmt.Sprintf("PROJECT SYNC: %s failed", e.PairName), fmt.Sprintf("%s → %s\n%s", e.Src, e.Dst, e.Error)
+		return fmt.Sprintf("FlingSync: %s failed", e.PairName), fmt.Sprintf("%s → %s\n%s", e.Src, e.Dst, e.Error)
 	}
-	return fmt.Sprintf("PROJECT SYNC: %s is running again", e.PairName), fmt.Sprintf("%s → %s", e.Src, e.Dst)
+	return fmt.Sprintf("FlingSync: %s is running again", e.PairName), fmt.Sprintf("%s → %s", e.Src, e.Dst)
 }
 
 // Ntfy publishes a plain-text message to an ntfy topic URL.

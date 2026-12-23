@@ -75,7 +75,7 @@ export function routeText(r: Route, lang: Lang) {
   }
   if (lang === "tr") {
     return {
-      title: `${a} → ${b}: dosya taşıma ve senkron | PROJECT SYNC`,
+      title: `${a} → ${b}: dosya taşıma ve senkron | FlingSync`,
       description: `${a} dosyalarınızı bilgisayarınıza indirmeden ${b} hesabına kopyalayın ya da iki klasörü zamanlanmış senkronla eşit tutun. Şimdilik ücretsiz.`,
       h1: `${a} dosyalarını ${b} hesabına taşıyın`,
       p: `Solda klasörü, sağda hedefi seçin, Taşı düğmesine basın. Dosyalar bilgisayarınıza inmeden buluttan buluta gider; asılları ${a} içinde kalır.`,
@@ -87,7 +87,7 @@ export function routeText(r: Route, lang: Lang) {
     };
   }
   return {
-    title: `Move files from ${a} to ${b} | PROJECT SYNC`,
+    title: `Move files from ${a} to ${b} | FlingSync`,
     description: `Copy files and folders from ${a} to ${b} without downloading them, or keep two folders in sync on a schedule. Free for now.`,
     h1: `Move files from ${a} to ${b}`,
     p: `Pick a folder on the left, its new place on the right, and press Move. Files go from cloud to cloud without passing through your computer, and the originals stay in ${a}.`,

@@ -2,7 +2,7 @@
 // Built files (/assets/, hashed names) are cached; pages are fetched from the
 // network first and fall back to the cached shell when offline. The API is
 // never cached.
-const CACHE = "ps-v1";
+const CACHE = "fs-v1"; // a new name drops the old cache, and with it the old name and icon
 const SHELL = ["/", "/manifest.json", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {

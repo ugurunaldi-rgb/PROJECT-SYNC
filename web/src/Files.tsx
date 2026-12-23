@@ -5,6 +5,7 @@ import { formatBytes } from "./Usage";
 import { connLabel } from "./Connections";
 import { BrandLogo, brandById, brandIdOf, readPicked } from "./brands";
 import { arrived, Transfers } from "./Transfers";
+import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, type Key } from "./i18n";
@@ -511,6 +512,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
         </div>
       )}
       <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} />
+      {!transfers.some((x) => !x.finished) && <PrivacyNote />}
       <OpenLinks list={links} brandOf={brandOf} onChange={loadLinks} onError={onError} />
       {sharing && <ShareDialog item={sharing} onClose={() => setSharing(null)} onMade={loadLinks} />}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => { onPicked(e.target.files); e.target.value = ""; }} />

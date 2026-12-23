@@ -6,8 +6,8 @@
 }
 .landing a { color: inherit; text-decoration: none; }
 .landing :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 18px; color: var(--ink); text-decoration: none; white-space: nowrap; }
-.brand-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: #fff; font-size: 18px; background: var(--brand); }
+.brand { display: inline-flex; flex: none; border-radius: 6px; }
+.brand img { display: block; width: auto; height: 32px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 10px 18px; border-radius: 10px; font-weight: 700;
   font-size: 15px; border: 2px solid transparent; cursor: pointer; transition: background .15s, border-color .15s; text-decoration: none; text-align: center; }
@@ -34,7 +34,6 @@ html:has(.home) { scroll-padding-top: 76px; }
 .home figure, .home dl, .home dd { margin: 0; }
 .home ul, .home ol { list-style: none; margin: 0; padding: 0; }
 
-.home .brand { color: inherit; }
 .landing .l-nav nav { display: flex; gap: 4px; margin: 0; border: 0; font-size: 16px; font-weight: 600; }
 .landing .l-nav nav a { padding: 10px 12px; border-radius: 8px; }
 .landing .l-nav nav a:hover, .btn.plain:hover { background: rgba(255, 255, 255, .16); }
@@ -133,12 +132,13 @@ html:has(.home) { scroll-padding-top: 76px; }
   .nav-start { display: none; }
   .l-actions { gap: 2px; }
   .l-actions .btn { padding: 8px 10px; }
-  .brand { font-size: 16px; }
+  .l-nav .brand img { height: 24px; }
+  .lang button { min-width: 34px; padding: 0 6px; }
   .hero-cta .btn { flex: 1 1 100%; }
   .btn.sun.move { width: min(100%, 320px); }
 }
 @media (max-width: 360px) {
-  .l-nav .brand { font-size: 14px; gap: 6px; }
+  .l-nav .brand img { height: 22px; }
   .lang button { min-width: 32px; padding: 0 5px; }
   .l-actions .btn { padding: 8px 4px; font-size: 14px; }
 }

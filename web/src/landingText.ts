@@ -2,7 +2,7 @@
 export type Lang = "en" | "tr";
 
 const en = {
-  title: "PROJECT SYNC: move and sync files between clouds",
+  title: "FlingSync: move and sync files between clouds",
   description: "Copy files and keep folders in sync between OneDrive, Google Drive, Dropbox, Amazon S3, Nextcloud, Azure and 20 more. Files pass straight through; we never store them.",
   nav: { how: "How it works", faq: "FAQ", signIn: "Sign in", start: "Start free", app: "Go to app", menu: "Page sections", language: "Language" },
   hero: { cta: "Create a free account", fine: "Free for now. No credit card." },
@@ -10,11 +10,11 @@ const en = {
     h1: "From one side to the other, in one tap",
     from: "From here", to: "To here", move: "Move",
     more: (n: number) => `${n} more`, less: "Show fewer",
-    fine: "50 GB a month, free. We don't look inside your files and we don't store them.", privacy: "See how it works",
+    fine: "50 GB a month, free. We never see the contents of your files; we only keep a record of details such as their names, paths and sizes.", privacy: "See how it works",
   },
   how: {
     h2: "Your files pass through. They never stay.",
-    p: "PROJECT SYNC is the connection between your clouds, not another place to keep files.",
+    p: "FlingSync is the connection between your clouds, not another place to keep files.",
     steps: [
       ["Connect", "Sign in on Microsoft's, Google's or Dropbox's own page. We never see that password, and you can withdraw access at any time."],
       ["Stream", "Each file is read from the source and written to the destination in one pass, through memory. No copy is saved on our servers."],
@@ -46,7 +46,7 @@ const en = {
 export type LandingText = typeof en;
 
 const tr: LandingText = {
-  title: "PROJECT SYNC: bulutlar arasında dosya taşıma ve senkron",
+  title: "FlingSync: bulutlar arasında dosya taşıma ve senkron",
   description: "OneDrive, Google Drive, Dropbox, Amazon S3, Nextcloud, Azure ve 20 bulut daha arasında dosya kopyalayın, klasörleri eşit tutun. Dosyalarınız bizde saklanmaz.",
   nav: { how: "Nasıl çalışır", faq: "Sık sorulanlar", signIn: "Giriş yap", start: "Ücretsiz başla", app: "Uygulamaya git", menu: "Sayfa bölümleri", language: "Dil" },
   hero: { cta: "Ücretsiz hesap aç", fine: "Şimdilik ücretsiz. Kredi kartı gerekmez." },
@@ -54,11 +54,11 @@ const tr: LandingText = {
     h1: "Bir yakadan öbürüne, tek dokunuşla",
     from: "Buradan", to: "Buraya", move: "Taşı",
     more: (n) => `${n} bulut daha`, less: "Daha az göster",
-    fine: "Ayda 50 GB ücretsiz. Dosyalarınızın içine bakmıyoruz, sunucumuzda saklamıyoruz.", privacy: "Nasıl çalıştığını görün",
+    fine: "Ayda 50 GB ücretsiz. Dosyalarınızın içeriğini görmeyiz; yalnızca adı, yolu ve boyutu gibi bilgilerin kaydını tutarız.", privacy: "Nasıl çalıştığını görün",
   },
   how: {
     h2: "Dosyalarınız buradan geçer, burada kalmaz.",
-    p: "PROJECT SYNC bulutlarınız arasındaki bağlantıdır; dosya saklanan yeni bir yer değildir.",
+    p: "FlingSync bulutlarınız arasındaki bağlantıdır; dosya saklanan yeni bir yer değildir.",
     steps: [
       ["Bağlayın", "Microsoft, Google ya da Dropbox'ın kendi sayfasında oturum açın. Parolanızı görmeyiz, izni istediğiniz an geri alabilirsiniz."],
       ["Aktarın", "Her dosya kaynaktan okunup tek geçişte, bellek üzerinden hedefe yazılır. Sunucularımıza kopya kaydedilmez."],

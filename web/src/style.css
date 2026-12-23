@@ -102,8 +102,9 @@ main.admin nav button.tab.active { border-bottom-color: #8250df; }
 /* App shell */
 .app-shell { min-height: 100vh; }
 .app-top { display: flex; align-items: center; gap: 12px; padding: 12px max(24px, calc((100vw - 1200px) / 2 + 24px)); background: var(--card); border-bottom: 1px solid var(--bd); position: sticky; top: 0; z-index: 5; }
-.app-top .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: var(--fg); text-decoration: none; }
-.app-top .brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: #1d4dff; }
+.brand { display: inline-flex; flex: none; border-radius: 6px; }
+.brand img { display: block; width: auto; height: 28px; }
+.privacy-note { margin: 16px auto; padding: 0 16px; max-width: 72ch; text-align: center; text-wrap: balance; font-size: 14px; }
 .spacer { flex: 1; }
 main.user nav button.tab.active { border-bottom-color: var(--sun); }
 .cloud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
