@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"net/url"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 // enroll turns on two-step verification in an open session and returns who
@@ -265,6 +268,54 @@ func TestSiteBlock(t *testing.T) {
 	if code, why := login(); code != 200 {
 		t.Errorf("after the block: %d %s", code, why)
 	}
+}
+
+// stuck is a cloud that never takes a file.
+type stuck struct{ provider.Provider }
+
+func (stuck) Put(ctx context.Context, _ string, _ io.Reader, _ provider.PutMeta) (provider.Object, error) {
+	<-ctx.Done()
+	return provider.Object{}, ctx.Err()
+}
+
+func TestSiteBlockStopsTransfers(t *testing.T) {
+	srv := setup(t)
+	op, _ := newStaff(t, srv, "operator")
+	open := testAPI.Transfers.Open
+	testAPI.Transfers.Open = func(ctx context.Context, conn, p string) (provider.Provider, string, error) {
+		pr, key, err := open(ctx, conn, p)
+		return stuck{pr}, key, err
+	}
+	start := func() (string, string) {
+		b, email := newAccount(t, srv, "personal")
+		folder := fmt.Sprintf("files/b-%d", time.Now().UnixNano())
+		upload(t, b, folder, "a.txt")
+		code, st := b.do("POST", "/api/v1/transfers", map[string]any{"source_connection": "drive", "items": []map[string]any{{"path": folder + "/a.txt"}},
+			"destination_connection": "drive", "destination_path": folder + "-copy"})
+		if code != 202 {
+			t.Fatalf("start: %d %v", code, st)
+		}
+		return st["id"].(string), email
+	}
+	theirs, email := start()
+	others, _ := start()
+	if code, _ := op.do("PUT", siteUser(t, email)+"/blocked", map[string]any{"blocked": true}); code != 200 {
+		t.Fatalf("block: %d", code)
+	}
+	ended := func(id string) bool {
+		st, _ := testAPI.Transfers.Get(id)
+		return st.State == transfer.Canceled
+	}
+	for range 200 {
+		if ended(theirs) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !ended(theirs) || ended(others) {
+		t.Errorf("stopped: theirs %v, others' %v", ended(theirs), ended(others))
+	}
+	testAPI.Transfers.Cancel(others)
 }
 
 // Deleting the only user of an account takes the account along; the last
