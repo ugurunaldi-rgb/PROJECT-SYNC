@@ -2,6 +2,7 @@
 // {name} and **bold** must stay as they are.
 export default {
   // Common
+  "Language": "Dil",
   "Loading…": "Yükleniyor…",
   "Preparing…": "Hazırlanıyor…",
   "Save": "Kaydet",
@@ -644,8 +645,10 @@ export default {
   "your computer": "bilgisayarınız",
   "server folder": "sunucu klasörü",
   "server": "sunucu",
-  "Transfer": "Aktarım",
-  "Uploaded": "Yükleme",
+  "Transfer": "Aktarım",
+
+  "Uploaded": "Yükleme",
+
   "Downloaded": "İndirme",
   "Sync": "Senkron",
   "History": "Geçmiş",

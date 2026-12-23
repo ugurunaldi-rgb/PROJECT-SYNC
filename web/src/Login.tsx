@@ -7,6 +7,7 @@ import Brand from "./Brand";
 import { BrandLogo, brandById, readPicked } from "./brands";
 import LangSwitch from "./LangSwitch";
 import { appLang, t, type Key } from "./i18n";
+import { privacyOf } from "./landingText";
 
 const signInErrors: Record<string, Key> = {
   failed: "The sign-in did not complete. Please try again.",
@@ -108,7 +109,7 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
         <p className="switch">
           {signup ? <>{t("Already have an account?")} <a {...link("/login")}>{t("Sign in")}</a></> : <>{t("Don't have an account?")} <a {...link("/signup")}>{t("Sign up free")}</a></>}
         </p>
-        {signup && <p className="switch">{t("How we handle your data:")} <a {...link(appLang() === "tr" ? "/tr/privacy" : "/privacy")}>{t("Privacy policy")}</a></p>}
+        {signup && <p className="switch">{t("How we handle your data:")} <a {...link(privacyOf(appLang()))}>{t("Privacy policy")}</a></p>}
       </form>
     </AuthShell>
   );

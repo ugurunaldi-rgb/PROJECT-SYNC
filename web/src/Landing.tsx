@@ -1,14 +1,15 @@
 import { useEffect } from "react";
 import Brand from "./Brand";
 import Picker from "./Picker";
-import { inLang, langOf, saveLang, texts, type Lang } from "./landingText";
+import LangSelect from "./LangSelect";
+import { baseOf, homeOf, inLang, langOf, privacyOf, saveLang, texts, type Lang } from "./landingText";
 import { go, link } from "./nav";
 import { RouteLinks } from "./RoutePage";
 import "./landing.css";
 
 // Sets the page's language, title and description while a public page is shown.
 export function useHead(lang: Lang, title: string, description: string) {
-  useEffect(() => { if (lang === "tr") saveLang("tr"); }, [lang]); // sign-in and the app follow a Turkish page
+  useEffect(() => { if (lang !== "en") saveLang(lang); }, [lang]); // sign-in and the app follow a translated page
   useEffect(() => {
     const meta = document.querySelector('meta[name="description"]');
     document.documentElement.lang = lang;
@@ -24,7 +25,7 @@ export function useHead(lang: Lang, title: string, description: string) {
 
 export function Header({ lang, path, signedIn }: { lang: Lang; path: string; signedIn: boolean }) {
   const t = texts[lang].nav;
-  const home = lang === "tr" ? "/tr" : "/";
+  const home = homeOf(lang);
   const at = path === home ? "" : home; // section links work from every page
   const pick = (l: Lang) => { saveLang(l); go(inLang(path, l)); };
   return (
@@ -35,10 +36,7 @@ export function Header({ lang, path, signedIn }: { lang: Lang; path: string; sig
         <a href={at + "#faq"}>{t.faq}</a>
       </nav>
       <div className="l-actions">
-        <div className="lang" role="group" aria-label={t.language}>
-          <button type="button" lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => pick("en")}>EN</button>
-          <button type="button" lang="tr" aria-label="Türkçe" aria-pressed={lang === "tr"} onClick={() => pick("tr")}>TR</button>
-        </div>
+        <LangSelect className="lang" label={t.language} value={lang} onPick={pick} />
         {signedIn ? <a className="btn sun" {...link("/app")}>{t.app}</a> : (
           <>
             <a className="btn plain" {...link("/login")}>{t.signIn}</a>
@@ -54,9 +52,9 @@ export function Footer({ lang }: { lang: Lang }) {
   const t = texts[lang].foot;
   return (
     <footer className="l-foot">
-      <Brand href={lang === "tr" ? "/tr" : "/"} />
+      <Brand href={homeOf(lang)} />
       <span>© {new Date().getFullYear()} FlingSync. {t.line}</span>
-      <a {...link(lang === "tr" ? "/tr/privacy" : "/privacy")}>{t.privacy}</a>
+      <a {...link(privacyOf(lang))}>{t.privacy}</a>
     </footer>
   );
 }
@@ -93,7 +91,7 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
 
         <section className="names">
           <h2>{t.routes}</h2>
-          <RouteLinks base={lang === "tr" ? "/tr" : ""} />
+          <RouteLinks base={baseOf(lang)} />
         </section>
       </main>
       <Footer lang={lang} />

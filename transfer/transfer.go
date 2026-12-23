@@ -39,7 +39,7 @@ type Request struct {
 	Items   []Item `json:"items"`
 	DstConn string `json:"destination_connection"`
 	DstPath string `json:"destination_path"` // folder to drop into
-	Lang    string `json:"lang,omitempty"`   // of the mail sent at the end: "tr" or "en"
+	Lang    string `json:"lang,omitempty"`   // of the mail sent at the end: en (default), tr, es, it, de
 	Org     int64  `json:"-"`                // tenant that started it (set by the API)
 }
 

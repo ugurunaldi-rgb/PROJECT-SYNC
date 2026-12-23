@@ -37,9 +37,8 @@ html:has(.home) { scroll-padding-top: 76px; }
 .landing .l-nav nav { display: flex; gap: 4px; margin: 0; border: 0; font-size: 16px; font-weight: 600; }
 .landing .l-nav nav a { padding: 10px 12px; border-radius: 8px; }
 .landing .l-nav nav a:hover, .btn.plain:hover { background: rgba(255, 255, 255, .16); }
-.lang { display: flex; }
-.lang button { min-width: 40px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: #fff; font: inherit; font-size: 14px; font-weight: 600; text-underline-offset: 6px; }
-.lang button[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 3px; font-weight: 800; }
+.lang { min-height: 44px; padding: 0 2px; border: 0; background: none; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; width: auto; }
+.lang option { color: #111; background: #fff; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(16px, 3vw, 48px); align-items: center;
   padding: clamp(20px, 3vw, 40px) var(--gutter) clamp(32px, 5vw, 72px); background: var(--brand); color: #fff; }
@@ -133,13 +132,11 @@ html:has(.home) { scroll-padding-top: 76px; }
   .l-actions { gap: 2px; }
   .l-actions .btn { padding: 8px 10px; }
   .l-nav .brand img { height: 24px; }
-  .lang button { min-width: 34px; padding: 0 6px; }
   .hero-cta .btn { flex: 1 1 100%; }
   .btn.sun.move { width: min(100%, 320px); }
 }
 @media (max-width: 360px) {
   .l-nav .brand img { height: 22px; }
-  .lang button { min-width: 32px; padding: 0 5px; }
   .l-actions .btn { padding: 8px 4px; font-size: 14px; }
 }
 
