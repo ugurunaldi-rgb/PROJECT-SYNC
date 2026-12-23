@@ -233,6 +233,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		Link     string `json:"link"` // the app's held sign-in, see linkPending
 	}
 	if !decodeInto(w, r, &in) {
 		return
@@ -261,7 +262,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.reset(keys[0])
-	if err := s.linkPending(w, r, u); err != nil {
+	if err := s.linkPending(w, r, u, in.Link); err != nil {
 		s.internal(w, err)
 		return
 	}
