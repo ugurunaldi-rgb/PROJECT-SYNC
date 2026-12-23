@@ -46,13 +46,13 @@ export default function Account({ me, onSignedOut, onError }: { me: Me; onSigned
       </Card>
       <Card>
         <H2>Delete account</H2>
-        <Muted>Permanently delete your PROJECT SYNC account. Enter your password to confirm.</Muted>
+        <Muted>Permanently delete your FlingSync account. Enter your password to confirm.</Muted>
         <Field label="Password" value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />
         <ErrorText text={delErr} />
         <Button kind="danger" title="Delete my account" onPress={del} disabled={!delPw} busy={busy} />
       </Card>
       <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
-      <Muted style={{ textAlign: "center", fontSize: 12 }}>PROJECT SYNC {Constants.expoConfig?.version ?? ""}</Muted>
+      <Muted style={{ textAlign: "center", fontSize: 12 }}>FlingSync {Constants.expoConfig?.version ?? ""}</Muted>
     </ScrollView>
   );
 }

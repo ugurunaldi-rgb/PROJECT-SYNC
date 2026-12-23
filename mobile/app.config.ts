@@ -1,20 +1,20 @@
 import type { ExpoConfig } from "expo/config";
 
-// PROJECT SYNC mobile app (Android + iOS). The API address is fixed at build
+// FlingSync mobile app (Android + iOS). The API address is fixed at build
 // time (APP_API_URL); company servers can be entered on the sign-in screen.
 const apiUrl = process.env.APP_API_URL || "https://flingsync.com";
 const version = process.env.APP_VERSION || "1.0.0";
 const build = Number(process.env.APP_BUILD || "1");
 
 const config: ExpoConfig = {
-  name: "PROJECT SYNC",
-  slug: "project-sync",
+  name: "FlingSync",
+  slug: "project-sync", // the old name stays in the IDs, so installed apps keep updating
   scheme: "projectsync",
   version,
   orientation: "portrait",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "light",
-  backgroundColor: "#f6f8fa",
+  userInterfaceStyle: "dark",
+  backgroundColor: "#0a1440",
   ios: {
     bundleIdentifier: "com.projectsync.app",
     buildNumber: String(build),
@@ -27,13 +27,13 @@ const config: ExpoConfig = {
   android: {
     package: "com.projectsync.app",
     versionCode: build,
-    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/monochrome-icon.png", backgroundColor: "#4f46e5" },
+    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/monochrome-icon.png", backgroundColor: "#0a1440" },
     blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"],
     predictiveBackGestureEnabled: false,
   },
   web: { favicon: "./assets/favicon.png" },
   plugins: [
-    ["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 160, resizeMode: "contain", backgroundColor: "#ffffff" }],
+    ["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 160, resizeMode: "contain", backgroundColor: "#0a1440" }],
     "expo-secure-store",
     "expo-web-browser",
     "expo-sharing",

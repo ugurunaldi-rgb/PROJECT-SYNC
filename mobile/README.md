@@ -1,14 +1,14 @@
-# PROJECT SYNC mobile app (Android and iOS)
+# FlingSync mobile app (Android and iOS)
 
-A separate native app (React Native, Expo SDK 58) for the PROJECT SYNC API.
+A separate native app (React Native, Expo SDK 58) for the FlingSync API.
 It does not embed the website: it has its own screens and signs in with a
 session token (`X-CloudSync-Client: app`, then `Authorization: Bearer`).
 Live updates come from `GET /api/v1/events`, so work done on the website
 appears in the app at once and the other way round.
 
-Screens: sign in / create account / two-step verification; Files (browse,
-select, "Send to…" another cloud, upload from the phone, download, live
-transfers); Clouds (connect via the provider's sign-in in the system browser,
+Screens: sign in / create account / two-step verification; Files (two sides as
+on the website: "From here" on top, "To here" in blue below, and the Move
+button where they meet; upload from the phone, download, live transfers); Clouds (connect via the provider's sign-in in the system browser,
 reconnect, remove); Syncs (create, run now, pause, delete); Account (password,
 sign out, delete account, privacy policy).
 
@@ -23,7 +23,8 @@ npx expo start            # needs a development build (native modules)
 - `APP_API_URL`: production API (default `https://flingsync.com`; a
   repository variable overrides it). Users of a company's own
   server enter its address under "Company server?" on the sign-in screen.
-- IDs: Android `com.projectsync.app`, iOS `com.projectsync.app`.
+- IDs: Android `com.projectsync.app`, iOS `com.projectsync.app` (the
+  project's old name; an ID cannot change once the app is in a store).
 
 ## Builds (`.github/workflows/mobile.yml`)
 - Android: APK + AAB on every change; the APK is published to the

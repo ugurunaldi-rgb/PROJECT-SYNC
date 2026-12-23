@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 
-// Client for the PROJECT SYNC REST API. The app is its own client, separate
+// Client for the FlingSync REST API. The app is its own client, separate
 // from the website: it signs in with a session token (no cookies) and sends
 // it as a bearer token. The token lives in the device's secure storage.
 
@@ -76,13 +76,18 @@ export const kindLabel: Record<string, string> = {
   s3_keys: "Amazon S3", s3_role: "Amazon S3", gcs_service_account: "Google Cloud Storage", azblob_connstr: "Azure Blob Storage",
   ftp_login: "FTP server", sftp_login: "SFTP server", webdav_login: "WebDAV server", encryption_key: "Encryption key",
 };
-// Services added on the website by key or app password (web/src/services.ts).
-const serviceName: Record<string, string> = {
-  nextcloud: "Nextcloud", owncloud: "ownCloud", pcloud: "pCloud", yandex: "Yandex Disk", koofr: "Koofr", kdrive: "Infomaniak kDrive", webdav: "NAS / WebDAV",
-  r2: "Cloudflare R2", b2: "Backblaze B2", wasabi: "Wasabi", spaces: "DigitalOcean Spaces", hetzner: "Hetzner Object Storage", ovh: "OVHcloud", scaleway: "Scaleway",
-  ionos: "IONOS", idrive: "IDrive e2", mega: "MEGA S4", storj: "Storj", synology_c2: "Synology C2", oracle: "Oracle Cloud", alibaba: "Alibaba Cloud OSS", s3_other: "MinIO / S3",
+// Services added on the website by key or app password (web/src/services.ts),
+// with the colour and initials of their badge.
+const service = (name: string, color: string, short: string) => ({ name, color, short });
+export const services: Partial<Record<string, ReturnType<typeof service>>> = {
+  nextcloud: service("Nextcloud", "#0082c9", "Nc"), owncloud: service("ownCloud", "#1d2d44", "oC"), pcloud: service("pCloud", "#17a2b0", "pC"), yandex: service("Yandex Disk", "#e03e2f", "Y"),
+  koofr: service("Koofr", "#2f9e44", "K"), kdrive: service("Infomaniak kDrive", "#5c5cff", "kD"), webdav: service("NAS / WebDAV", "#57606a", "DAV"),
+  r2: service("Cloudflare R2", "#f38020", "R2"), b2: service("Backblaze B2", "#d2232a", "B2"), wasabi: service("Wasabi", "#00a94f", "W"), spaces: service("DigitalOcean Spaces", "#0069ff", "DO"),
+  hetzner: service("Hetzner Object Storage", "#d50c2d", "H"), ovh: service("OVHcloud", "#000e9c", "OVH"), scaleway: service("Scaleway", "#4f0599", "Sc"), ionos: service("IONOS", "#003d8f", "IO"),
+  idrive: service("IDrive e2", "#1c6fb8", "e2"), mega: service("MEGA S4", "#d9272e", "M"), storj: service("Storj", "#0149ff", "St"), synology_c2: service("Synology C2", "#0c5adb", "C2"),
+  oracle: service("Oracle Cloud", "#c74634", "O"), alibaba: service("Alibaba Cloud OSS", "#ff6a00", "OSS"), s3_other: service("MinIO / S3", "#c72c48", "S3"),
 };
-export const connLabel = (c: Pick<Connection, "kind" | "meta">) => serviceName[c.meta?.service] ?? kindLabel[c.kind] ?? c.kind;
+export const connLabel = (c: Pick<Connection, "kind" | "meta">) => services[c.meta?.service]?.name ?? kindLabel[c.kind] ?? c.kind;
 export const signInKind: Record<string, "microsoft" | "google" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
 
 export function fmtBytes(n: number) {
