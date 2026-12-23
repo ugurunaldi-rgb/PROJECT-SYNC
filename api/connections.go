@@ -180,6 +180,15 @@ func (s *Server) checkConn(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
 	}
+	_, ok, err := s.right(r, r.PathValue("name"))
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !ok {
+		fail(w, http.StatusForbidden, errNoAccess.Error())
+		return
+	}
 	c, err := s.Conns.Check(r.Context(), r.PathValue("name"))
 	switch {
 	case errors.Is(err, pgstate.ErrConnNotFound):

@@ -26,7 +26,7 @@ func (db *DB) DeleteAccount(ctx context.Context, userID int64) (orgDeleted bool,
 		return false, ErrUserNotFound
 	}
 	var others, otherAdmins int
-	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE role = 'admin' AND NOT disabled)
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE role = 'admin' AND NOT disabled AND NOT blocked)
 		FROM users WHERE org_id = $1 AND id <> $2`, org, userID).Scan(&others, &otherAdmins); err != nil {
 		return false, err
 	}

@@ -19,6 +19,11 @@ import (
 // Sign-up creates an org (a company or a personal account) whose first user
 // is its admin, and signs them in. Set Server.DisableSignup to turn it off.
 
+func validEmail(email string) bool {
+	at := strings.IndexByte(email, '@')
+	return at >= 1 && strings.Contains(email[at:], ".") && len(email) <= 254
+}
+
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	if s.DisableSignup || s.Box == nil {
 		fail(w, http.StatusForbidden, "sign-up is closed")
@@ -39,7 +44,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := pgstate.NormalizeEmail(in.Email)
-	if at := strings.IndexByte(email, '@'); at < 1 || !strings.Contains(email[at:], ".") || len(email) > 254 {
+	if !validEmail(email) {
 		fail(w, http.StatusBadRequest, "enter a valid email address")
 		return
 	}

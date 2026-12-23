@@ -219,11 +219,17 @@ type meResponse struct {
 	MFAEnrolled bool   `json:"mfa_enrolled"`
 	MFAOK       bool   `json:"mfa_ok"`
 	// NoPassword: signs in with Google or Microsoft and has set no password.
-	NoPassword bool         `json:"no_password,omitempty"`
-	Org        *pgstate.Org `json:"org,omitempty"`
+	NoPassword bool `json:"no_password,omitempty"`
+	// Staff is the rank in the site's own team, see site.go.
+	Staff string       `json:"staff,omitempty"`
+	Org   *pgstate.Org `json:"org,omitempty"`
 	// SessionToken is returned instead of a cookie to the mobile apps
 	// (request header X-CloudSync-Client: app); they send it as a bearer token.
 	SessionToken string `json:"session_token,omitempty"`
+}
+
+func meOf(u pgstate.User, org pgstate.Org, mfaOK bool) meResponse {
+	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff}
 }
 
 // appClient reports a request from the mobile apps.
@@ -253,7 +259,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	if !auth.CheckPassword(u.PasswordHash, in.Password) || u.Disabled {
+	right := auth.CheckPassword(u.PasswordHash, in.Password)
+	if right && u.Blocked { // only those who know the password learn this
+		fail(w, http.StatusForbidden, loginErrors["blocked"])
+		return
+	}
+	if !right || u.Disabled {
 		s.limiter.fail(keys...)
 		if u.ID != 0 {
 			_ = s.DB.Audit(pgstate.WithOrg(r.Context(), u.OrgID), email, "login.fail", "", clientIP(r))
@@ -298,7 +309,7 @@ func (s *Server) openSession(w http.ResponseWriter, r *http.Request, u pgstate.U
 			return meResponse{}, err
 		}
 	}
-	resp := meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org}
+	resp := meOf(u, org, mfaOK)
 	if appClient(r) {
 		resp.SessionToken = token
 	} else {
@@ -319,7 +330,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	writeJSON(w, 200, meResponse{Email: p.user.Email, Role: p.user.Role, MFAEnrolled: p.user.MFAEnrolled, MFAOK: p.mfaOK, NoPassword: p.user.PasswordHash == "", Org: &org})
+	writeJSON(w, 200, meOf(*p.user, org, p.mfaOK))
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -445,7 +456,13 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		action = "mfa.enroll"
 	}
 	_ = s.DB.Audit(r.Context(), u.Email, action, "", clientIP(r))
-	writeJSON(w, 200, meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: true, MFAOK: true})
+	org, err := s.DB.Org(r.Context(), u.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	u.MFAEnrolled = true
+	writeJSON(w, 200, meOf(*u, org, true))
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
@@ -503,14 +520,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "password is wrong")
 		return
 	}
-	var orgDeleted bool
-	alone, err := s.DB.LastUser(r.Context(), p.user.ID)
-	if err == nil && alone && s.Conns != nil { // the clouds go too: nobody could close their links
-		err = s.closeAll(r.Context(), 0)
-	}
-	if err == nil {
-		orgDeleted, err = s.DB.DeleteAccount(r.Context(), p.user.ID)
-	}
+	orgDeleted, err := s.dropUser(r.Context(), p.user.ID)
 	switch {
 	case errors.Is(err, pgstate.ErrLastAdmin):
 		fail(w, http.StatusConflict, err.Error())

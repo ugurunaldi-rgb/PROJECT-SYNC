@@ -128,7 +128,28 @@ export interface Me {
   mfa_enrolled: boolean;
   mfa_ok: boolean;
   no_password?: boolean; // signs in with Google or Microsoft only
+  staff?: Staff;
   org?: Org;
+}
+
+// Rank in the site's own team, which looks across all accounts (Site.tsx).
+export type Staff = "operator" | "admin" | "owner";
+
+// A user as that team sees them; transfers and bytes are of the last 30 days.
+export interface SiteUser {
+  id: number;
+  email: string;
+  role: Role;
+  staff: Staff | "";
+  disabled: boolean;
+  blocked: boolean;
+  mfa_enrolled: boolean;
+  created_at: string;
+  account: string;
+  kind: Org["kind"];
+  last_seen?: string;
+  transfers: number;
+  bytes: number;
 }
 
 export interface User {
@@ -136,6 +157,7 @@ export interface User {
   email: string;
   role: Role;
   disabled: boolean;
+  blocked?: boolean; // by the site's team; the account's admin cannot lift it
   mfa_enrolled: boolean;
   created_at: string;
 }
@@ -198,6 +220,10 @@ export interface Transfer {
   started: string;
   finished?: string;
 }
+
+// One line of the record of what was moved (History.tsx).
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 // Connection kinds the file browser can open.
 export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
@@ -268,9 +294,21 @@ const messages: Record<string, Key> = {
   "choose a file or folder to download": "Choose a file or folder to download",
   "choose a bucket or folder first": "Open a bucket or folder first",
   "bad transfer request: nothing to transfer": "Nothing to transfer",
+  "this page is for the team of this site": "This page is for the team of this site",
+  "turn on two-step verification to use this page": "Turn on two-step verification to use this page",
+  "only the owner can change members of the team": "Only the owner can change members of the team.",
+  "the owner cannot be changed here": "The owner can't be changed here",
+  "This account is blocked. Write to info@flingsync.com.": "This account is blocked. Write to info@flingsync.com.",
+  "this is the last admin of an account that has other users": "This is the last admin of an account that has other users. Delete those first.",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "You can't transfer an entire connection. Open it and select items.",
 };
 const translate = (e?: string) => (e ? (messages[e] ? t(messages[e]) : tServer(e)) : undefined);
+
+// query builds "?a=1&b=2" from the values that are set.
+const query = (v: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams(Object.entries(v).flatMap(([k, x]) => (x ? [[k, String(x)]] : []))).toString();
+  return q && "?" + q;
+};
 
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
@@ -331,6 +369,7 @@ export const api = {
   size: (conn: string, path: string) =>
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  record: (q: string, before?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before })),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang() }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
@@ -359,5 +398,16 @@ export const api = {
   share: (connection: string, path: string, dir: boolean, days: number) => call<ShareLink>("POST", "/shares", { connection, path, dir, days }),
   closeShare: (id: number) => call<void>("DELETE", `/shares/${id}`),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
+
+  siteUsers: (v: { q?: string; before?: number; team?: boolean }) =>
+    call<{ users: SiteUser[]; more: boolean; total: number }>("GET", "/site/users" + query({ q: v.q, before: v.before, team: v.team ? 1 : undefined })),
+  siteTransfers: (q: string, user: string, before?: string) => call<LogPage>("GET", "/site/transfers" + query({ q, user, before })),
+  siteBlock: (id: number, blocked: boolean) => call<void>("PUT", `/site/users/${id}/blocked`, { blocked }),
+  siteResetMFA: (id: number) => call<void>("POST", `/site/users/${id}/reset-mfa`),
+  siteDelete: (id: number) => call<void>("DELETE", `/site/users/${id}`),
+  siteTeam: (id: number, role: "" | "operator" | "admin") => call<void>("PUT", `/site/users/${id}/team`, { role }),
+  siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
+  siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),
+
   usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),
 };

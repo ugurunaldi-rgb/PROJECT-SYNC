@@ -1,16 +1,24 @@
 package pgstate
 
 import (
+	"cmp"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
-// Transfer is a stored drag-and-drop transfer. Status is opaque JSON.
+// Transfer is a stored transfer: a copy that may still run, or the record of
+// one that is over (package record). Status is opaque JSON.
 type Transfer struct {
 	ID       string
 	Org      int64
+	By       string   // email address of the user, "" = the server itself
+	Kind     string   // see package record; "" = copy
+	Paths    []string // what was chosen, for the search
 	Status   []byte
 	Copied   int64
 	Crashes  int
@@ -25,17 +33,49 @@ type TransferName struct {
 	Done bool
 }
 
-// transferDays is how long finished transfers stay in the history.
-const transferDays = 30
+// transferDays is how long the record of a transfer is kept. The privacy
+// policy (web/src/Privacy.tsx) names this number.
+const transferDays = 90
 
-// CreateTransfer adds a transfer run by runner and drops old finished ones.
+// CreateTransfer adds a transfer run by runner and drops the old ones.
 func (db *DB) CreateTransfer(ctx context.Context, runner string, t Transfer) error {
-	if _, err := db.pool.Exec(ctx, "DELETE FROM transfers WHERE finished_at < now() - make_interval(days => $1)", transferDays); err != nil {
+	if _, err := db.pool.Exec(ctx, "DELETE FROM transfers WHERE started_at < now() - make_interval(days => $1) AND finished_at IS NOT NULL", transferDays); err != nil {
 		return err
 	}
-	_, err := db.pool.Exec(ctx, `INSERT INTO transfers (id, org_id, status, runner, beat, started_at)
-		VALUES ($1, $2, $3, $4, now(), $5)`, t.ID, t.Org, t.Status, runner, t.Started)
+	// Postgres refuses these two in a text; clouds allow them in names.
+	names := strings.ReplaceAll(strings.ToValidUTF8(provider.FoldName(strings.Join(t.Paths, "\n")), "\uFFFD"), "\x00", "")
+	_, err := db.pool.Exec(ctx, `INSERT INTO transfers (id, org_id, by_email, kind, names, status, copied, runner, beat, started_at, finished_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10)`,
+		t.ID, t.Org, t.By, cmp.Or(t.Kind, "copy"), names, t.Status, t.Copied, runner, t.Started, t.Finished)
 	return err
+}
+
+// LogQuery selects from the record of transfers.
+type LogQuery struct {
+	Org    int64     // one account; 0 = all
+	By     string    // one person; "" = everybody
+	Q      string    // words that all occur in the names; "" = all
+	Before time.Time // only older ones; zero = from the latest on
+	Limit  int       // 0 = no limit
+}
+
+// TransferLog returns the transfers q selects, newest first, running ones too.
+func (db *DB) TransferLog(ctx context.Context, q LogQuery) ([]Transfer, error) {
+	var before *time.Time
+	if !q.Before.IsZero() {
+		before = &q.Before
+	}
+	rows, err := db.pool.Query(ctx, `SELECT id, org_id, COALESCE(by_email, ''), kind, status, started_at, finished_at FROM transfers
+		WHERE ($1 = 0 OR org_id = $1) AND ($2 = '' OR by_email = $2) AND ($3::timestamptz IS NULL OR started_at < $3)
+		  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) word WHERE strpos(names, word) = 0)
+		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (t Transfer, err error) {
+		err = r.Scan(&t.ID, &t.Org, &t.By, &t.Kind, &t.Status, &t.Started, &t.Finished)
+		return t, err
+	})
 }
 
 // SaveTransfer stores progress and renews runner's hold. mine is false when
@@ -100,10 +140,10 @@ func (db *DB) ClaimTransfers(ctx context.Context, runner string, stale time.Dura
 	return out, nil
 }
 
-// RecentTransfers returns the latest n finished transfers of all tenants, newest first.
+// RecentTransfers returns the latest n finished copies of all tenants, newest first.
 func (db *DB) RecentTransfers(ctx context.Context, n int) ([]Transfer, error) {
 	rows, err := db.pool.Query(ctx, `SELECT id, org_id, status, started_at FROM transfers
-		WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT $1`, n)
+		WHERE finished_at IS NOT NULL AND kind = 'copy' ORDER BY started_at DESC LIMIT $1`, n)
 	if err != nil {
 		return nil, err
 	}
