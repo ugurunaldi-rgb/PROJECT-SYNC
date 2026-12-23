@@ -97,7 +97,7 @@ func TestMFASetupReload(t *testing.T) {
 	if a["secret"] == nil || a["secret"] != b["secret"] {
 		t.Fatal("second setup call replaced the pending secret")
 	}
-	if uri, _ := a["uri"].(string); !strings.Contains(uri, "PROJECT%20SYNC%20%28127.0.0.1%29:") {
+	if uri, _ := a["uri"].(string); !strings.Contains(uri, "FlingSync%20%28127.0.0.1%29:") {
 		t.Fatalf("issuer does not name the server: %s", strings.Split(uri, "?")[0])
 	}
 	otp, _ := auth.TOTPCode(a["secret"].(string), time.Now())
