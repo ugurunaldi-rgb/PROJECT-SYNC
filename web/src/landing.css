@@ -67,6 +67,8 @@ html:has(.home) { scroll-padding-top: 76px; }
 .tiles.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); width: 100%; max-width: 660px; }
 .tiles.all .tile { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 10px; width: auto; padding: 0 12px; text-align: left; font-size: 14px; font-weight: 600; line-height: 1.15; }
 .tiles.all .tile.more { justify-items: center; grid-template-columns: 1fr; }
+.picker-home h1 { padding-bottom: 6px; max-width: 24ch; margin-inline: auto; }
+.picker-sub { margin: 0; padding: 0 20px clamp(18px, 3.5vh, 32px); text-align: center; color: var(--sun); font-size: clamp(19px, 2.2vw, 27px); font-weight: 700; }
 .picker-go { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 20px 28px; text-align: center; color: var(--muted); font-size: 16px; }
 .btn.sun.move { position: relative; margin-top: -36px; min-height: 72px; padding: 0 72px; border-radius: 36px; font-size: 24px; box-shadow: 0 0 0 6px var(--night); }
 .picker-go a:not(.btn) { color: var(--sun); text-decoration: underline; text-underline-offset: 4px; }

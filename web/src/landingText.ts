@@ -15,7 +15,7 @@ const en = {
   nav: { how: "How it works", faq: "FAQ", signIn: "Sign in", start: "Start free", app: "Go to app", menu: "Page sections", language: "Language" },
   hero: { cta: "Create a free account", fine: "Free for now. No credit card." },
   pick: {
-    h1: "From one side to the other, in one tap",
+    h1: "Phone full? Files and photos all over the place?", sub: "Manage them all from one place.",
     from: "From here", to: "To here", move: "Move",
     more: (n: number) => `${n} more`, less: "Show fewer",
     fine: "50 GB a month, free. We never see the contents of your files; we only keep a record of details such as their names, paths and sizes.", privacy: "See how it works",
@@ -59,7 +59,7 @@ const tr: LandingText = {
   nav: { how: "Nasıl çalışır", faq: "Sık sorulanlar", signIn: "Giriş yap", start: "Ücretsiz başla", app: "Uygulamaya git", menu: "Sayfa bölümleri", language: "Dil" },
   hero: { cta: "Ücretsiz hesap aç", fine: "Şimdilik ücretsiz. Kredi kartı gerekmez." },
   pick: {
-    h1: "Bir yakadan öbürüne, tek dokunuşla",
+    h1: "Telefonun doldu mu? Dosyaların, fotoğrafların her yere dağıldı mı?", sub: "Hepsini tek yerden yönet.",
     from: "Buradan", to: "Buraya", move: "Taşı",
     more: (n) => `${n} bulut daha`, less: "Daha az göster",
     fine: "Ayda 50 GB ücretsiz. Dosyalarınızın içeriğini görmeyiz; yalnızca adı, yolu ve boyutu gibi bilgilerin kaydını tutarız.", privacy: "Nasıl çalıştığını görün",
@@ -101,7 +101,7 @@ const es: LandingText = {
   nav: { how: "Cómo funciona", faq: "Preguntas", signIn: "Entrar", start: "Empieza gratis", app: "Ir a la app", menu: "Secciones de la página", language: "Idioma" },
   hero: { cta: "Crear una cuenta gratis", fine: "Gratis por ahora. Sin tarjeta." },
   pick: {
-    h1: "De un lado al otro, con un toque",
+    h1: "¿Teléfono lleno? ¿Tus archivos y fotos están por todas partes?", sub: "Gestiónalo todo desde un solo lugar.",
     from: "Desde aquí", to: "Hasta aquí", move: "Mover",
     more: (n) => `${n} más`, less: "Mostrar menos",
     fine: "50 GB al mes, gratis. Nunca vemos el contenido de tus archivos; solo guardamos datos como nombres, rutas y tamaños.", privacy: "Mira cómo funciona",
@@ -143,7 +143,7 @@ const it: LandingText = {
   nav: { how: "Come funziona", faq: "Domande", signIn: "Accedi", start: "Inizia gratis", app: "Vai all'app", menu: "Sezioni della pagina", language: "Lingua" },
   hero: { cta: "Crea un account gratuito", fine: "Per ora è gratis. Senza carta di credito." },
   pick: {
-    h1: "Da una sponda all'altra, con un tocco",
+    h1: "Telefono pieno? File e foto sparsi ovunque?", sub: "Gestisci tutto da un unico posto.",
     from: "Da qui", to: "A qui", move: "Sposta",
     more: (n) => `altri ${n}`, less: "Mostra meno",
     fine: "50 GB al mese, gratis. Non vediamo mai il contenuto dei tuoi file; teniamo solo traccia di dati come nomi, percorsi e dimensioni.", privacy: "Guarda come funziona",
@@ -185,7 +185,7 @@ const de: LandingText = {
   nav: { how: "So geht's", faq: "Fragen", signIn: "Anmelden", start: "Gratis starten", app: "Zur App", menu: "Seitenabschnitte", language: "Sprache" },
   hero: { cta: "Kostenloses Konto erstellen", fine: "Derzeit kostenlos. Ohne Kreditkarte." },
   pick: {
-    h1: "Von einer Seite zur anderen, mit einem Tipp",
+    h1: "Handy voll? Dateien und Fotos überall verstreut?", sub: "Verwalte alles an einem Ort.",
     from: "Von hier", to: "Nach hier", move: "Verschieben",
     more: (n) => `${n} weitere`, less: "Weniger anzeigen",
     fine: "50 GB im Monat, gratis. Den Inhalt deiner Dateien sehen wir nie; wir merken uns nur Angaben wie Namen, Pfade und Größen.", privacy: "So funktioniert es",
