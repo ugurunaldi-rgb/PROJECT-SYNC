@@ -669,6 +669,17 @@ const es: Record<keyof typeof tr, string> = {
   "+ Send to a second place too": "+ Enviar también a un segundo sitio",
   "Now pick the other folder or cloud.": "Ahora elige la otra carpeta o nube.",
   "Tick a folder or file on the left, or drag it to the right.": "Marca una carpeta o un archivo a la izquierda, o arrástralo a la derecha.",
+  "Find duplicate files": "Buscar archivos duplicados",
+  "Looking through your clouds… this can take a few minutes.": "Revisando tus nubes… puede tardar unos minutos.",
+  "No duplicate files found.": "No se encontraron archivos duplicados.",
+  "{n} files have copies. Deleting is one file at a time, and we ask first.": "{n} archivos tienen copias. Se borran de uno en uno y antes te preguntamos.",
+  "same name and size; checked before deleting": "mismo nombre y tamaño; se comprueba antes de borrar",
+  "Delete {file} from {place}? A copy stays in {other}. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "¿Borrar {file} de {place}? Queda una copia en {other}. OneDrive, Google Drive, Dropbox y Box guardan lo borrado un tiempo en la papelera; otros almacenamientos lo borran para siempre.",
+  "Not everything in {clouds} was looked at.": "No se revisó todo en {clouds}.",
+  "These two files are not the same, so nothing was deleted.": "Estos dos archivos no son iguales; no se borró nada.",
+  "These look like one file seen through two connections, so nothing was deleted.": "Parecen un solo archivo visto por dos conexiones; no se borró nada.",
+  "This file is too big to check, so nothing was deleted.": "Este archivo es demasiado grande para comprobarlo; no se borró nada.",
+  "The file changed, so nothing was deleted.": "El archivo cambió; no se borró nada.",
 };
 
 export default es;

@@ -252,9 +252,16 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+export type Copies = { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] };
+export type DuplicateScan = { groups: Copies[]; total: number; more: string[]; failed: string[] };
+
 // Friendly wording for the server's error messages (unknown ones are shown as is).
 const messages: Record<string, Key> = {
   "password is wrong": "Password is incorrect",
+  "the two files are not the same, so nothing was deleted": "These two files are not the same, so nothing was deleted.",
+  "these look like one file seen through two connections, so nothing was deleted": "These look like one file seen through two connections, so nothing was deleted.",
+  "this file is too big to check, so nothing was deleted": "This file is too big to check, so nothing was deleted.",
+  "the file changed, so nothing was deleted": "The file changed, so nothing was deleted.",
   "type your email address to confirm": "Type your email address to confirm",
   "too many sign-ins from this address, try again later": "Too many sign-ins from this address. Please try again later.",
   "connection is used by a pair; change or delete the pair first": "This connection is used by a sync. Change or delete the sync first.",
@@ -394,6 +401,9 @@ export const api = {
       xhr.send(file);
     }),
   search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
+  deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
+    call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
   shares: () => call<{ shares: Share[] }>("GET", "/shares"),
   share: (connection: string, path: string, dir: boolean, days: number) => call<ShareLink>("POST", "/shares", { connection, path, dir, days }),
   closeShare: (id: number) => call<void>("DELETE", `/shares/${id}`),

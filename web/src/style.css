@@ -343,3 +343,6 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .share-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: 16px 0 6px; }
 .share-go > * { flex: 1 1 150px; display: grid; place-items: center; min-height: 48px; border-radius: 10px; font-size: 16px; }
 .share-go .wa { background: var(--sun); color: #0a1440; font-weight: 600; text-decoration: none; text-align: center; }
+.dupes { text-align: center; }
+.dupes button { min-height: 48px; padding: 0 24px; border-radius: 10px; }
+.found li.first { border-top-width: 3px; }

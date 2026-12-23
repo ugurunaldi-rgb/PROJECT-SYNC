@@ -1,0 +1,183 @@
+package api
+
+// The duplicate finder: GET /api/v1/duplicates lists files that are copies of
+// each other; POST /api/v1/duplicates/delete removes one, after proving that
+// the copy to be kept holds the same bytes.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+const (
+	duplicateFiles  = 50_000 // read per cloud
+	duplicateGroups = 200    // answered
+	// compareLimit is the largest file read through to prove a copy.
+	compareLimit = 2 << 30
+)
+
+func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	cs, err := s.DB.Connections(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	var files []connections.File
+	more, failed := []string{}, []string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, searchAtOnce)
+	for _, c := range cs {
+		if !connections.Browsable(c.Kind) {
+			continue
+		}
+		a, ok, err := s.right(r, c.Name)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		if !ok {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+			defer cancel()
+			fs, cut, err := s.Conns.Files(ctx, c.Name, a.Root, duplicateFiles)
+			mu.Lock()
+			defer mu.Unlock()
+			for _, f := range fs {
+				if within(a.Root, f.Path) {
+					files = append(files, f)
+				}
+			}
+			if err != nil {
+				failed = append(failed, c.Name)
+			} else if cut {
+				more = append(more, c.Name)
+			}
+		})
+	}
+	wg.Wait()
+	groups := connections.Duplicates(files)
+	writeJSON(w, 200, map[string]any{"groups": groups[:min(len(groups), duplicateGroups)], "total": len(groups), "more": more, "failed": failed})
+}
+
+type place struct {
+	Connection string `json:"connection"`
+	Path       string `json:"path"`
+}
+
+type opened struct {
+	pr  provider.Provider
+	rel string
+	obj provider.Object
+}
+
+func (s *Server) openFile(w http.ResponseWriter, r *http.Request, p place, level string) (o opened, ok bool) {
+	if _, ok := s.allowed(w, r, p.Connection, p.Path, level); !ok {
+		return o, false
+	}
+	var err error
+	if o.pr, o.rel, err = s.Conns.OpenAt(r.Context(), p.Connection, p.Path); !s.openOK(w, err) {
+		return o, false
+	}
+	o.obj, err = o.pr.Stat(r.Context(), o.rel)
+	if errors.Is(err, provider.ErrNotFound) || err == nil && o.obj.IsDir {
+		fail(w, http.StatusNotFound, "file not found")
+		return o, false
+	}
+	if !s.openOK(w, err) {
+		return o, false
+	}
+	return o, true
+}
+
+func (o opened) sum(ctx context.Context) ([]byte, error) {
+	rc, _, err := o.pr.Get(ctx, o.rel, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	h := sha256.New()
+	_, err = io.Copy(h, rc)
+	return h.Sum(nil), err
+}
+
+func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	var in struct {
+		Keep   place `json:"keep"`
+		Remove place `json:"remove"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if in.Keep == in.Remove {
+		fail(w, http.StatusBadRequest, "these two are the same file")
+		return
+	}
+	keep, ok := s.openFile(w, r, in.Keep, pgstate.AccessRead)
+	if !ok {
+		return
+	}
+	remove, ok := s.openFile(w, r, in.Remove, pgstate.AccessWrite)
+	if !ok {
+		return
+	}
+	// The same account connected twice shows one file in two places: deleting
+	// one would delete both.
+	if in.Keep.Connection != in.Remove.Connection && keep.obj.ETag == remove.obj.ETag && keep.obj.ModTime.Equal(remove.obj.ModTime) {
+		fail(w, http.StatusConflict, "these look like one file seen through two connections, so nothing was deleted")
+		return
+	}
+	differ := func() { fail(w, http.StatusConflict, "the two files are not the same, so nothing was deleted") }
+	if keep.obj.Size != remove.obj.Size {
+		differ()
+		return
+	}
+	if !provider.SameContent(keep.obj, remove.obj) {
+		if remove.obj.Size > compareLimit {
+			fail(w, http.StatusConflict, "this file is too big to check, so nothing was deleted")
+			return
+		}
+		a, err := keep.sum(r.Context())
+		if !s.openOK(w, err) {
+			return
+		}
+		b, err := remove.sum(r.Context())
+		if !s.openOK(w, err) {
+			return
+		}
+		if !bytes.Equal(a, b) {
+			differ()
+			return
+		}
+	}
+	if err := remove.pr.Delete(r.Context(), remove.rel, remove.obj.ETag); err != nil {
+		if errors.Is(err, provider.ErrConflict) {
+			fail(w, http.StatusConflict, "the file changed, so nothing was deleted")
+			return
+		}
+		s.openOK(w, err)
+		return
+	}
+	s.audit1(r, "delete", in.Remove.Connection+":/"+in.Remove.Path)
+	writeJSON(w, 200, map[string]any{})
+}

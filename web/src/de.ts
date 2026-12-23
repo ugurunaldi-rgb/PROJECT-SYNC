@@ -669,6 +669,17 @@ const de: Record<keyof typeof tr, string> = {
   "+ Send to a second place too": "+ Auch an einen zweiten Ort senden",
   "Now pick the other folder or cloud.": "Wähle jetzt den anderen Ordner oder die andere Cloud.",
   "Tick a folder or file on the left, or drag it to the right.": "Hake links einen Ordner oder eine Datei an oder zieh ihn nach rechts.",
+  "Find duplicate files": "Doppelte Dateien finden",
+  "Looking through your clouds… this can take a few minutes.": "Deine Clouds werden durchsucht… das kann ein paar Minuten dauern.",
+  "No duplicate files found.": "Keine doppelten Dateien gefunden.",
+  "{n} files have copies. Deleting is one file at a time, and we ask first.": "{n} Dateien haben Kopien. Gelöscht wird einzeln, und wir fragen vorher.",
+  "same name and size; checked before deleting": "gleicher Name und gleiche Größe; wird vor dem Löschen geprüft",
+  "Delete {file} from {place}? A copy stays in {other}. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "{file} aus {place} löschen? Eine Kopie bleibt in {other}. OneDrive, Google Drive, Dropbox und Box behalten Gelöschtes eine Weile im Papierkorb; andere Speicher löschen endgültig.",
+  "Not everything in {clouds} was looked at.": "In {clouds} wurde nicht alles angesehen.",
+  "These two files are not the same, so nothing was deleted.": "Die beiden Dateien sind nicht gleich, nichts wurde gelöscht.",
+  "These look like one file seen through two connections, so nothing was deleted.": "Das scheint eine Datei über zwei Verbindungen zu sein, nichts wurde gelöscht.",
+  "This file is too big to check, so nothing was deleted.": "Die Datei ist zu groß zum Prüfen, nichts wurde gelöscht.",
+  "The file changed, so nothing was deleted.": "Die Datei hat sich geändert, nichts wurde gelöscht.",
 };
 
 export default de;
