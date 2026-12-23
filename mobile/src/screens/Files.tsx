@@ -28,7 +28,7 @@ function target(conns: Connection[], from: string, prefer = ""): Loc | null {
 }
 
 // The blue side, opened: choose the cloud and the folder files go to.
-function Target({ conns, at, onClose, onPick, onError }: { conns: Connection[]; at: Loc; onClose: () => void; onPick: (l: Loc) => void; onError: (e: unknown) => void }) {
+export function Target({ conns, at, onClose, onPick, onError }: { conns: Connection[]; at: Loc; onClose: () => void; onPick: (l: Loc) => void; onError: (e: unknown) => void }) {
   const [loc, setLoc] = useState(at);
   const cur = conns.find((c) => c.name === loc.conn);
   const root = cur?.root ?? "";

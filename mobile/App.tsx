@@ -7,13 +7,15 @@ import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
 import { SignIn, TwoStep } from "./src/screens/Auth";
 import Files from "./src/screens/Files";
+import Phone from "./src/screens/Phone";
 import Clouds from "./src/screens/Clouds";
 import Syncs from "./src/screens/Syncs";
 import Account from "./src/screens/Account";
 
-type Tab = "files" | "clouds" | "syncs" | "account";
+type Tab = "files" | "phone" | "clouds" | "syncs" | "account";
 const tabs: [Tab, string, number][] = [
-  ["files", "Files", require("./assets/tab-files.png")], ["clouds", "Clouds", require("./assets/tab-clouds.png")],
+  ["files", "Files", require("./assets/tab-files.png")], ["phone", "Phone", require("./assets/tab-phone.png")],
+  ["clouds", "Clouds", require("./assets/tab-clouds.png")],
   ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["account", "Account", require("./assets/tab-account.png")],
 ];
 
@@ -51,6 +53,7 @@ function Main() {
       {error ? <Pressable onPress={() => setError("")}><Text style={st.error}>{error}</Text></Pressable> : null}
       <View style={{ flex: 1 }}>
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
+        {tab === "phone" && <Phone role={me.role} onError={onError} />}
         {tab === "clouds" && <Clouds role={me.role} onError={onError} />}
         {tab === "syncs" && <Syncs role={me.role} onError={onError} />}
         {tab === "account" && <Account me={me} onChanged={() => { api.me().then(setMe, () => undefined); }} onSignedOut={() => setMe(null)} onError={onError} />}
