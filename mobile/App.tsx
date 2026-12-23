@@ -53,7 +53,7 @@ function Main() {
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
         {tab === "clouds" && <Clouds role={me.role} onError={onError} />}
         {tab === "syncs" && <Syncs role={me.role} onError={onError} />}
-        {tab === "account" && <Account me={me} onSignedOut={() => setMe(null)} onError={onError} />}
+        {tab === "account" && <Account me={me} onChanged={() => { api.me().then(setMe, () => undefined); }} onSignedOut={() => setMe(null)} onError={onError} />}
       </View>
       <View style={st.tabs}>
         {tabs.map(([t, label, icon]) => (

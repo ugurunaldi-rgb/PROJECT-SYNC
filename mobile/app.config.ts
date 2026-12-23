@@ -9,7 +9,7 @@ const build = Number(process.env.APP_BUILD || "1");
 const config: ExpoConfig = {
   name: "FlingSync",
   slug: "project-sync", // the old name stays in the IDs, so installed apps keep updating
-  scheme: "projectsync",
+  scheme: "flingsync", // the server sends sign-ins back here (api/login_oauth.go)
   version,
   orientation: "portrait",
   icon: "./assets/icon.png",

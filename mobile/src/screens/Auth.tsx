@@ -11,26 +11,31 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   const [password, setPassword] = useState("");
   const [kind, setKind] = useState<"personal" | "company">("personal");
   const [company, setCompany] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "email" | "google" | "microsoft">("");
   const [error, setError] = useState("");
   const [advanced, setAdvanced] = useState(getServer() !== DEFAULT_SERVER);
   const [server, setSrv] = useState(getServer() === DEFAULT_SERVER ? "" : getServer());
   const signup = mode === "signup";
 
-  const submit = async () => {
-    setBusy(true);
+  const noCompany = signup && kind === "company" && !company.trim();
+
+  const enter = async (by: typeof busy, signIn: () => Promise<Me | null>) => {
+    setBusy(by);
     setError("");
     try {
       await setServer(advanced ? server : "");
-      const me = signup ? await api.signup(email.trim(), password, kind, company.trim()) : await api.login(email.trim(), password);
+      const me = await signIn();
+      if (!me) return;
       setPassword("");
       onDone(me);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
+  const submit = () => enter("email", () => (signup ? api.signup(email.trim(), password, kind, company.trim()) : api.login(email.trim(), password)));
+  const enterWith = (p: "google" | "microsoft") => enter(p, () => api.loginWith(p, signup ? kind : "personal", company.trim()));
 
   return (
     <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
@@ -49,13 +54,19 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
         </View>
       )}
       {signup && kind === "company" && <Field label="Company name" value={company} onChangeText={setCompany} />}
+      {!advanced && ( // a company's own server: email and password
+        <>
+          <Button kind="secondary" icon={require("../../assets/google.png")} title="Continue with Google" onPress={() => enterWith("google")} busy={busy === "google"} disabled={!!busy || noCompany} />
+          <Button kind="secondary" icon={require("../../assets/microsoft.png")} title="Continue with Microsoft" onPress={() => enterWith("microsoft")} busy={busy === "microsoft"} disabled={!!busy || noCompany} />
+          <Muted style={{ textAlign: "center" }}>or with your email</Muted>
+        </>
+      )}
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
       <Field label={signup ? "Password (at least 12 characters)" : "Password"} value={password} onChangeText={setPassword} secureTextEntry
         autoComplete={signup ? "new-password" : "current-password"} textContentType={signup ? "newPassword" : "password"} />
       {advanced && <Field label="Server address" value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
       <ErrorText text={error} />
-      <Button title={signup ? "Create account" : "Sign in"} onPress={submit} busy={busy} disabled={!email || !password || (signup && kind === "company" && !company.trim())} />
-      {!signup && <Muted style={{ textAlign: "center" }}>Signed up with Google or Microsoft? Set a password on the website first, under My account.</Muted>}
+      <Button title={signup ? "Create account" : "Sign in"} onPress={submit} busy={busy === "email"} disabled={!!busy || !email || !password || noCompany} />
       <View style={{ alignItems: "center", gap: 4, marginTop: 8 }}>
         <Pressable accessibilityRole="button" onPress={() => { setMode(signup ? "login" : "signup"); setError(""); }} style={st.line}>
           <Muted>{signup ? "Already have an account? " : "Don't have an account? "}<Text style={st.link}>{signup ? "Sign in" : "Sign up free"}</Text></Muted>

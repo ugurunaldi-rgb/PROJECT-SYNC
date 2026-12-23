@@ -33,5 +33,7 @@ Your files stream from cloud to cloud and are never stored on our servers. We ne
 ## Review notes (App Store / Play)
 Provide a demo account (email + password, two-step verification off) with a connected demo cloud. Cloud sign-in opens the provider's own page in the system browser.
 
+App Store guideline 4.8: an app that offers Google or Microsoft sign-in must also offer one that lets people hide their email address. Add "Sign in with Apple" before the first App Store submission.
+
 ## Screenshots
 Phone 6.7"/6.9" (1290×2796) and Android phone (1080×1920+): sign-in, Files with items ticked, choosing the target folder, a running transfer, Syncs, Clouds.

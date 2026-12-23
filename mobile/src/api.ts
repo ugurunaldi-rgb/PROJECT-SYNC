@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
+import * as WebBrowser from "expo-web-browser";
 
 // Client for the FlingSync REST API. The app is its own client, separate
 // from the website: it signs in with a session token (no cookies) and sends
@@ -40,7 +41,7 @@ export class Unauthorized extends Error {}
 
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
-export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; org?: Org; session_token?: string }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; org?: Org; session_token?: string }
 export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
@@ -108,6 +109,10 @@ const headers = (json: boolean): Record<string, string> => {
 export const url = (path: string) => `${server}/api/v1${path}`;
 export const authHeaders = () => headers(false);
 
+// A Google or Microsoft sign-in whose account needs its password once: the
+// server links the two when the password comes with this.
+let heldLink: string | undefined;
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -119,7 +124,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   let data: unknown = undefined;
   try { data = text ? JSON.parse(text) : undefined; } catch { /* not JSON */ }
   if (res.status === 401) throw new Unauthorized((data as { error?: string })?.error ?? "Please sign in again");
-  if (!res.ok) throw new Error((data as { error?: string })?.error ?? `Request failed (HTTP ${res.status})`);
+  if (!res.ok) {
+    heldLink = (data as { link?: string })?.link ?? heldLink;
+    throw new Error((data as { error?: string })?.error ?? `Request failed (HTTP ${res.status})`);
+  }
   return data as T;
 }
 
@@ -128,7 +136,20 @@ const c = (name: string) => `/connections/${encodeURIComponent(name)}`;
 
 export const api = {
   async login(email: string, password: string) {
-    const me = await call<Me>("POST", "/auth/login", { email, password });
+    const me = await call<Me>("POST", "/auth/login", { email, password, link: heldLink });
+    heldLink = undefined;
+    await saveToken(me.session_token ?? null);
+    return me;
+  },
+  // Signs in on the provider's page in the phone's browser; null if the person closed it.
+  async loginWith(provider: "google" | "microsoft", account_type: "personal" | "company", company: string) {
+    const { url: page, browser } = await call<{ url: string; browser?: string }>("POST", "/auth/oauth/start", { provider, account_type, company });
+    if (!browser) throw new Error("This server can't do this in the app yet. Sign in with your email and password.");
+    const r = await WebBrowser.openAuthSessionAsync(page, "flingsync://login");
+    if (r.type !== "success") return null;
+    const q = new URL(r.url).searchParams;
+    if (!q.get("code")) throw new Error("The sign-in was cancelled.");
+    const me = await call<Me>("POST", "/auth/oauth/finish", { state: q.get("state"), code: q.get("code"), browser });
     await saveToken(me.session_token ?? null);
     return me;
   },

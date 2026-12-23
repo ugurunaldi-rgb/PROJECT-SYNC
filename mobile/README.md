@@ -23,6 +23,8 @@ npx expo start            # needs a development build (native modules)
 - `APP_API_URL`: production API (default `https://flingsync.com`; a
   repository variable overrides it). Users of a company's own
   server enter its address under "Company server?" on the sign-in screen.
+- Google/Microsoft sign-in opens the phone's browser; the server sends it back to
+  `flingsync://login` (`scheme` in `app.config.ts`, `appLoginURL` in `api/login_oauth.go`).
 - IDs: Android `com.projectsync.app`, iOS `com.projectsync.app` (the
   project's old name; an ID cannot change once the app is in a store).
 

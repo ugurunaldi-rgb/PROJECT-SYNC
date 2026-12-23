@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Image, type ImageSourcePropType, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
 // The website's colours (web/src/style.css): night blue, yellow for the main
 // step and for what is chosen, bright blue for the side files go to.
@@ -28,13 +28,14 @@ export function PrivacyNote({ style }: { style?: StyleProp<TextStyle> }) {
 }
 
 type Kind = "primary" | "secondary" | "danger";
-export function Button({ title, onPress, kind = "primary", disabled, busy, small, lines, style }: {
-  title: string; onPress: () => void; kind?: Kind; disabled?: boolean; busy?: boolean; small?: boolean; lines?: number; style?: StyleProp<ViewStyle>;
+export function Button({ title, onPress, kind = "primary", disabled, busy, small, lines, icon, style }: {
+  title: string; onPress: () => void; kind?: Kind; disabled?: boolean; busy?: boolean; small?: boolean; lines?: number; icon?: ImageSourcePropType; style?: StyleProp<ViewStyle>;
 }) {
   const ink = { primary: colors.bg, secondary: colors.ink, danger: colors.err }[kind];
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }} onPress={onPress} disabled={disabled || busy}
       style={({ pressed }) => [s.btn, small && s.btnSmall, kind === "primary" ? s.primary : s.outline, (disabled || busy) && (kind === "primary" ? s.primaryOff : s.disabled), pressed && s.pressed, style]}>
+      {icon && !busy && <Image source={icon} style={s.btnIcon} />}
       {busy ? <ActivityIndicator color={ink} /> : <Text numberOfLines={lines} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{title}</Text>}
     </Pressable>
   );
@@ -81,13 +82,14 @@ export const s = StyleSheet.create({
   note: { fontSize: 13, lineHeight: 18 },
   label: { fontSize: 14, color: colors.ink, fontWeight: "600" },
   input: { borderWidth: 1.5, borderColor: colors.field, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: colors.soft },
-  btn: { borderRadius: 10, paddingVertical: 12, paddingHorizontal: 18, alignItems: "center", justifyContent: "center", minHeight: 48 },
+  btn: { flexDirection: "row", gap: 10, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 18, alignItems: "center", justifyContent: "center", minHeight: 48 },
   btnSmall: { paddingVertical: 8, paddingHorizontal: 12, minHeight: 40 },
   primary: { backgroundColor: colors.sun },
   primaryOff: { backgroundColor: colors.sunOff },
   outline: { borderWidth: 1, borderColor: colors.edge },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.8 },
+  btnIcon: { width: 20, height: 20 },
   btnText: { fontWeight: "700", fontSize: 16 },
   btnTextSmall: { fontSize: 14, fontWeight: "600" },
   badge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 2, borderRadius: 10, fontSize: 12, fontWeight: "600", overflow: "hidden" },
