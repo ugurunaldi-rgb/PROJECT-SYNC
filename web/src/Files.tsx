@@ -8,6 +8,7 @@ import { arrived, Transfers } from "./Transfers";
 import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { Duplicates } from "./Duplicates";
+import { Photos } from "./Photos";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, type Key } from "./i18n";
 
@@ -514,6 +515,8 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
       {conns.length > 0 && <Search brandOf={brandOf} canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
+      {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} brandOf={brandOf} onError={onError}
+        onCopy={(conn, paths, to) => send({ conn, items: paths.map((path) => ({ path, dir: false })) }, [to])} />}
       {conns.length > 0 && <Duplicates brandOf={brandOf} canDelete={(n) => operate && connOf(n)?.access !== "read"} onDeleted={refresh} onError={onError} />}
       {operate && (
         <div className={"movebar" + (count || pending ? "" : " idle")}>

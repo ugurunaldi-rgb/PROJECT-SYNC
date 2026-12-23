@@ -346,3 +346,5 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .dupes { text-align: center; }
 .dupes button { min-height: 48px; padding: 0 24px; border-radius: 10px; }
 .found li.first { border-top-width: 3px; }
+.found form select { min-height: 48px; border-radius: 10px; padding: 0 12px; font-size: 16px; max-width: 40%; }
+.found form input { min-height: 48px; border-radius: 10px; padding: 0 16px; flex: 1; min-width: 0; }

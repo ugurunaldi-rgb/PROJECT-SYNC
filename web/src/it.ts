@@ -680,6 +680,17 @@ const it: Record<keyof typeof tr, string> = {
   "These look like one file seen through two connections, so nothing was deleted.": "Sembra un unico file visto da due collegamenti: non è stato eliminato nulla.",
   "This file is too big to check, so nothing was deleted.": "Il file è troppo grande per la verifica: non è stato eliminato nulla.",
   "The file changed, so nothing was deleted.": "Il file è cambiato: non è stato eliminato nulla.",
+  "Photos": "Foto",
+  "Gather my photos": "Raccogli le mie foto",
+  "Photos and videos from your other clouds are copied into one folder. The originals stay where they are.": "Foto e video degli altri cloud vengono copiati in un'unica cartella. Gli originali restano dove sono.",
+  "Folder": "Cartella",
+  "Look": "Guarda",
+  "No new photos to copy.": "Nessuna nuova foto da copiare.",
+  "Choose what to copy.": "Scegli cosa copiare.",
+  "{n} are already there or repeated, so they are skipped.": "{n} sono già lì o ripetute e vengono saltate.",
+  "{n} photos and videos": "{n} foto e video",
+  "{n} at a time; look again for the rest": "{n} alla volta; guarda di nuovo per il resto",
+  "Copy": "Copia",
 };
 
 export default it;

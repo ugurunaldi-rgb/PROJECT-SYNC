@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,21 +23,20 @@ import (
 const (
 	duplicateFiles  = 50_000 // read per cloud
 	duplicateGroups = 200    // answered
+	photoBatch      = 1000   // the most one transfer takes
 	// compareLimit is the largest file read through to prove a copy.
 	compareLimit = 2 << 30
 )
 
-func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
-	if !s.conns(w) {
-		return
-	}
+// allFiles reads the files of every cloud the caller may see. more and failed
+// name the clouds read in part or not at all.
+func (s *Server) allFiles(w http.ResponseWriter, r *http.Request) (files []connections.File, more, failed []string, ok bool) {
 	cs, err := s.DB.Connections(r.Context())
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
-	var files []connections.File
-	more, failed := []string{}, []string{}
+	more, failed = []string{}, []string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, searchAtOnce)
@@ -44,12 +44,13 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
 		if !connections.Browsable(c.Kind) {
 			continue
 		}
-		a, ok, err := s.right(r, c.Name)
+		a, may, err := s.right(r, c.Name)
 		if err != nil {
 			s.internal(w, err)
-			return
+			wg.Wait()
+			return nil, nil, nil, false
 		}
-		if !ok {
+		if !may {
 			continue
 		}
 		wg.Go(func() {
@@ -73,8 +74,39 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	wg.Wait()
+	return files, more, failed, true
+}
+
+func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	files, more, failed, ok := s.allFiles(w, r)
+	if !ok {
+		return
+	}
 	groups := connections.Duplicates(files)
 	writeJSON(w, 200, map[string]any{"groups": groups[:min(len(groups), duplicateGroups)], "total": len(groups), "more": more, "failed": failed})
+}
+
+// photos lists what gathering the photos into one folder would copy.
+func (s *Server) photos(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	to, folder := r.URL.Query().Get("to"), strings.Trim(r.URL.Query().Get("folder"), "/")
+	if _, ok := s.allowed(w, r, to, folder, pgstate.AccessWrite); !ok {
+		return
+	}
+	files, more, failed, ok := s.allFiles(w, r)
+	if !ok {
+		return
+	}
+	sources, already := connections.Gather(files, to, folder, photoBatch)
+	if sources == nil {
+		sources = []connections.Source{}
+	}
+	writeJSON(w, 200, map[string]any{"sources": sources, "already": already, "more": more, "failed": failed})
 }
 
 type place struct {
