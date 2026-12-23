@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 //
 //	GET  /api/v1/auth/providers     {google: bool, microsoft: bool}
 //	POST /api/v1/auth/oauth/start   {provider, account_type, company} -> {url}
+//	POST /api/v1/auth/oauth/finish  {state, code, browser}            (the mobile app)
 //
 // The provider sends the browser back to the address shared with cloud
 // connections (oauthCallback), which hands sign-ins to loginCallback. The
@@ -30,11 +32,28 @@ import (
 // An account is therefore linked at once only when both sides are sure whose
 // address it is (canLink). Otherwise its password must be entered one time
 // (linkPending). Two-factor authentication is asked either way.
+//
+// The mobile app cannot read the cookies of the phone's browser, and Google
+// refuses sign-ins inside an app. So the app gets the browser's secret itself
+// (start), the callback sends the provider's answer on to the app's own address,
+// and the app finishes. Another app that catches the answer lacks the secret.
 
 const oauthCookie = "cs_oauth"
 const linkCookie = "cs_link" // a sign-in waiting for the account's password
 const loginPath = "/api/v1/auth/login"
 const callbackPath = "/api/v1/connections/oauth/callback"
+const appLoginURL = "flingsync://login" // scheme: mobile/app.config.ts
+
+// loginErrors has the words for the mobile app. The website gets only the code
+// and has its own, translated (web/src/Login.tsx).
+var loginErrors = map[string]string{
+	"failed":   "The sign-in did not complete. Please try again.",
+	"exists":   "You already have an account with this email. Enter its password once to link it; after that this button signs you in directly.",
+	"work":     "Microsoft work and school accounts can't be used to sign in yet. Create an account with your email, then connect your work OneDrive.",
+	"closed":   "Sign-up is closed.",
+	"busy":     "Too many sign-ups from this address. Try again later.",
+	"disabled": "This user is disabled. Ask your admin.",
+}
 
 func (s *Server) loginProviders(w http.ResponseWriter, _ *http.Request) {
 	on := func(p string) bool { return s.Box != nil && s.Conns != nil && s.Conns.LoginEnabled(p) }
@@ -66,9 +85,13 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.fail(key)
 	browser, _ := auth.NewToken()
-	u, err := s.Conns.StartLogin(r.Context(), in.Provider, browser, map[string]string{"account_type": in.AccountType, "company": in.Company})
+	u, err := s.Conns.StartLogin(r.Context(), in.Provider, browser, appClient(r), map[string]string{"account_type": in.AccountType, "company": in.Company})
 	if err != nil {
 		s.internal(w, err)
+		return
+	}
+	if appClient(r) {
+		writeJSON(w, 200, map[string]string{"url": u, "browser": browser})
 		return
 	}
 	// Lax: the cookie must arrive when the provider redirects back.
@@ -78,25 +101,68 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	app := connections.IsAppLoginState(q.Get("state"))
+	if !app {
+		http.SetCookie(w, &http.Cookie{Name: oauthCookie, Path: callbackPath, HttpOnly: true,
+			Secure: !s.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	}
+	if q.Get("error") != "" {
+		s.Conns.CancelOAuth(r.Context(), q.Get("state"))
+		to := "/login"
+		if app {
+			to = appLoginURL
+		}
+		http.Redirect(w, r, to+"?error=cancelled", http.StatusSeeOther)
+		return
+	}
+	if app {
+		answer := url.Values{"state": {q.Get("state")}, "code": {q.Get("code")}}
+		http.Redirect(w, r, appLoginURL+"?"+answer.Encode(), http.StatusSeeOther)
+		return
+	}
+	browser := ""
+	if c, err := r.Cookie(oauthCookie); err == nil {
+		browser = c.Value
+	}
+	s.completeLogin(w, r, q.Get("state"), q.Get("code"), browser)
+}
+
+// loginFinish completes a sign-in for the mobile app. A browser must not get
+// here: any page could then sign its visitor in to an account of its own choice.
+func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		State   string `json:"state"`
+		Code    string `json:"code"`
+		Browser string `json:"browser"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if !appClient(r) {
+		fail(w, http.StatusForbidden, "only the mobile app signs in this way")
+		return
+	}
+	if s.Box == nil || s.Conns == nil {
+		fail(w, http.StatusServiceUnavailable, "this sign-in is not configured on the server")
+		return
+	}
+	s.completeLogin(w, r, in.State, in.Code, in.Browser)
+}
+
+// completeLogin opens the account of a finished sign-in: the website is sent
+// on to its next page, the mobile app gets JSON.
+func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, state, code, browser string) {
 	// The page turns the code into text: an address must not be able to put
 	// words of its own on the sign-in page.
 	back := func(code string) {
+		if appClient(r) {
+			fail(w, http.StatusForbidden, loginErrors[code])
+			return
+		}
 		http.Redirect(w, r, "/login?error="+code, http.StatusSeeOther)
 	}
-	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Path: callbackPath, HttpOnly: true,
-		Secure: !s.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1})
-	q := r.URL.Query()
-	if q.Get("error") != "" {
-		s.Conns.CancelOAuth(r.Context(), q.Get("state"))
-		back("cancelled")
-		return
-	}
-	c, err := r.Cookie(oauthCookie)
-	if err != nil {
-		back("failed")
-		return
-	}
-	l, err := s.Conns.FinishLogin(r.Context(), q.Get("state"), q.Get("code"), c.Value)
+	l, err := s.Conns.FinishLogin(r.Context(), state, code, browser)
 	if errors.Is(err, connections.ErrWorkAccount) {
 		back("work")
 		return
@@ -117,10 +183,17 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if !ok {
-				if err := s.holdLink(w, l); err != nil {
+				held, err := s.holdLink(l)
+				if err != nil {
 					s.internal(w, err)
 					return
 				}
+				if appClient(r) {
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": loginErrors["exists"], "link": held})
+					return
+				}
+				http.SetCookie(w, &http.Cookie{Name: linkCookie, Value: held, Path: loginPath, HttpOnly: true,
+					Secure: !s.InsecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: 600})
 				back("exists")
 				return
 			}
@@ -162,11 +235,15 @@ func (s *Server) loginCallback(w http.ResponseWriter, r *http.Request) {
 		back("disabled")
 		return
 	}
-	if _, err := s.openSession(w, r, u, event); err != nil {
+	me, err := s.openSession(w, r, u, event)
+	switch {
+	case err != nil:
 		s.internal(w, err)
-		return
+	case appClient(r):
+		writeJSON(w, 200, me)
+	default:
+		http.Redirect(w, r, "/app", http.StatusSeeOther)
 	}
-	http.Redirect(w, r, "/app", http.StatusSeeOther)
 }
 
 // canLink reports whether l may open u, who has the same email address, without
@@ -197,29 +274,29 @@ type pendingLink struct {
 	Expires                  time.Time
 }
 
-// holdLink keeps l in the browser, sealed, until the account's password is
-// entered there.
-func (s *Server) holdLink(w http.ResponseWriter, l connections.Login) error {
+// holdLink returns l sealed. The browser keeps it in a cookie, the mobile app
+// itself, until the account's password is entered there.
+func (s *Server) holdLink(l connections.Login) (string, error) {
 	raw, err := json.Marshal(pendingLink{l.Provider, l.Subject, l.Email, time.Now().Add(10 * time.Minute)})
 	if err != nil {
-		return err
+		return "", err
 	}
-	http.SetCookie(w, &http.Cookie{Name: linkCookie, Value: s.Box.SealAD(string(raw), linkCookie), Path: loginPath, HttpOnly: true,
-		Secure: !s.InsecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: 600})
-	return nil
+	return s.Box.SealAD(string(raw), linkCookie), nil
 }
 
-// linkPending links the sign-in held in this browser, if any, to u, who has
-// just entered their password.
-func (s *Server) linkPending(w http.ResponseWriter, r *http.Request, u pgstate.User) error {
-	c, err := r.Cookie(linkCookie)
-	if err != nil {
+// linkPending links the sign-in held in this browser or by the mobile app
+// (held), if any, to u, who has just entered their password.
+func (s *Server) linkPending(w http.ResponseWriter, r *http.Request, u pgstate.User, held string) error {
+	if c, err := r.Cookie(linkCookie); err == nil {
+		held = c.Value
+		http.SetCookie(w, &http.Cookie{Name: linkCookie, Path: loginPath, HttpOnly: true,
+			Secure: !s.InsecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	}
+	if held == "" {
 		return nil
 	}
-	http.SetCookie(w, &http.Cookie{Name: linkCookie, Path: loginPath, HttpOnly: true,
-		Secure: !s.InsecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	var p pendingLink
-	raw, err := s.Box.OpenAD(c.Value, linkCookie)
+	raw, err := s.Box.OpenAD(held, linkCookie)
 	if err != nil || json.Unmarshal([]byte(raw), &p) != nil || time.Now().After(p.Expires) || p.Email != u.Email {
 		return nil // stale or for another account: an ordinary sign-in
 	}
