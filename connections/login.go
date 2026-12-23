@@ -29,8 +29,9 @@ const (
 )
 
 const (
-	loginStatePrefix = "login." // tells the shared callback which flow a state belongs to
-	loginKindPrefix  = "login_" // oauth_states.kind
+	loginStatePrefix = "login."                  // tells the shared callback which flow a state belongs to
+	appStatePrefix   = loginStatePrefix + "app." // ... and that the mobile app finishes it
+	loginKindPrefix  = "login_"                  // oauth_states.kind
 	noSub            = "sign-in response has no user id"
 	msPersonalTenant = "9188040d-6c67-4c5b-b112-36a304b66dad" // Microsoft accounts (outlook.com, hotmail.com...)
 )
@@ -71,6 +72,9 @@ func (m *Manager) LoginEnabled(provider string) bool {
 // IsLoginState reports whether a callback's state came from StartLogin.
 func IsLoginState(state string) bool { return strings.HasPrefix(state, loginStatePrefix) }
 
+// IsAppLoginState reports whether the mobile app started the sign-in.
+func IsAppLoginState(state string) bool { return strings.HasPrefix(state, appStatePrefix) }
+
 func (m *Manager) loginConfig(provider string) *oauth2.Config {
 	if provider == LoginGoogle {
 		cfg := m.googleConfig()
@@ -83,14 +87,17 @@ func (m *Manager) loginConfig(provider string) *oauth2.Config {
 }
 
 // StartLogin begins a sign-in and returns the URL to send the browser to.
-// browser is a secret held in the visitor's cookie: the sign-in can only be
-// finished in the browser that started it. meta comes back in Login.Meta.
-func (m *Manager) StartLogin(ctx context.Context, provider, browser string, meta map[string]string) (string, error) {
+// browser is a secret held in the visitor's cookie, or by the mobile app (app):
+// the sign-in can only be finished where it started. meta comes back in Login.Meta.
+func (m *Manager) StartLogin(ctx context.Context, provider, browser string, app bool, meta map[string]string) (string, error) {
 	if !m.LoginEnabled(provider) {
 		return "", fmt.Errorf("signing in with %q is not configured", provider)
 	}
 	token, _ := auth.NewToken()
 	state := loginStatePrefix + token
+	if app {
+		state = appStatePrefix + token
+	}
 	hash := auth.HashToken(state)
 	verifier, nonce := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 	stored := map[string]string{"nonce": nonce, "browser": auth.HashToken(browser)}

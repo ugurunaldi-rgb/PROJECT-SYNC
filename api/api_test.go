@@ -214,8 +214,13 @@ func TestPreviewAndApproval(t *testing.T) {
 	oe, op := mkUser(t, "operator")
 	b := newBrowser(t, srv)
 	loginWithMFA(t, b, oe, op)
-	if code, _ := b.do("POST", "/api/v1/pairs/"+name+"/run?allow_deletes=true", nil); code != 403 {
-		t.Fatalf("operator approved deletes: %d", code)
+	if code, body := b.do("POST", "/api/v1/pairs", map[string]any{"name": name + "-own", "source": src, "destination": dst}); code != 201 {
+		t.Fatalf("operator creates a pair: %d %v", code, body)
+	}
+	for pair, want := range map[string]int{name + "-own": 403, name: 404} { // their own, and somebody else's
+		if code, _ := b.do("POST", "/api/v1/pairs/"+pair+"/run?allow_deletes=true", nil); code != want {
+			t.Fatalf("operator approved deletes of %s: %d", pair, code)
+		}
 	}
 	if code, _ := call(t, srv, "POST", "/api/v1/pairs/"+name+"/run?allow_deletes=true", token, nil); code != 202 {
 		t.Fatalf("admin approval: %d", code)

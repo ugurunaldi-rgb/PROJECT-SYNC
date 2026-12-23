@@ -10,7 +10,30 @@ const labels: Record<string, Key> = {
   "user.reset_mfa": "MFA reset", "user.link": "Google or Microsoft sign-in linked", "user.password": "Password changed",
   "connection.create": "Connection added", "connection.delete": "Connection deleted",
   "connection.oauth_start": "Microsoft sign-in started", "connection.oauth_fail": "Microsoft sign-in failed",
+  "user.block": "User blocked", "user.unblock": "Block lifted",
+  "site.records": "Looked at transfers", "site.block": "User blocked", "site.unblock": "Block lifted", "site.reset_mfa": "MFA reset",
+  "site.delete": "User deleted", "site.team": "Team changed",
 };
+
+export function AuditTable({ entries }: { entries: AuditEntry[] | null }) {
+  if (!entries) return <p className="muted">{t("Loading…")}</p>;
+  return (
+    <table>
+      <thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th>{t("IP")}</th></tr></thead>
+      <tbody>
+        {entries.map((e) => (
+          <tr key={e.id}>
+            <td>{new Date(e.at).toLocaleString(locale())}</td>
+            <td>{e.actor}</td>
+            <td>{labels[e.action] ? t(labels[e.action]) : e.action}</td>
+            <td className="uri">{e.target}</td>
+            <td>{e.ip}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 export default function Audit({ onError }: { onError: (e: unknown) => void }) {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
@@ -18,22 +41,7 @@ export default function Audit({ onError }: { onError: (e: unknown) => void }) {
   return (
     <section className="card">
       <h2>{t("Audit log")}</h2>
-      {!entries ? <p className="muted">{t("Loading…")}</p> : (
-        <table>
-          <thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th>{t("IP")}</th></tr></thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={e.id}>
-                <td>{new Date(e.at).toLocaleString(locale())}</td>
-                <td>{e.actor}</td>
-                <td>{labels[e.action] ? t(labels[e.action]) : e.action}</td>
-                <td className="uri">{e.target}</td>
-                <td>{e.ip}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <AuditTable entries={entries} />
     </section>
   );
 }

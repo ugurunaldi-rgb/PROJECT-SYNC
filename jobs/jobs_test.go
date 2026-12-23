@@ -8,6 +8,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +20,9 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 func setup(t *testing.T) *pgstate.DB {
@@ -302,6 +305,67 @@ func TestPairWithStoredConnection(t *testing.T) {
 	}
 }
 
+// What a sync copied is on the record of whoever made it, with the names.
+func TestRunsAreOnRecord(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	name := fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
+	connID, err := db.CreateConnection(ctx, pgstate.Connection{Name: name, Kind: "webdav_login", Sealed: "sealed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, dst := dirs(t, "Fatura.pdf", "a/b.txt")
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: name, Src: src, Dst: "webdav://root/yedek", MaxDelete: -1, Enabled: true, DstConn: &connID, CreatedBy: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openConn := func(ctx context.Context, _ int64, _, _ string) (provider.Provider, error) {
+		return registry.Open(ctx, dst, "")
+	}
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1, OpenConn: openConn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	run := func() {
+		t.Helper()
+		if _, err := jobs.Enqueue(ctx, db, jobs.SyncPairArgs{PairID: id}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := wait(t, events, 1)[0]; pairOf(e) == id {
+				if e.Kind != river.EventKindJobCompleted {
+					t.Fatalf("failed: %v", e.Job.Errors)
+				}
+				return
+			}
+		}
+	}
+	run()
+	run() // nothing new: no line of its own
+	log, err := record.List(ctx, db, pgstate.LogQuery{By: name})
+	if err != nil || len(log) != 1 {
+		t.Fatalf("record: %+v %v", log, err)
+	}
+	e, paths := log[0], []string{}
+	for _, it := range log[0].Request.Items {
+		paths = append(paths, it.Path)
+	}
+	slices.Sort(paths)
+	if e.Kind != record.Sync || e.State != transfer.Done || e.FilesDone != 2 || e.Request.DstConn != name || e.Request.DstPath != "yedek" ||
+		!slices.Equal(paths, []string{src + "/Fatura.pdf", src + "/a/b.txt"}) {
+		t.Fatalf("record: %+v, files %v", e, paths)
+	}
+	if log, err := record.List(ctx, db, pgstate.LogQuery{By: name, Q: "fatura"}); err != nil || len(log) != 1 {
+		t.Fatalf("search: %+v %v", log, err)
+	}
+}
+
 type chanNotifier chan jobs.Event
 
 func (c chanNotifier) Notify(_ context.Context, e jobs.Event) error { c <- e; return nil }
@@ -525,5 +589,50 @@ func TestPairStopsAtFairUse(t *testing.T) {
 		if p, err := db.PairConfig(ctx, id); err != nil || p.LastStatus != "error" || !strings.Contains(p.LastError, "monthly limit reached") {
 			t.Fatalf("run %d: %+v %v", run, p, err)
 		}
+	}
+}
+
+// A customer's failing pair must not reach the operator's webhook.
+func TestNoNotificationForCustomers(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	var org int64
+	if err := db.Pool().QueryRow(ctx, `INSERT INTO orgs (name) VALUES ('customer') RETURNING id`).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	src, dst := dirs(t, "a.txt")
+	id, err := db.SavePair(pgstate.WithOrg(ctx, org), pgstate.PairConfig{Name: "secret", Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(context.Context, string, string) (provider.Provider, error) {
+		return nil, errors.New("source offline")
+	}
+	notes := make(chanNotifier, 10)
+	client, err := jobs.NewClient(db, open, jobs.Config{Workers: 1, ScheduleEvery: -1, Notify: notes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for wait := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		h, err := db.RunHistory(ctx, id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h) == 1 {
+			break
+		}
+		if time.Now().After(wait) {
+			t.Fatal("the pair did not run")
+		}
+	}
+	client.Stop(ctx) // waits for the run, so a notification would be in by now
+	if len(notes) != 0 {
+		t.Fatalf("notified: %+v", <-notes)
 	}
 }

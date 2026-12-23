@@ -61,8 +61,8 @@ yedek kovası (sunucu yalnız yazabilir), 1 USD bütçe alarmı. Sunucu ilk aç�
     NTFY_URL=https://ntfy.sh/KONU SSH_PUB='ssh-ed25519 ...' BUDGET_EMAIL=you@example.com bash provision.sh
 
 Sunucuda: SSH yalnız anahtarla, fail2ban, otomatik güvenlik güncellemeleri, her gece
-03:30'da şifreli (`/opt/project-sync/.backup-key`) Postgres yedeği (14 gün yerelde,
-ayrıca kovaya), 5 dakikada bir sağlık kontrolü ve ntfy bildirimi. `.env` ve
+03:30'da şifreli (`/opt/project-sync/.backup-key`) Postgres yedeği (sunucuda ve kovada
+14 gün), 5 dakikada bir sağlık kontrolü ve ntfy bildirimi. `.env` ve
 `.backup-key` sunucu dışında da saklanmalıdır.
 
 Küçük ücretsiz AMD sunucu (1 GB RAM) için: `MICRO=1 bash provision.sh` (veya GitHub'da

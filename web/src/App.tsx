@@ -7,7 +7,7 @@ import RoutePage from "./RoutePage";
 import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
 import Clouds from "./Clouds";
-import { go, usePath } from "./nav";
+import { go, link, usePath } from "./nav";
 import { startLive, stopLive, useLive } from "./live";
 import Pairs from "./Pairs";
 import Users, { roleLabel } from "./Users";
@@ -17,12 +17,14 @@ import Connections from "./Connections";
 import Files from "./Files";
 import Syncs from "./Syncs";
 import Guide from "./Guide";
+import History from "./History";
+import Site, { type SiteTab } from "./Site";
 import AllowanceBar from "./Allowance";
 import { rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { unprefixed } from "./landingText";
 
-type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
+type Tab = "files" | "clouds" | "syncs" | "history" | SiteTab | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
 function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -76,6 +78,17 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
       </div>
       <button type="submit" className="danger">{t("Delete my account")}</button>
     </form>
+  );
+}
+
+// Two-step verification, for those who are not made to have it.
+function TwoStep({ me, onStart }: { me: Me; onStart: () => void }) {
+  return (
+    <section className="card">
+      <h2>{t("Two-factor authentication")}</h2>
+      <p className="muted">{me.mfa_enrolled ? t("On: signing in also asks for a code from your phone.") : t("Off. Turn it on so that your password alone is not enough to get into your account.")}</p>
+      {!me.mfa_enrolled && <button type="button" onClick={onStart}>{t("Turn on")}</button>}
+    </section>
   );
 }
 
@@ -140,18 +153,22 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
 // Routes: "/" and "/tr", "/es", "/it", "/de" public website, "/move/..." a page per pair of clouds, "/login" and "/signup" sign-in and sign-up,
 // "/app" the customer app (files, clouds), "/admin" the admin panel (pairs,
 // connections, usage, users and rights, account settings).
+// "/site" is the panel of the site's own team (Site.tsx).
 // The old Turkish paths ("/giris", "/kayit", "/yonetim") still work as aliases.
+const sitePath = "/site";
 const adminPath = "/admin";
 const legacyAdminPath = "/yonetim";
 
 // Icons for the customer app's tabs (a bottom bar on phones).
-const tabIcon: Partial<Record<Tab, string>> = { files: "📂", clouds: "☁️", syncs: "🔄", account: "👤" };
+const tabIcon: Partial<Record<Tab, string>> = { files: "📂", clouds: "☁️", syncs: "🔄", history: "🕘", account: "👤" };
 
 export default function App() {
   const path = usePath();
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = checking
   const [tab, setTab] = useState<Tab | "">(() => (new URLSearchParams(window.location.search).get("tab") as Tab) ?? "");
   const [error, setError] = useState("");
+  const [enrolling, setEnrolling] = useState(false); // setting up two-step verification
+  const [looked, setLooked] = useState(""); // whose transfers the site panel shows
 
   useEffect(() => {
     api.me().then(setMe, () => setMe(null));
@@ -204,30 +221,44 @@ export default function App() {
   if (!me.mfa_ok) return <MFA me={me} onDone={signedIn} onCancel={logout} />;
 
   // The admin panel is for admins and operators; everyone uses the customer app.
+  // A personal account has one person, so it gets no button to it, only a link
+  // under "My account", and nothing about users there.
   const adminOK = can.operate(me.role);
-  const inAdmin = (path.startsWith(adminPath) || path.startsWith(legacyAdminPath)) && adminOK;
-  const tabs: [Tab, Key][] = inAdmin
-    ? [["pairs", "Sync pairs"], ["connections", "Connections"], ["usage", "Usage"]]
-    : [["files", "Files"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["account", "My account"]];
-  if (inAdmin && can.manage(me.role)) tabs.push(["users", "Users and permissions"], ["audit", "Audit log"], ["org", "Account settings"]);
+  const company = me.org?.kind === "company";
+  const inSite = path === sitePath && !!me.staff;
+  const inAdmin = !inSite && (path.startsWith(adminPath) || path.startsWith(legacyAdminPath)) && adminOK;
+  const enrolled = (m: Me) => { setEnrolling(false); setMe(m); };
+  if (enrolling && !me.mfa_enrolled) {
+    return <MFA me={me} onDone={enrolled} onCancel={() => setEnrolling(false)} cancelLabel={t("Not now")} intro={t("Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:")} />;
+  }
+  if (inSite && !me.mfa_enrolled) {
+    return <MFA me={me} onDone={enrolled} onCancel={() => go("/app")} cancelLabel={t("Back to app")} intro={t("The site panel needs two-step verification. Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:")} />;
+  }
+  const tabs: [Tab, Key][] = inSite ? [["site-users", "Users"], ["site-transfers", "Transfers"]]
+    : inAdmin ? [["pairs", "Sync pairs"], ["connections", "Connections"], ["usage", "Usage"]]
+    : [["files", "Files"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["history", "History"], ["account", "My account"]];
+  if (inSite && me.staff === "owner") tabs.push(["site-team", "Team"]);
+  if (inAdmin && can.manage(me.role) && company) tabs.push(["users", "Users and permissions"], ["audit", "Audit log"], ["org", "Account settings"]);
   const shown = tabs.some(([id]) => id === tab) ? (tab as Tab) : tabs[0][0];
 
   return (
     <div className="app-shell">
       <header className="app-top">
-        <Brand href={inAdmin ? adminPath : "/app"} />
+        <Brand href={inSite ? sitePath : inAdmin ? adminPath : "/app"} />
         {inAdmin && <span className="panel-tag">{t("Admin panel")}</span>}
+        {inSite && <span className="panel-tag">{t("Site panel")}</span>}
         <span className="spacer" />
         <div className="who">
-          {adminOK && (inAdmin
+          {me.staff && !inSite && <button className="secondary" onClick={() => { setTab(""); go(sitePath); }}>{t("Site panel")}</button>}
+          {inAdmin || inSite
             ? <button className="secondary" onClick={() => { setTab(""); go("/app"); }}>{t("Back to app")}</button>
-            : <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>{t("Admin panel")}</button>)}
+            : adminOK && company && <button className="secondary" onClick={() => { setTab(""); go(adminPath); }}>{t("Admin panel")}</button>}
           <span className="who-name">{me.org?.name ?? me.email} · {roleLabel(me.role)}</span>
           <LangSwitch />
           <button className="link" onClick={logout}>{t("Sign out")}</button>
         </div>
       </header>
-      <main className={(inAdmin ? "admin" : "user") + (shown === "files" ? " wide" : "")}>
+      <main className={(inAdmin || inSite ? "admin" : "user") + (shown === "files" ? " wide" : "")}>
         <nav>
           {tabs.map(([id, label]) => (
             <button key={id} className={shown === id ? "tab active" : "tab"} onClick={() => { setTab(id); setError(""); }}>
@@ -237,18 +268,22 @@ export default function App() {
         </nav>
         {error && <p className="error" onClick={() => setError("")}>{error}</p>}
         {shown === "clouds" && adminOK && <Guide onTab={setTab} />}
-        {shown === "files" && <AllowanceBar warn onError={handle} />}
-        {(shown === "usage" || shown === "account") && <AllowanceBar onError={handle} />}
+        {shown === "files" && can.manage(me.role) && <AllowanceBar warn onError={handle} />}
+        {(shown === "usage" || shown === "account") && can.manage(me.role) && <AllowanceBar onError={handle} />}
         {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
+        {shown === "history" && <History onError={handle} />}
+        {(shown === "site-users" || shown === "site-transfers" || shown === "site-team") && (
+          <Site tab={shown} me={me} user={looked} onUser={(email) => { setLooked(email); setTab("site-transfers"); setError(""); }} onError={handle} />
+        )}
         {shown === "pairs" && <Pairs role={me.role} onError={handle} />}
         {shown === "connections" && <Connections role={me.role} onError={handle} />}
         {shown === "usage" && <UsageView onError={handle} />}
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} /></>}
+        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
       </main>
     </div>
   );

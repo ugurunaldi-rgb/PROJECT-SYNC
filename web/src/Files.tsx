@@ -143,6 +143,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<Loc | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [also, setAlso] = useState<Loc | null>(null); // a second target, kept while the right side shows another
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const upAbort = useRef<AbortController | null>(null);
@@ -217,8 +218,9 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   // show puts a cloud on one side; picking the other side's cloud swaps them.
   const show = (at: Side, name: string) => {
     const other: Side = at === "src" ? "dst" : "src";
+    // Ticks stay while only the right side changes: a second target is picked there.
+    if (at === "src" ? side.src !== name : side.src === name) setSel({ conn: "", paths: new Set() });
     setSide((s) => (s[other] === name ? { src: s.dst, dst: s.src } : { ...s, [at]: name }));
-    setSel({ conn: "", paths: new Set() });
     setInto(null);
   };
 
@@ -349,16 +351,22 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     setSel({ conn: f.connection, paths: new Set([f.path]) });
     document.querySelector(".sides")?.scrollIntoView({ block: "start" });
   };
-  const send = async (from: Drag, to: Loc) => {
+  // targetsFor adds the kept second target to the one chosen now.
+  const targetsFor = (to: Loc) => (also && keyOf(also.conn, also.path) !== keyOf(to.conn, to.path) ? [also, to] : [to]);
+  // send starts one transfer per target; they run side by side.
+  const send = async (from: Drag, targets: Loc[]) => {
     setPending(null);
     setNews("");
-    try {
-      await api.startTransfer(from.conn, from.items, to.conn, to.path);
-      setSel({ conn: "", paths: new Set() });
-      poll();
-    } catch (e) {
-      onError(e);
+    for (const to of targets) {
+      try {
+        await api.startTransfer(from.conn, from.items, to.conn, to.path);
+        setSel({ conn: "", paths: new Set() });
+        setAlso(null);
+      } catch (e) {
+        onError(e);
+      }
     }
+    poll();
   };
 
   // ---- rendering ----
@@ -434,6 +442,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
           ))}
           {can.manage(role) && <button type="button" className="tile add" aria-label={t("Connect a new cloud")} title={t("Connect a new cloud")} onClick={() => onConnect()}>+</button>}
         </div>
+        {at === "dst" && c && secondTarget}
         {c ? (
           <>
             <div className="side-head">
@@ -460,7 +469,20 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const to: Loc | null = dst ? { conn: dst.name, path: into ?? dst.root ?? "" } : null;
   const picked = sel.conn === side.src ? [...sel.paths] : [];
   const from: Drag | null = picked.length ? { conn: side.src, items: itemsFor(side.src, { path: picked[0], name: "", dir: false, size: 0 }) } : null;
-  const ready = !!from && !!to && canDrop(from, to);
+  const targets = to ? targetsFor(to) : [];
+  const ready = !!from && targets.length > 0 && targets.every((x) => canDrop(from, x));
+  const places = (list: Loc[]) => list.map((x) => where(x.conn, x.path)).join(" + ");
+  // The second target is pinned from what the right side shows.
+  const secondTarget = operate && to && (also || canDrop(null, to)) && (
+    <p className="second">
+      {also ? (
+        <button type="button" className="chip" onClick={() => setAlso(null)} aria-label={t("Remove the second target")}>{t("Also to {to}", { to: where(also.conn, also.path) })}<span aria-hidden>✕</span></button>
+      ) : (
+        <button type="button" className="secondary" onClick={() => setAlso(to)}>{t("+ Send to a second place too")}</button>
+      )}
+      {also && targets.length === 1 && <span>{t("Now pick the other folder or cloud.")}</span>}
+    </p>
+  );
 
   // Automatic backup: a nightly one-way sync of the ticked folder into the
   // chosen one. Off until the user turns it on; nothing is deleted there.
@@ -487,7 +509,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   return (
     <>
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}
-      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} running />
+      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, [{ conn: x.request.destination_connection, path: x.request.destination_path }])} running />
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
       {conns.length > 0 && <Search brandOf={brandOf} canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
@@ -495,23 +517,23 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
         <div className={"movebar" + (count || pending ? "" : " idle")}>
           {pending ? (
             <>
-              <span className="movebar-text">{rich("Copy **{files}** from **{from}** to **{to}**?", { files: pending.from.items.map((i) => baseName(i.path)).join(", "), from: pending.from.conn, to: where(pending.to.conn, pending.to.path) })}</span>
-              <span className="movebar-go"><button type="button" className="secondary" onClick={() => setPending(null)}>{t("Cancel")}</button><button type="button" className="go" onClick={() => send(pending.from, pending.to)}>{t("Move")}</button></span>
+              <span className="movebar-text">{rich("Copy **{files}** from **{from}** to **{to}**?", { files: pending.from.items.map((i) => baseName(i.path)).join(", "), from: pending.from.conn, to: places(targetsFor(pending.to)) })}</span>
+              <span className="movebar-go"><button type="button" className="secondary" onClick={() => setPending(null)}>{t("Cancel")}</button><button type="button" className="go" onClick={() => send(pending.from, targetsFor(pending.to))}>{t("Move")}</button></span>
             </>
           ) : (
             <>
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left.") : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: where(to.conn, to.path) })}</>}</span>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
               <span className="movebar-go">
                 {from?.items.length === 1 && canShare(from.conn) && <button type="button" className="secondary" onClick={() => setSharing({ conn: from.conn, ...from.items[0] })}>{t("Share")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && to && send(from, to)}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && send(from, targets)}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
               </span>
             </>
           )}
         </div>
       )}
-      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, { conn: x.request.destination_connection, path: x.request.destination_path })} />
+      <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, [{ conn: x.request.destination_connection, path: x.request.destination_path }])} />
       {!transfers.some((x) => !x.finished) && <PrivacyNote />}
       <OpenLinks list={links} brandOf={brandOf} onChange={loadLinks} onError={onError} />
       {sharing && <ShareDialog item={sharing} onClose={() => setSharing(null)} onMade={loadLinks} />}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -37,8 +38,8 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		cmd, args = "pair "+args[1], args[1:]
 	}
 	if cmd == "user" {
-		if len(args) < 2 || (args[1] != "add" && args[1] != "list" && args[1] != "reset-mfa") {
-			fmt.Fprintln(stderr, "usage: cloudsync user add EMAIL --role admin|operator|viewer | user list | user reset-mfa EMAIL")
+		if len(args) < 2 || (args[1] != "add" && args[1] != "list" && args[1] != "reset-mfa" && args[1] != "staff") {
+			fmt.Fprintln(stderr, "usage: cloudsync user add EMAIL --role admin|operator|viewer | user list | user reset-mfa EMAIL | user staff EMAIL owner|admin|operator|none")
 			return 2
 		}
 		cmd, args = "user "+args[1], args[1:]
@@ -70,7 +71,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		// Read the env after parsing so --help never prints the DB password.
 		*stateURL = os.Getenv("CLOUDSYNC_STATE_URL")
 	}
-	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1, "usage": 0}[cmd]
+	want := map[string]int{"pair add": 3, "pair list": 0, "enqueue": 1, "worker": 0, "serve": 0, "user add": 1, "user list": 0, "user reset-mfa": 1, "user staff": 2, "usage": 0}[cmd]
 	if len(pos) != want {
 		fmt.Fprintf(stderr, "%s: expected %d arguments, got %d\n", cmd, want, len(pos))
 		return 2
@@ -243,6 +244,24 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		_ = db.Audit(ctx, "cli", "user.reset_mfa", u.Email, "")
 		fmt.Fprintf(stdout, "MFA reset for %s; they enroll again at next login\n", u.Email)
+	case "user staff": // the site's own team; the panel appoints all but the owner
+		rank := pos[1]
+		if rank == "none" {
+			rank = ""
+		} else if !slices.Contains([]string{pgstate.StaffOwner, pgstate.StaffAdmin, pgstate.StaffOperator}, rank) {
+			fmt.Fprintln(stderr, "error: owner, admin, operator or none")
+			return 2
+		}
+		u, err := db.UserByEmail(ctx, pos[0])
+		if err == nil {
+			err = db.SetStaff(ctx, u.ID, rank)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		_ = db.Audit(ctx, "cli", "site.team", u.Email+" role="+rank, "")
+		fmt.Fprintf(stdout, "%s: %s in the team of this site\n", u.Email, pos[1])
 	case "serve":
 		token := os.Getenv("CLOUDSYNC_API_TOKEN")
 		if token != "" && len(token) < 16 {

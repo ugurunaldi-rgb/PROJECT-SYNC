@@ -268,6 +268,36 @@ button.switch[aria-checked="true"] i::before { translate: 18px; }
 .finished .run-line { flex: 0 1 300px; min-width: 160px; }
 .finished .tile { border-radius: 9px; }
 .finished details { flex-basis: 100%; }
+.second { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 0; font-size: 14px; }
+button.chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; border-radius: 18px; background: var(--sun); color: #0a1440; text-align: left; overflow-wrap: anywhere; }
+.run-one + .run-one { margin-top: 22px; }
+
+/* The record of transfers, and the site panel's lists */
+.log-search { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.log-search input { flex: 1 1 220px; min-width: 0; min-height: 40px; }
+ul.log, ol.log { list-style: none; margin: 0; padding: 0; }
+.log > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px; padding: 12px 0; border-top: 1px solid var(--bd2); }
+ul.log.users > li { display: flex; flex-wrap: wrap; }
+.log > li.off .log-main { opacity: .6; }
+.log h3 { grid-column: 1 / -1; margin: 6px 0 0; font-size: 13px; color: var(--mut); font-weight: 600; }
+.log time { color: var(--mut); font-variant-numeric: tabular-nums; }
+.log-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
+.log-main button.link { font-size: 13px; }
+.log-main details ul { margin: 4px 0 0; padding-left: 18px; }
+.log-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge.staff { background: #8250df; color: #fff; }
+.log-size { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-size small { color: var(--mut); }
+.log-open { flex-basis: 100%; }
+.log-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.log-older { margin-top: 12px; }
+.advanced { text-align: center; font-size: 14px; }
+.advanced a { color: var(--link); }
+@media (max-width: 640px) {
+  .log > li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .log > li > .badge { grid-column: 2 / -1; justify-self: start; }
+}
+
 .toast { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 10px; background: #fff; color: #0a1440; font-weight: 600; }
 .toast span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #12924a; color: #fff; font-size: 14px; }
 .toast button.link { margin-left: auto; color: #1740d8; }

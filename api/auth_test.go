@@ -49,6 +49,18 @@ func (b *browser) do(method, path string, body any) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
+// get reads an answer that is not a JSON object.
+func (b *browser) get(path string, out any) int {
+	b.t.Helper()
+	resp, err := b.c.Get(b.srv.URL + path)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_ = json.NewDecoder(resp.Body).Decode(out)
+	return resp.StatusCode
+}
+
 func mkUser(t *testing.T, role string) (email, pw string) {
 	email = fmt.Sprintf("%s-%d@example.com", role, time.Now().UnixNano())
 	pw = "a long enough password"

@@ -78,6 +78,7 @@ cloudsync pair list                    # last sync time and status per pair
 Pairs store URIs and endpoints only; workers take credentials from their own environment. A run that
 would exceed `--max-delete` is cancelled for a person to look at; other failures retry with backoff.
 
+The webhook is the operator's: it reports only the pairs of the first (operator) account, never customers'.
 Set `CLOUDSYNC_WEBHOOK_URL` on workers to get a JSON POST when a pair starts failing (`run_failed`) and
 when it recovers (`run_recovered`); retries of a failing pair stay quiet. The body includes `text`/`content`,
 so Slack, Discord, Google Chat and Mattermost incoming webhooks work directly. `ntfy+https://ntfy.sh/TOPIC`

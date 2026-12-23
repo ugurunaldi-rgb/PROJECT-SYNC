@@ -63,7 +63,7 @@ else
   docker compose --profile public up -d --build
 fi
 
-# Daily Postgres backup at 03:30, keep 14 days; optional upload to OCI Object
+# Daily Postgres backup at 03:30, at most 14 days (manual db-*.sql.gz dumps too); optional upload to OCI Object
 # Storage when /etc/projectsync-backup-url holds a bucket pre-authenticated URL.
 mkdir -p /opt/backups
 cat > /usr/local/bin/projectsync-backup <<'BK'
@@ -74,7 +74,7 @@ f=/opt/backups/db-$(date -u +%Y%m%d-%H%M).sql.gz
 docker compose exec -T db pg_dump -U cloudsync cloudsync | gzip \
   | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:/opt/project-sync/.backup-key > "$f.enc"
 f="$f.enc"
-find /opt/backups -name 'db-*.sql.gz.enc' -mtime +14 -delete
+find /opt/backups -name 'db-*.sql.gz*' -mtime +13 -delete
 if [ -s /etc/projectsync-backup-url ]; then
   curl -fsS -X PUT --data-binary @"$f" "$(cat /etc/projectsync-backup-url)$(basename "$f")" >/dev/null
 fi
