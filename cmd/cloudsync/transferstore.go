@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
@@ -13,11 +14,7 @@ import (
 type transferStore struct{ db *pgstate.DB }
 
 func (s transferStore) Create(ctx context.Context, runner string, st transfer.Status) error {
-	b, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	return s.db.CreateTransfer(ctx, runner, pgstate.Transfer{ID: st.ID, Org: st.Request.Org, Status: b, Started: st.Started})
+	return record.Add(ctx, s.db, runner, record.Copy, st)
 }
 
 func (s transferStore) Save(ctx context.Context, runner string, st transfer.Status, copied int64) (bool, error) {

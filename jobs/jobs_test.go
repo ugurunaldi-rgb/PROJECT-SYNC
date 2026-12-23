@@ -8,6 +8,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +20,9 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/registry"
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 func setup(t *testing.T) *pgstate.DB {
@@ -299,6 +302,65 @@ func TestPairWithStoredConnection(t *testing.T) {
 	}
 	if err := db.DeleteConnection(ctx, connID); err != nil {
 		t.Fatalf("delete after pair is gone: %v", err)
+	}
+}
+
+// What a sync copied is on the record of whoever made it, with the names.
+func TestRunsAreOnRecord(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	name := fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
+	connID, err := db.CreateConnection(ctx, pgstate.Connection{Name: name, Kind: "webdav_login", Sealed: "sealed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, dst := dirs(t, "Fatura.pdf", "a/b.txt")
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: name, Src: src, Dst: "webdav://root/yedek", MaxDelete: -1, Enabled: true, DstConn: &connID, CreatedBy: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openConn := func(ctx context.Context, _ int64, _, _ string) (provider.Provider, error) { return registry.Open(ctx, dst, "") }
+	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1, OpenConn: openConn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	run := func() {
+		t.Helper()
+		if _, err := jobs.Enqueue(ctx, db, jobs.SyncPairArgs{PairID: id}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := wait(t, events, 1)[0]; pairOf(e) == id {
+				if e.Kind != river.EventKindJobCompleted {
+					t.Fatalf("failed: %v", e.Job.Errors)
+				}
+				return
+			}
+		}
+	}
+	run()
+	run() // nothing new: no line of its own
+	log, err := record.List(ctx, db, pgstate.LogQuery{By: name})
+	if err != nil || len(log) != 1 {
+		t.Fatalf("record: %+v %v", log, err)
+	}
+	e, paths := log[0], []string{}
+	for _, it := range log[0].Request.Items {
+		paths = append(paths, it.Path)
+	}
+	slices.Sort(paths)
+	if e.Kind != record.Sync || e.State != transfer.Done || e.FilesDone != 2 || e.Request.DstConn != name || e.Request.DstPath != "yedek" ||
+		!slices.Equal(paths, []string{src + "/Fatura.pdf", src + "/a/b.txt"}) {
+		t.Fatalf("record: %+v, files %v", e, paths)
+	}
+	if log, err := record.List(ctx, db, pgstate.LogQuery{By: name, Q: "fatura"}); err != nil || len(log) != 1 {
+		t.Fatalf("search: %+v %v", log, err)
 	}
 }
 

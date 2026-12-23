@@ -53,6 +53,7 @@ var loginErrors = map[string]string{
 	"closed":   "Sign-up is closed.",
 	"busy":     "Too many sign-ups from this address. Try again later.",
 	"disabled": "This user is disabled. Ask your admin.",
+	"blocked":  "This account is blocked. Write to info@flingsync.com.",
 }
 
 func (s *Server) loginProviders(w http.ResponseWriter, _ *http.Request) {
@@ -229,6 +230,10 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, state, co
 	}
 	if err != nil {
 		s.internal(w, err)
+		return
+	}
+	if u.Blocked {
+		back("blocked")
 		return
 	}
 	if u.Disabled {

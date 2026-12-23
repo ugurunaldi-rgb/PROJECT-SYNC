@@ -10,9 +10,11 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
@@ -59,6 +61,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if !s.fits(w, r, max(r.ContentLength, 1)) {
 		return
 	}
+	started := time.Now()
 	dst, base, err := s.Conns.OpenAt(r.Context(), conn, folder)
 	if !s.openOK(w, err) {
 		return
@@ -83,6 +86,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	browserPath := path.Join(folder, strings.TrimPrefix(strings.TrimPrefix(key, base), "/"))
 	s.audit1(r, "upload", conn+":/"+browserPath)
+	s.recordOwn(r, record.Upload, transfer.Request{DstConn: conn, DstPath: folder, Items: []transfer.Item{{Path: rel}}}, started, cr.n, 1, true)
 	writeJSON(w, http.StatusCreated, map[string]any{"path": browserPath, "size": o.Size, "renamed": key != path.Join(base, rel)})
 }
 
@@ -135,7 +139,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	if !s.openOK(w, err) {
 		return
 	}
-	ctx := r.Context()
+	ctx, started := r.Context(), time.Now()
 	name := path.Base("/" + p)
 	if p == "" {
 		name = conn
@@ -153,8 +157,8 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 			if o.Size >= 0 {
 				w.Header().Set("Content-Length", strconv.FormatInt(o.Size, 10))
 			}
-			n, _ := io.Copy(w, rc)
-			s.meterDownload(r, n, 1, conn, p)
+			n, err := io.Copy(w, rc)
+			s.meterDownload(r, n, 1, conn, transfer.Item{Path: p}, started, err == nil)
 			return
 		}
 		if !errors.Is(err, provider.ErrNotFound) {
@@ -208,18 +212,19 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		}
 		rc.Close()
 		if err != nil {
-			s.meterDownload(r, total, files, conn, p)
+			s.meterDownload(r, total, files, conn, transfer.Item{Path: p, Dir: true}, started, false)
 			panic(http.ErrAbortHandler)
 		}
 		files++
 	}
 	zw.Close()
-	s.meterDownload(r, total, files, conn, p)
+	s.meterDownload(r, total, files, conn, transfer.Item{Path: p, Dir: true}, started, true)
 }
 
-func (s *Server) meterDownload(r *http.Request, bytes, files int64, conn, p string) {
+func (s *Server) meterDownload(r *http.Request, bytes, files int64, conn string, it transfer.Item, started time.Time, whole bool) {
 	if s.Transfers != nil && s.Transfers.Meter != nil && bytes > 0 {
 		_ = s.Transfers.Meter(r.Context(), bytes, files)
 	}
-	s.audit1(r, "download", conn+":/"+p)
+	s.audit1(r, "download", conn+":/"+it.Path)
+	s.recordOwn(r, record.Download, transfer.Request{SrcConn: conn, Items: []transfer.Item{it}}, started, bytes, files, whole)
 }

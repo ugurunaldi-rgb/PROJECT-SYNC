@@ -31,6 +31,7 @@ type PairConfig struct {
 	ConflictPolicy           string // bisync only; "" = last_writer_wins
 	CryptConn                *int64 // encryption_key connection; nil = no client-side encryption
 	CryptSide                string // "dst" (encrypt on write) or "src" (decrypt on read)
+	CreatedBy                string // email address of the user, kept when others change the pair; "" = the server itself
 }
 
 // Pair modes.
@@ -40,13 +41,13 @@ const (
 )
 
 const pairCols = `id, name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete,
-	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, cron, next_run_at`
+	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, cron, next_run_at, COALESCE(created_by, '')`
 
 func scanPair(row pgx.Row) (PairConfig, error) {
 	var c PairConfig
 	var secs int
 	err := row.Scan(&c.ID, &c.Name, &c.Src, &c.Dst, &c.SrcEndpoint, &c.DstEndpoint, &c.Delete, &c.MaxDelete,
-		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide, &c.Cron, &c.NextRun)
+		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide, &c.Cron, &c.NextRun, &c.CreatedBy)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrPairNotFound
@@ -61,8 +62,8 @@ func (db *DB) Pool() *pgxpool.Pool { return db.pool }
 func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 	var id int64
 	err := db.pool.QueryRow(ctx, `
-		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, org_id, cron, next_run_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+		INSERT INTO sync_pairs (name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete, interval_seconds, enabled, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, org_id, cron, next_run_at, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		ON CONFLICT (org_id, name) DO UPDATE SET src_uri = EXCLUDED.src_uri, dst_uri = EXCLUDED.dst_uri,
 			src_endpoint = EXCLUDED.src_endpoint, dst_endpoint = EXCLUDED.dst_endpoint,
 			delete_missing = EXCLUDED.delete_missing, max_delete = EXCLUDED.max_delete,
@@ -74,7 +75,7 @@ func (db *DB) SavePair(ctx context.Context, c PairConfig) (int64, error) {
 			cron = EXCLUDED.cron
 		RETURNING id`,
 		c.Name, c.Src, c.Dst, c.SrcEndpoint, c.DstEndpoint, c.Delete, c.MaxDelete, int(c.Interval/time.Second), c.Enabled,
-		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide, OrgOf(ctx), c.Cron, schedule.Next(c.Cron, time.Now())).Scan(&id)
+		c.SrcConn, c.DstConn, cmp.Or(c.Mode, ModeMirror), c.ConflictPolicy, c.CryptConn, c.CryptSide, OrgOf(ctx), c.Cron, schedule.Next(c.Cron, time.Now()), c.CreatedBy).Scan(&id)
 	return id, err
 }
 
@@ -123,8 +124,10 @@ func (db *DB) ClaimDue(ctx context.Context) ([]int64, error) {
 			  (cron = '' AND interval_seconds > 0
 			   AND (last_enqueued_at IS NULL OR last_enqueued_at + make_interval(secs => interval_seconds) <= now()))
 			  OR (cron <> '' AND (next_run_at IS NULL OR next_run_at <= now())))
+			  -- not for an account whose users are all blocked or disabled
+			  AND (org_id = $1 OR EXISTS (SELECT 1 FROM users u WHERE u.org_id = sync_pairs.org_id AND NOT u.disabled AND NOT u.blocked))
 			FOR UPDATE SKIP LOCKED)
-		RETURNING id, cron`)
+		RETURNING id, cron`, DefaultOrg)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,279 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+)
+
+// The site panel: what the site's own team sees and does across all accounts.
+// Who belongs to the team is users.staff; the role inside an account does not
+// count. Two-step verification is required, and everything is logged.
+//
+//	GET    /api/v1/site/users?q=&before=ID           operator
+//	GET    /api/v1/site/transfers?q=&user=&before=   operator  who moved what; names, no contents
+//	PUT    /api/v1/site/users/{id}/blocked  {blocked}                operator
+//	POST   /api/v1/site/users/{id}/reset-mfa                         admin
+//	DELETE /api/v1/site/users/{id}                                   admin
+//	PUT    /api/v1/site/users/{id}/team     {role}                   owner
+//	POST   /api/v1/site/team                {email, password, role}  owner
+//	GET    /api/v1/site/log                                          owner
+//
+// The first owner is appointed on the server: cloudsync user staff EMAIL owner.
+
+// staffRank orders the ranks: each may do what the ones below it may.
+var staffRank = map[string]int{pgstate.StaffOperator: 1, pgstate.StaffAdmin: 2, pgstate.StaffOwner: 3}
+
+// siteUsersPage is how many users one answer holds.
+const siteUsersPage = 50
+
+// site lets in the team from rank on.
+func (s *Server) site(rank string, h http.HandlerFunc) http.Handler {
+	return s.need(auth.Read, func(w http.ResponseWriter, r *http.Request) {
+		u := who(r).user
+		switch {
+		case u == nil || staffRank[u.Staff] == 0:
+			fail(w, http.StatusForbidden, "this page is for the team of this site")
+		case !u.MFAEnrolled:
+			fail(w, http.StatusForbidden, "turn on two-step verification to use this page")
+		case staffRank[u.Staff] < staffRank[rank]:
+			fail(w, http.StatusForbidden, "your role does not allow this")
+		default:
+			h(w, r)
+		}
+	})
+}
+
+// siteAudit notes what the team did, with the member's name, in the site's log.
+func (s *Server) siteAudit(r *http.Request, action, target string) {
+	if err := s.DB.Audit(pgstate.WithOrg(r.Context(), pgstate.DefaultOrg), actorOf(r), "site."+action, target, clientIP(r)); err != nil {
+		log.Printf("audit: %v", err)
+	}
+}
+
+// tellAccount notes in u's own account what the team did to u, without a name.
+func (s *Server) tellAccount(r *http.Request, action string, u pgstate.User) {
+	if err := s.DB.Audit(pgstate.WithOrg(r.Context(), u.OrgID), "FlingSync", action, u.Email, ""); err != nil {
+		log.Printf("audit: %v", err)
+	}
+}
+
+func (s *Server) siteUsers(w http.ResponseWriter, r *http.Request) {
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	list, err := s.DB.SiteUsers(r.Context(), strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))), before, siteUsersPage+1)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	total, err := s.DB.CountUsers(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	more := len(list) > siteUsersPage
+	if more {
+		list = list[:siteUsersPage]
+	}
+	writeJSON(w, 200, map[string]any{"users": list, "more": more, "total": total})
+}
+
+func (s *Server) siteTransfers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	user := pgstate.NormalizeEmail(q.Get("user"))
+	if q.Get("before") == "" { // once per search, not for every page
+		s.siteAudit(r, "records", strings.TrimSpace(user+" "+q.Get("q")))
+	}
+	s.writeRecord(w, r, pgstate.LogQuery{By: user})
+}
+
+func (s *Server) siteLog(w http.ResponseWriter, r *http.Request) {
+	list, err := s.DB.SiteLog(r.Context(), 200)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"entries": list})
+}
+
+// siteTarget returns the user a request is about. Members of the team are the
+// owner's business, and nobody changes the owner here.
+func (s *Server) siteTarget(w http.ResponseWriter, r *http.Request) (pgstate.User, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "invalid user id")
+		return pgstate.User{}, false
+	}
+	u, err := s.DB.UserByID(r.Context(), id)
+	owner := who(r).user.Staff == pgstate.StaffOwner
+	switch {
+	case errors.Is(err, pgstate.ErrUserNotFound):
+		fail(w, http.StatusNotFound, "user not found")
+	case err != nil:
+		s.internal(w, err)
+	case u.Staff != "" && !owner:
+		fail(w, http.StatusForbidden, "only the owner can change members of the team")
+	case u.Staff == pgstate.StaffOwner:
+		fail(w, http.StatusConflict, "the owner cannot be changed here")
+	default:
+		return u, true
+	}
+	return u, false
+}
+
+func (s *Server) siteBlock(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Blocked bool `json:"blocked"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if err := s.DB.SetBlocked(r.Context(), u.ID, in.Blocked); err != nil {
+		s.internal(w, err)
+		return
+	}
+	action := "unblock"
+	if in.Blocked {
+		action = "block"
+		s.stopTransfers(u)
+	}
+	s.siteAudit(r, action, u.Email)
+	s.tellAccount(r, "user."+action, u)
+	writeJSON(w, 200, map[string]any{"id": u.ID, "blocked": in.Blocked})
+}
+
+// stopTransfers ends the copies u has running.
+func (s *Server) stopTransfers(u pgstate.User) {
+	if s.Transfers == nil {
+		return
+	}
+	for _, t := range s.Transfers.List() {
+		if t.Finished == nil && t.By == u.Email && t.Request.Org == u.OrgID {
+			s.Transfers.Cancel(t.ID)
+		}
+	}
+}
+
+func (s *Server) siteResetMFA(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	if err := s.DB.ResetTOTP(r.Context(), u.ID); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "reset_mfa", u.Email)
+	s.tellAccount(r, "user.reset_mfa", u)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) siteDelete(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	s.stopTransfers(u)
+	orgDeleted, err := s.dropUser(pgstate.WithOrg(r.Context(), u.OrgID), u.ID)
+	switch {
+	case errors.Is(err, pgstate.ErrLastAdmin):
+		fail(w, http.StatusConflict, "this is the last admin of an account that has other users")
+		return
+	case err != nil:
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "delete", u.Email)
+	if !orgDeleted {
+		s.tellAccount(r, "user.delete", u)
+	}
+	writeJSON(w, 200, map[string]bool{"account_deleted": orgDeleted})
+}
+
+// dropUser deletes a user, and the whole account with its last one. ctx is
+// scoped to that account.
+func (s *Server) dropUser(ctx context.Context, id int64) (orgDeleted bool, err error) {
+	alone, err := s.DB.LastUser(ctx, id)
+	if err == nil && alone && s.Conns != nil { // the clouds go too: nobody could close their links
+		err = s.closeAll(ctx, 0)
+	}
+	if err != nil {
+		return false, err
+	}
+	return s.DB.DeleteAccount(ctx, id)
+}
+
+// teamRole checks a rank the owner may give.
+func teamRole(w http.ResponseWriter, rank string, none bool) bool {
+	if rank == pgstate.StaffOperator || rank == pgstate.StaffAdmin || none && rank == "" {
+		return true
+	}
+	fail(w, http.StatusBadRequest, "role: admin or operator")
+	return false
+}
+
+func (s *Server) siteTeam(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !decodeInto(w, r, &in) || !teamRole(w, in.Role, true) {
+		return
+	}
+	if err := s.DB.SetStaff(r.Context(), u.ID, in.Role); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "team", u.Email+" role="+in.Role)
+	writeJSON(w, 200, map[string]any{"id": u.ID, "staff": in.Role})
+}
+
+// siteNewMember opens an account for a new member of the team. The owner
+// hands over the password, so the address needs no proof: with an existing
+// account nobody knows who registered it.
+func (s *Server) siteNewMember(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+	}
+	if !decodeInto(w, r, &in) || !teamRole(w, in.Role, false) {
+		return
+	}
+	email := pgstate.NormalizeEmail(in.Email)
+	if !validEmail(email) {
+		fail(w, http.StatusBadRequest, "enter a valid email address")
+		return
+	}
+	hash, err := auth.HashPassword(in.Password)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_, u, err := s.DB.SignUp(r.Context(), email, pgstate.OrgPersonal, email, hash)
+	if errors.Is(err, pgstate.ErrEmailTaken) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err == nil {
+		err = s.DB.SetStaff(r.Context(), u.ID, in.Role)
+	}
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "team", email+" role="+in.Role)
+	writeJSON(w, http.StatusCreated, map[string]any{"id": u.ID, "email": email, "staff": in.Role})
+}

@@ -45,6 +45,11 @@ func TestTransferStore(t *testing.T) {
 		return nil
 	}
 	must(s.Create(ctx, "one", st))
+	log, err := db.TransferLog(ctx, pgstate.LogQuery{By: "u", Q: "XY"})
+	must(err)
+	if len(log) != 1 || log[0].ID != id || log[0].Kind != "copy" {
+		t.Fatalf("on the record: %+v", log)
+	}
 	must(s.SetName(ctx, id, "k", transfer.Name{Key: "k (2)"}))
 	must(s.SetName(ctx, id, "k", transfer.Name{Key: "k (2)", Done: true}))
 	if find("two") != nil {

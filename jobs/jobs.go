@@ -19,11 +19,14 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 // Opener resolves a pair URI to an adapter (provider/registry.Open in production).
@@ -121,6 +124,9 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	if rerr := pair.RecordRun(ctx, rec); rerr != nil && w.logf != nil {
 		w.logf("run history pair %d: %v", cfg.ID, rerr)
 	}
+	if rerr := w.record(ctx, cfg, started, res); rerr != nil && w.logf != nil {
+		w.logf("record pair %d: %v", cfg.ID, rerr)
+	}
 	status, msg := "ok", ""
 	if err != nil {
 		status, msg = "error", err.Error()
@@ -136,6 +142,47 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 		return river.JobCancel(err) // needs a person (or next month): retrying will not help
 	}
 	return err
+}
+
+// record puts what a run copied on the record of whoever made the pair.
+func (w *syncWorker) record(ctx context.Context, cfg pgstate.PairConfig, started time.Time, res *syncer.Result) error {
+	if res == nil || res.DryRun || len(res.Copied) == 0 {
+		return nil
+	}
+	org, err := w.db.PairOrg(ctx, cfg.ID)
+	if err != nil {
+		return err
+	}
+	side := func(id *int64, uri string) (conn, folder string) {
+		if id == nil {
+			return "", uri // the server's own disk or credentials
+		}
+		c, err := w.db.Connection(ctx, *id)
+		if err != nil {
+			return "", uri
+		}
+		if f, ok := connections.FolderOf(c.Kind, uri); ok {
+			return c.Name, f
+		}
+		return c.Name, uri
+	}
+	n, now := int64(len(res.Copied)), time.Now().UTC()
+	st := transfer.Status{ID: transfer.NewID(), By: cfg.CreatedBy, State: transfer.Done, Files: n + int64(len(res.Errors)), FilesDone: n,
+		Bytes: res.BytesCopied, BytesDone: res.BytesCopied, Started: started.UTC(), Finished: &now}
+	if len(res.Errors) > 0 {
+		st.State = transfer.Partial
+	}
+	st.Request.Org = org
+	var from string
+	st.Request.SrcConn, from = side(cfg.SrcConn, cfg.Src)
+	st.Request.DstConn, st.Request.DstPath = side(cfg.DstConn, cfg.Dst)
+	if from != "" && !strings.HasSuffix(from, "/") {
+		from += "/"
+	}
+	for _, key := range res.Copied[:min(len(res.Copied), record.MaxNames)] {
+		st.Request.Items = append(st.Request.Items, transfer.Item{Path: from + key})
+	}
+	return record.Add(ctx, w.db, "", record.Sync, st)
 }
 
 // announce sends a webhook event when the pair's status changed. A delivery
