@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Transfer } from "./api";
 import { BrandLogo } from "./brands";
+import PrivacyNote from "./PrivacyNote";
 import { formatBytes } from "./Usage";
 import { locale, t, tServer, type Key } from "./i18n";
 
@@ -19,7 +20,7 @@ export function arrived(x: Transfer): string {
   const text = x.state === "done" ? t("{files} arrived in {to}.", { files: names, to }) : x.state === "canceled" ? t("{files}: stopped. What was already copied stays.", { files: names }) : t("{files}: some files could not be copied.", { files: names });
   if (x.state !== "canceled" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
     // Phones allow notifications only through the service worker.
-    navigator.serviceWorker?.getRegistration().then((r) => { if (r) return r.showNotification("PROJECT SYNC", { body: text, icon: "/icon-192.png" }); new Notification("PROJECT SYNC", { body: text }); }).catch(() => undefined);
+    navigator.serviceWorker?.getRegistration().then((r) => { if (r) return r.showNotification("FlingSync", { body: text, icon: "/icon-192.png" }); new Notification("FlingSync", { body: text }); }).catch(() => undefined);
   }
   return text;
 }
@@ -66,6 +67,7 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
           </div>
         ))}
         <p className="muted">{t("You can close this page, it goes on.")} {!asked && <button type="button" className="link" onClick={() => { Notification.requestPermission().then(() => setAsked(true), () => setAsked(true)); }}>{t("Tell me when it is done")}</button>}</p>
+        <PrivacyNote />
       </section>
     );
   }

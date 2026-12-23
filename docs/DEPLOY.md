@@ -1,6 +1,6 @@
 # Yayına alma (herkese açık web sitesi)
 
-PROJECT SYNC tek bir sunucuda Docker Compose ile yayınlanır. Caddy, alan adı için
+FlingSync tek bir sunucuda Docker Compose ile yayınlanır. Caddy, alan adı için
 Let's Encrypt sertifikasını kendisi alır ve yeniler.
 
 ## Gerekenler

@@ -1,6 +1,6 @@
 {
-  "name": "PROJECT SYNC",
-  "short_name": "PROJECT SYNC",
+  "name": "FlingSync",
+  "short_name": "FlingSync",
   "description": "Transfer files and set up syncs between your clouds.",
   "lang": "en",
   "id": "/app",
@@ -8,7 +8,7 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f6f8fa",
+  "background_color": "#0a1440",
   "theme_color": "#0a1440",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },

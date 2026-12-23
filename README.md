@@ -1,4 +1,4 @@
-# PROJECT SYNC — cloudsync
+# FlingSync — cloudsync
 
 Go engine and CLI for **one-way incremental sync** between object stores, following
 [ADR-0001](docs/adr/0001-sync-engine-architecture.md) (custom Go core + `Provider` adapters).
@@ -49,7 +49,7 @@ Credentials:
 
 ## Broker model (no customer data at rest)
 
-PROJECT SYNC is an intermediary: content streams from source to destination and is never written to
+FlingSync is an intermediary: content streams from source to destination and is never written to
 our disks or storage; only metadata is kept ([ADR-0002](docs/adr/0002-broker-no-data-at-rest.md)).
 
 ## How incremental sync works

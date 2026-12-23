@@ -1,17 +1,10 @@
 import { useEffect } from "react";
+import Brand from "./Brand";
 import Picker from "./Picker";
 import { inLang, langOf, saveLang, texts, type Lang } from "./landingText";
 import { go, link } from "./nav";
 import { RouteLinks } from "./RoutePage";
 import "./landing.css";
-
-export function Logo({ href = "/" }: { href?: string }) {
-  return (
-    <a className="brand" {...link(href)}>
-      <span className="brand-mark" aria-hidden>⇄</span> PROJECT SYNC
-    </a>
-  );
-}
 
 // Sets the page's language, title and description while a public page is shown.
 export function useHead(lang: Lang, title: string, description: string) {
@@ -23,7 +16,7 @@ export function useHead(lang: Lang, title: string, description: string) {
     meta?.setAttribute("content", description);
     return () => {
       document.documentElement.lang = "en";
-      document.title = "PROJECT SYNC";
+      document.title = "FlingSync";
       meta?.setAttribute("content", texts.en.description);
     };
   }, [lang, title, description]);
@@ -36,7 +29,7 @@ export function Header({ lang, path, signedIn }: { lang: Lang; path: string; sig
   const pick = (l: Lang) => { saveLang(l); go(inLang(path, l)); };
   return (
     <header className="l-nav">
-      <Logo href={home} />
+      <Brand href={home} />
       <nav aria-label={t.menu}>
         <a href={at + "#how-it-works"}>{t.how}</a>
         <a href={at + "#faq"}>{t.faq}</a>
@@ -61,8 +54,8 @@ export function Footer({ lang }: { lang: Lang }) {
   const t = texts[lang].foot;
   return (
     <footer className="l-foot">
-      <Logo href={lang === "tr" ? "/tr" : "/"} />
-      <span>© {new Date().getFullYear()} PROJECT SYNC. {t.line}</span>
+      <Brand href={lang === "tr" ? "/tr" : "/"} />
+      <span>© {new Date().getFullYear()} FlingSync. {t.line}</span>
       <a {...link(lang === "tr" ? "/tr/privacy" : "/privacy")}>{t.privacy}</a>
     </footer>
   );

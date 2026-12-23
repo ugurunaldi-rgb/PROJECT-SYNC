@@ -377,9 +377,9 @@ func (s *Server) openPending(sealed string, now time.Time) (string, bool) {
 func totpIssuer(r *http.Request) string {
 	host := (&url.URL{Host: r.Host}).Hostname()
 	if host == "" || strings.Contains(host, ":") {
-		return "PROJECT SYNC"
+		return "FlingSync"
 	}
-	return "PROJECT SYNC (" + host + ")"
+	return "FlingSync (" + host + ")"
 }
 
 func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {

@@ -64,7 +64,7 @@ func (m *Mailer) TransferEnded(st transfer.Status) error {
 	}
 	subject, body := transferText(st)
 	msg := strings.Join([]string{
-		"From: PROJECT SYNC <" + m.from + ">",
+		"From: FlingSync <" + m.from + ">",
 		"To: " + to.Address,
 		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
 		"Date: " + time.Now().Format(time.RFC1123Z),
@@ -85,10 +85,10 @@ func transferText(st transfer.Status) (subject, body string) {
 		if ok {
 			return "Aktarımınız bitti", fmt.Sprintf("%d dosya (%s GB) yeni yerine ulaştı. Asılları yerinde duruyor.", files, gb)
 		}
-		return "Aktarımınız tamamlanamadı", fmt.Sprintf("%d / %d dosya ulaştı (%s GB). Kalanları görmek ve kaldığı yerden sürdürmek için PROJECT SYNC'te Dosyalar ekranını açın.", files, st.Files, gb)
+		return "Aktarımınız tamamlanamadı", fmt.Sprintf("%d / %d dosya ulaştı (%s GB). Kalanları görmek ve kaldığı yerden sürdürmek için FlingSync'te Dosyalar ekranını açın.", files, st.Files, gb)
 	}
 	if ok {
 		return "Your transfer is done", fmt.Sprintf("%d files (%.1f GB) arrived in their new place. The originals are still where they were.", files, size)
 	}
-	return "Your transfer did not finish", fmt.Sprintf("%d of %d files arrived (%.1f GB). Open Files in PROJECT SYNC to see the rest and go on from there.", files, st.Files, size)
+	return "Your transfer did not finish", fmt.Sprintf("%d of %d files arrived (%.1f GB). Open Files in FlingSync to see the rest and go on from there.", files, st.Files, size)
 }

@@ -8,8 +8,8 @@ const updated = { en: "December 22, 2026", tr: "22 Aralık 2026" };
 // postal address are still missing: the KVKK notice must have them before launch.
 const contact = "info@flingsync.com";
 export const privacyHead = {
-  en: { title: "Privacy policy | PROJECT SYNC", description: "What PROJECT SYNC stores and what it doesn't: your files stream from cloud to cloud and are never saved on our server." },
-  tr: { title: "Gizlilik ve KVKK | PROJECT SYNC", description: "PROJECT SYNC neyi tutar, neyi tutmaz: dosyalarınız buluttan buluta akar, sunucumuza kaydedilmez." },
+  en: { title: "Privacy policy | FlingSync", description: "What FlingSync stores and what it doesn't: your files stream from cloud to cloud and are never saved on our server." },
+  tr: { title: "Gizlilik ve KVKK | FlingSync", description: "FlingSync neyi tutar, neyi tutmaz: dosyalarınız buluttan buluta akar, sunucumuza kaydedilmez." },
 };
 const mail = <a href={`mailto:${contact}`}>{contact}</a>;
 
@@ -30,7 +30,7 @@ function English() {
     <main className="legal">
       <h1>Privacy policy</h1>
       <p className="fine">Last updated {updated.en}</p>
-      <p>PROJECT SYNC moves and synchronizes files between the cloud storage accounts you connect (for example OneDrive, Google Drive, Dropbox, Box, Amazon S3 and other S3-compatible storage, or your own Nextcloud, WebDAV or FTP/SFTP server). This policy explains what we store, why, and how to delete it. It applies to the website, the web app and the PROJECT SYNC apps for Android and iOS.</p>
+      <p>FlingSync moves and synchronizes files between the cloud storage accounts you connect (for example OneDrive, Google Drive, Dropbox, Box, Amazon S3 and other S3-compatible storage, or your own Nextcloud, WebDAV or FTP/SFTP server). This policy explains what we store, why, and how to delete it. It applies to the website, the web app and the FlingSync apps for Android and iOS.</p>
 
       <h2>We don't look inside your files, and we don't store them</h2>
       <p>File contents stream from one of your clouds to another through our servers and are never stored by us. We keep only metadata needed to sync: file and folder names and paths, sizes, modification times and checksums, so that the next run copies only what changed.</p>
@@ -67,7 +67,7 @@ function Turkish() {
     <main className="legal">
       <h1>Gizlilik ve KVKK aydınlatma metni</h1>
       <p className="fine">Son güncelleme: {updated.tr}</p>
-      <p>PROJECT SYNC, bağladığınız bulut hesapları (örneğin OneDrive, Google Drive, Dropbox, Amazon S3 ve uyumlu depolar, kendi Nextcloud, WebDAV ya da FTP/SFTP sunucunuz) arasında dosya taşır ve eşitler. Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında hangi verileri neden işlediğimizi ve nasıl sildirebileceğinizi anlatır. Web sitesi, web uygulaması ve mobil uygulamalar için geçerlidir.</p>
+      <p>FlingSync, bağladığınız bulut hesapları (örneğin OneDrive, Google Drive, Dropbox, Amazon S3 ve uyumlu depolar, kendi Nextcloud, WebDAV ya da FTP/SFTP sunucunuz) arasında dosya taşır ve eşitler. Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında hangi verileri neden işlediğimizi ve nasıl sildirebileceğinizi anlatır. Web sitesi, web uygulaması ve mobil uygulamalar için geçerlidir.</p>
 
       <h2>Dosyalarınızın içine bakmıyoruz, onları saklamıyoruz</h2>
       <p>Dosya içerikleri bir bulutunuzdan diğerine sunucumuzdan akarak geçer ve sunucumuza kaydedilmez. Yalnızca aktarımın çalışması için gereken bilgileri tutarız: dosya ve klasör adları ile yolları, boyutları, değişiklik tarihleri ve sağlama değerleri. Böylece bir sonraki aktarımda yalnızca değişenler kopyalanır.</p>

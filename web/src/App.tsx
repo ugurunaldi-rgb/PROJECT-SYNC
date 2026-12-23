@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, can, Unauthorized, type Me, type Org } from "./api";
 import { AuthPage, MFA } from "./Login";
+import Brand from "./Brand";
 import Landing from "./Landing";
 import RoutePage from "./RoutePage";
 import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
 import Clouds from "./Clouds";
-import { go, link, usePath } from "./nav";
+import { go, usePath } from "./nav";
 import { startLive, stopLive, useLive } from "./live";
 import Pairs from "./Pairs";
 import Users, { roleLabel } from "./Users";
@@ -68,7 +69,7 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
   return (
     <form className="card add" onSubmit={submit}>
       <h2>{t("Delete account")}</h2>
-      <p className="muted">{me.no_password ? t("Permanently delete your PROJECT SYNC account. Enter your email address to confirm.") : t("Permanently delete your PROJECT SYNC account. Enter your password to confirm.")}</p>
+      <p className="muted">{me.no_password ? t("Permanently delete your FlingSync account. Enter your email address to confirm.") : t("Permanently delete your FlingSync account. Enter your password to confirm.")}</p>
       <div className="grid">
         <label>{me.no_password ? t("Email") : t("Password")}<input type={me.no_password ? "email" : "password"} autoComplete={me.no_password ? "email" : "current-password"} value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
       </div>
@@ -213,7 +214,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="app-top">
-        <a className="brand" {...link(inAdmin ? adminPath : "/app")}><span className="brand-mark" aria-hidden>⇄</span> {t("PROJECT SYNC")}</a>
+        <Brand href={inAdmin ? adminPath : "/app"} />
         {inAdmin && <span className="panel-tag">{t("Admin panel")}</span>}
         <span className="spacer" />
         <div className="who">

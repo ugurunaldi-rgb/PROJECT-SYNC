@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Role } from "./api";
+import PrivacyNote from "./PrivacyNote";
 import { locale, t, tServer, type Key } from "./i18n";
 
 // Customer "Syncs": pick two folders, a frequency and a direction.
@@ -157,6 +158,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           </ul>
         )}
       </section>
+      <PrivacyNote />
       {adding && conns.length > 0 && <NewSync conns={conns} onError={onError} onCreated={() => { setAdding(false); setNotice(t("Sync created")); load(); }} />}
     </>
   );

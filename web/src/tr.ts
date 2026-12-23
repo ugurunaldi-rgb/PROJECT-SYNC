@@ -2,7 +2,6 @@
 // {name} and **bold** must stay as they are.
 export default {
   // Common
-  "PROJECT SYNC": "PROJECT SYNC",
   "Loading…": "Yükleniyor…",
   "Preparing…": "Hazırlanıyor…",
   "Save": "Kaydet",
@@ -70,8 +69,8 @@ export default {
   "Delete my account": "Hesabımı sil",
   "Delete your account? If you are its last user, all its syncs and cloud connections are deleted too. Files in your clouds are not touched. This can't be undone.":
     "Hesabınız silinsin mi? Son kullanıcı sizseniz tüm senkronlar ve bulut bağlantıları da silinir. Bulutlarınızdaki dosyalara dokunulmaz. Bu işlem geri alınamaz.",
-  "Permanently delete your PROJECT SYNC account. Enter your email address to confirm.": "PROJECT SYNC hesabınızı kalıcı olarak siler. Onaylamak için e-posta adresinizi yazın.",
-  "Permanently delete your PROJECT SYNC account. Enter your password to confirm.": "PROJECT SYNC hesabınızı kalıcı olarak siler. Onaylamak için parolanızı yazın.",
+  "Permanently delete your FlingSync account. Enter your email address to confirm.": "FlingSync hesabınızı kalıcı olarak siler. Onaylamak için e-posta adresinizi yazın.",
+  "Permanently delete your FlingSync account. Enter your password to confirm.": "FlingSync hesabınızı kalıcı olarak siler. Onaylamak için parolanızı yazın.",
   "📱 Install the app on your phone": "📱 Uygulamayı telefonunuza kurun",
   "Add to Home Screen": "Ana ekrana ekle",
   "In Safari, tap **Share**, then **Add to Home Screen**.": "Safari'de **Paylaş**'a, ardından **Ana Ekrana Ekle**'ye dokunun.",
@@ -270,7 +269,7 @@ export default {
   "Two-factor authentication is required for your account. Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:":
     "Hesabınız için iki adımlı doğrulama zorunlu. Bu kodu Google Authenticator, Microsoft Authenticator ya da benzeri bir uygulamayla okutun:",
   "MFA QR code": "Doğrulama QR kodu",
-  "Already have a PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.": "Uygulamada zaten bir PROJECT SYNC kaydı var mı? Bunu da ekleyin ve yeni kaydın kodunu girin.",
+  "Already have a FlingSync or PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.": "Uygulamada zaten bir FlingSync ya da PROJECT SYNC kaydı var mı? Bunu da ekleyin ve yeni kaydın kodunu girin.",
   "Can't scan it? Enter this key:": "Okutamıyor musunuz? Şu anahtarı girin:",
   "6-digit code from your app": "Uygulamanızdaki 6 haneli kod",
   "Verify": "Doğrula",
@@ -609,6 +608,9 @@ export default {
   "Tell me when it is done": "Bitince haber ver",
   "Finished": "Bitenler",
   "Go on from here": "Kaldığı yerden sürdür",
+  "We never see the contents of your files. We only keep a record of details such as file and folder names, paths and sizes.": "Dosyalarınızın içeriğini görmeyiz. Yalnızca dosya ve klasör adı, yolu ve boyutu gibi bilgilerin kaydını tutarız.",
+  "How we handle your data:": "Verilerinizi nasıl işlediğimiz:",
+  "Privacy policy": "Gizlilik ve KVKK metni",
   // Search and share links
   "Search in all your clouds": "Bütün bulutlarınızda arayın",
   "Searching…": "Aranıyor…",

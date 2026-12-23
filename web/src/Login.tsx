@@ -3,9 +3,10 @@ import { link } from "./nav";
 import "./landing.css";
 import QRCode from "qrcode";
 import { api, type Me } from "./api";
+import Brand from "./Brand";
 import { BrandLogo, brandById, readPicked } from "./brands";
 import LangSwitch from "./LangSwitch";
-import { t, type Key } from "./i18n";
+import { appLang, t, type Key } from "./i18n";
 
 const signInErrors: Record<string, Key> = {
   failed: "The sign-in did not complete. Please try again.",
@@ -106,6 +107,7 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
         <p className="switch">
           {signup ? <>{t("Already have an account?")} <a {...link("/login")}>{t("Sign in")}</a></> : <>{t("Don't have an account?")} <a {...link("/signup")}>{t("Sign up free")}</a></>}
         </p>
+        {signup && <p className="switch">{t("How we handle your data:")} <a {...link(appLang() === "tr" ? "/tr/privacy" : "/privacy")}>{t("Privacy policy")}</a></p>}
       </form>
     </AuthShell>
   );
@@ -118,7 +120,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <h2>{t("Our promise to early members")}</h2>
         <p>{t("Free today. If paid plans come later, the first members keep a discount for life.")}</p>
       </aside>
-      <main className="auth-main"><a className="brand" {...link("/")}><span className="brand-mark" aria-hidden>⇄</span> {t("PROJECT SYNC")}</a>{children}<LangSwitch /></main>
+      <main className="auth-main"><Brand href="/" />{children}<LangSwitch /></main>
     </div>
   );
 }
@@ -164,7 +166,7 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
             <>
               <img className="qr" src={setup.qr} alt={t("MFA QR code")} width={200} height={200} />
               <p className="muted">{t("Can't scan it? Enter this key:")} <code>{setup.secret}</code></p>
-              <p className="muted">{t("Already have a PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.")}</p>
+              <p className="muted">{t("Already have a FlingSync or PROJECT SYNC entry in the app? Add this one as well and use the code of the new entry.")}</p>
             </>
           ) : (
             <p className="muted">{t("Preparing…")}</p>
