@@ -319,7 +319,9 @@ func TestRunsAreOnRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	openConn := func(ctx context.Context, _ int64, _, _ string) (provider.Provider, error) { return registry.Open(ctx, dst, "") }
+	openConn := func(ctx context.Context, _ int64, _, _ string) (provider.Provider, error) {
+		return registry.Open(ctx, dst, "")
+	}
 	client, err := jobs.NewClient(db, registry.Open, jobs.Config{Workers: 1, ScheduleEvery: -1, OpenConn: openConn})
 	if err != nil {
 		t.Fatal(err)
