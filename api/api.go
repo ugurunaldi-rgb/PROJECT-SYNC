@@ -283,6 +283,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
 	api.Handle("GET /api/v1/search", s.need(auth.Read, s.search))
 	api.Handle("GET /api/v1/duplicates", s.need(auth.Read, s.duplicates))
+	api.Handle("GET /api/v1/photos", s.need(auth.Operate, s.photos))
 	api.Handle("POST /api/v1/duplicates/delete", s.need(auth.Operate, s.deleteDuplicate))
 	api.Handle("GET /api/v1/shares", s.need(auth.Read, s.listShares))
 	api.Handle("POST /api/v1/shares", s.need(auth.Operate, s.createShare))

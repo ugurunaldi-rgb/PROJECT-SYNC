@@ -253,6 +253,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export type Copies = { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] };
+export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] };
 export type DuplicateScan = { groups: Copies[]; total: number; more: string[]; failed: string[] };
 
 // Friendly wording for the server's error messages (unknown ones are shown as is).
@@ -401,6 +402,7 @@ export const api = {
       xhr.send(file);
     }),
   search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
     call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
