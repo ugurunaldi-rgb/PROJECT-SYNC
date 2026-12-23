@@ -527,3 +527,48 @@ func TestPairStopsAtFairUse(t *testing.T) {
 		}
 	}
 }
+
+// A customer's failing pair must not reach the operator's webhook.
+func TestNoNotificationForCustomers(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	var org int64
+	if err := db.Pool().QueryRow(ctx, `INSERT INTO orgs (name) VALUES ('customer') RETURNING id`).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	src, dst := dirs(t, "a.txt")
+	id, err := db.SavePair(pgstate.WithOrg(ctx, org), pgstate.PairConfig{Name: "secret", Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(context.Context, string, string) (provider.Provider, error) {
+		return nil, errors.New("source offline")
+	}
+	notes := make(chanNotifier, 10)
+	client, err := jobs.NewClient(db, open, jobs.Config{Workers: 1, ScheduleEvery: -1, Notify: notes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for wait := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		h, err := db.RunHistory(ctx, id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h) == 1 {
+			break
+		}
+		if time.Now().After(wait) {
+			t.Fatal("the pair did not run")
+		}
+	}
+	client.Stop(ctx) // waits for the run, so a notification would be in by now
+	if len(notes) != 0 {
+		t.Fatalf("notified: %+v", <-notes)
+	}
+}

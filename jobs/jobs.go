@@ -152,6 +152,11 @@ func (w *syncWorker) send(ctx context.Context, e Event) {
 	if w.notify == nil {
 		return
 	}
+	// The webhook belongs to the operator: customers' pair names and paths
+	// must not reach it. When the owner is unknown, send nothing.
+	if org, err := w.db.PairOrg(ctx, e.PairID); err != nil || org != pgstate.DefaultOrg {
+		return
+	}
 	if err := w.notify.Notify(ctx, e); err != nil && w.logf != nil {
 		w.logf("notify pair %d: %v", e.PairID, err)
 	}
