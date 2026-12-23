@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
@@ -72,7 +72,8 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top", "bottom"]}>
         <StatusBar style="light" />
-        <Main />
+        {/* Android too: the app reaches behind the system bars, so the window no longer shrinks for the keyboard. */}
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}><Main /></KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
   );

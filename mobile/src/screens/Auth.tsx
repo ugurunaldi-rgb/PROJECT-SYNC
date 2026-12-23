@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "./clipboard";
 import { api, getServer, setServer, DEFAULT_SERVER, type Me } from "../api";
 import { Button, colors, ErrorText, Field, H1, Logo, Muted } from "../ui";
@@ -33,41 +33,39 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
-        <Logo height={34} />
-        <View style={{ gap: 6, marginTop: 20 }}>
-          <H1>{signup ? "Create your free account" : "Welcome back"}</H1>
-          <Muted style={{ fontSize: 15 }}>{signup ? "Free. We don't ask for a card." : "Sign in to access your clouds."}</Muted>
+    <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
+      <Logo height={34} />
+      <View style={{ gap: 6, marginTop: 20 }}>
+        <H1>{signup ? "Create your free account" : "Welcome back"}</H1>
+        <Muted style={{ fontSize: 15 }}>{signup ? "Free. We don't ask for a card." : "Sign in to access your clouds."}</Muted>
+      </View>
+      {signup && (
+        <View style={st.seg}>
+          {(["personal", "company"] as const).map((k) => (
+            <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: kind === k }} onPress={() => setKind(k)} style={[st.segItem, kind === k && st.segOn]}>
+              <Text style={[st.segText, kind === k && { color: colors.bg }]}>{k === "personal" ? "Personal" : "Company"}</Text>
+            </Pressable>
+          ))}
         </View>
-        {signup && (
-          <View style={st.seg}>
-            {(["personal", "company"] as const).map((k) => (
-              <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: kind === k }} onPress={() => setKind(k)} style={[st.segItem, kind === k && st.segOn]}>
-                <Text style={[st.segText, kind === k && { color: colors.bg }]}>{k === "personal" ? "Personal" : "Company"}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-        {signup && kind === "company" && <Field label="Company name" value={company} onChangeText={setCompany} />}
-        <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
-        <Field label={signup ? "Password (at least 12 characters)" : "Password"} value={password} onChangeText={setPassword} secureTextEntry
-          autoComplete={signup ? "new-password" : "current-password"} textContentType={signup ? "newPassword" : "password"} />
-        {advanced && <Field label="Server address" value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
-        <ErrorText text={error} />
-        <Button title={signup ? "Create account" : "Sign in"} onPress={submit} busy={busy} disabled={!email || !password || (signup && kind === "company" && !company.trim())} />
-        {!signup && <Muted style={{ textAlign: "center" }}>Signed up with Google or Microsoft? Set a password on the website first, under My account.</Muted>}
-        <View style={{ alignItems: "center", gap: 4, marginTop: 8 }}>
-          <Pressable accessibilityRole="button" onPress={() => { setMode(signup ? "login" : "signup"); setError(""); }} style={st.line}>
-            <Muted>{signup ? "Already have an account? " : "Don't have an account? "}<Text style={st.link}>{signup ? "Sign in" : "Sign up free"}</Text></Muted>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setAdvanced(!advanced)} style={st.line}><Text style={st.link}>{advanced ? "Use the FlingSync cloud" : "Company server?"}</Text></Pressable>
-          <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${DEFAULT_SERVER}/privacy`)} style={st.line}>
-            <Muted>How we handle your data: <Text style={st.link}>Privacy policy</Text></Muted>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+      {signup && kind === "company" && <Field label="Company name" value={company} onChangeText={setCompany} />}
+      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
+      <Field label={signup ? "Password (at least 12 characters)" : "Password"} value={password} onChangeText={setPassword} secureTextEntry
+        autoComplete={signup ? "new-password" : "current-password"} textContentType={signup ? "newPassword" : "password"} />
+      {advanced && <Field label="Server address" value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
+      <ErrorText text={error} />
+      <Button title={signup ? "Create account" : "Sign in"} onPress={submit} busy={busy} disabled={!email || !password || (signup && kind === "company" && !company.trim())} />
+      {!signup && <Muted style={{ textAlign: "center" }}>Signed up with Google or Microsoft? Set a password on the website first, under My account.</Muted>}
+      <View style={{ alignItems: "center", gap: 4, marginTop: 8 }}>
+        <Pressable accessibilityRole="button" onPress={() => { setMode(signup ? "login" : "signup"); setError(""); }} style={st.line}>
+          <Muted>{signup ? "Already have an account? " : "Don't have an account? "}<Text style={st.link}>{signup ? "Sign in" : "Sign up free"}</Text></Muted>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setAdvanced(!advanced)} style={st.line}><Text style={st.link}>{advanced ? "Use the FlingSync cloud" : "Company server?"}</Text></Pressable>
+        <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${DEFAULT_SERVER}/privacy`)} style={st.line}>
+          <Muted>How we handle your data: <Text style={st.link}>Privacy policy</Text></Muted>
+        </Pressable>
+      </View>
+    </ScrollView>
   );
 }
 
