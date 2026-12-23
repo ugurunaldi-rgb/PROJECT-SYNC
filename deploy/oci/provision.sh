@@ -53,6 +53,17 @@ SUB=$(q network subnet list -c "$C" --vcn-id "$VCN" --query 'data[0].id')
 echo "== backup bucket"
 NS=$(q os ns get --query data)
 oci os bucket get -bn $NAME-backups >/dev/null 2>&1 || oci os bucket create -c "$C" --name $NAME-backups --public-access-type NoPublicAccess >/dev/null
+# Off-server copies expire after 14 days, as the privacy policy says. The rule
+# runs as the Object Storage service, which needs the tenancy policy first.
+if [ -z "$(q iam policy list -c "$OCI_TENANCY" --name $NAME-backup-expiry --query 'data[0].id')" ]; then
+  oci iam policy create -c "$OCI_TENANCY" --name $NAME-backup-expiry --description "expire old backups" \
+    --statements "[\"Allow service objectstorage-$OCI_REGION to manage object-family in tenancy\"]" >/dev/null
+  sleep 30 # the policy takes a moment to apply
+fi
+oci os object-lifecycle-policy put -bn $NAME-backups --force \
+  --items '[{"name":"expire-14-days","action":"DELETE","target":"objects","timeAmount":14,"timeUnit":"DAYS","isEnabled":true}]' >/dev/null \
+  || echo "WARNING: backup expiry rule not set; run this script again in a few minutes"
+
 echo "== budget alert (1 USD)"
 if [ -z "$(q budgets budget list -c "$OCI_TENANCY" --query 'data[0].id')" ]; then
   B=$(q budgets budget create -c "$OCI_TENANCY" --amount 1 --reset-period MONTHLY --target-type COMPARTMENT \
