@@ -20,6 +20,7 @@ import Guide from "./Guide";
 import AllowanceBar from "./Allowance";
 import { rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
+import { unprefixed } from "./landingText";
 
 type Tab = "files" | "clouds" | "syncs" | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
@@ -136,7 +137,7 @@ function OrgSettings({ onError }: { onError: (e: unknown) => void }) {
   );
 }
 
-// Routes: "/" and "/tr" public website, "/move/..." a page per pair of clouds, "/login" and "/signup" sign-in and sign-up,
+// Routes: "/" and "/tr", "/es", "/it", "/de" public website, "/move/..." a page per pair of clouds, "/login" and "/signup" sign-in and sign-up,
 // "/app" the customer app (files, clouds), "/admin" the admin panel (pairs,
 // connections, usage, users and rights, account settings).
 // The old Turkish paths ("/giris", "/kayit", "/yonetim") still work as aliases.
@@ -190,7 +191,7 @@ export default function App() {
 
   const route = routeOf(path);
   if (route) return <RoutePage route={route} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
-  if (path === "/" || path === "" || path === "/tr" || path === "/tr/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
+  if (path === "" || unprefixed(path.replace(/(.)\/$/, "$1")) === "/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
   if (path === "/privacy" || path === "/tr/privacy") return <Privacy path={path} signedIn={!!me?.mfa_ok} />;
   if (me === undefined) return <p className="muted center">{t("Loading…")}</p>;
   const isSignup = path === "/signup" || path === "/kayit";

@@ -2,6 +2,7 @@
 // {name} and **bold** must stay as they are.
 export default {
   // Common
+  "Language": "Dil",
   "Loading…": "Yükleniyor…",
   "Preparing…": "Hazırlanıyor…",
   "Save": "Kaydet",

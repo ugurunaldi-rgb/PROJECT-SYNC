@@ -10,17 +10,15 @@ const shell = readFileSync("dist/index.html", "utf8");
 const site = "https://flingsync.com";
 const urlOf = (p) => site + p.path;
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-// The same page in the other language: /x and /tr/x.
-const inLang = (p, lang) => {
-  const en = p.path.replace(/^\/tr(?=\/|$)/, "") || "/";
-  return pages.find((q) => q.lang === lang && q.path === (lang === "en" ? en : en === "/" ? "/tr" : `/tr${en}`));
-};
+// The same page in the other languages: /x, /tr/x, /es/x, … (only those that exist).
+const plain = (p) => p.path.replace(/^\/(tr|es|it|de)(?=\/|$)/, "") || "/";
+const versions = (p) => pages.filter((q) => plain(q) === plain(p));
 for (const p of pages) {
   const head = [
     `<link rel="canonical" href="${urlOf(p)}" />`,
     `<meta property="og:url" content="${urlOf(p)}" />`,
-    ...["en", "tr"].map((l) => `<link rel="alternate" hreflang="${l}" href="${urlOf(inLang(p, l))}" />`),
-    `<link rel="alternate" hreflang="x-default" href="${urlOf(inLang(p, "en"))}" />`,
+    ...versions(p).map((q) => `<link rel="alternate" hreflang="${q.lang}" href="${urlOf(q)}" />`),
+    `<link rel="alternate" hreflang="x-default" href="${urlOf(versions(p).find((q) => q.lang === "en"))}" />`,
   ].map((l) => `    ${l}\n`).join("");
   const html = shell
     .replace('<html lang="en">', () => `<html lang="${p.lang}">`)

@@ -87,6 +87,24 @@ func transferText(st transfer.Status) (subject, body string) {
 		}
 		return "Aktarımınız tamamlanamadı", fmt.Sprintf("%d / %d dosya ulaştı (%s GB). Kalanları görmek ve kaldığı yerden sürdürmek için FlingSync'te Dosyalar ekranını açın.", files, st.Files, gb)
 	}
+	gb := strings.Replace(fmt.Sprintf("%.1f", size), ".", ",", 1)
+	switch st.Request.Lang {
+	case "es":
+		if ok {
+			return "Tu transferencia ha terminado", fmt.Sprintf("%d archivos (%s GB) han llegado a su nuevo lugar. Los originales siguen donde estaban.", files, gb)
+		}
+		return "Tu transferencia no ha terminado", fmt.Sprintf("Han llegado %d de %d archivos (%s GB). Abre Archivos en FlingSync para ver el resto y continuar desde ahí.", files, st.Files, gb)
+	case "it":
+		if ok {
+			return "Il trasferimento è completato", fmt.Sprintf("%d file (%s GB) sono arrivati a destinazione. Gli originali sono ancora dov'erano.", files, gb)
+		}
+		return "Il trasferimento non è stato completato", fmt.Sprintf("Sono arrivati %d file su %d (%s GB). Apri File in FlingSync per vedere gli altri e riprendere da lì.", files, st.Files, gb)
+	case "de":
+		if ok {
+			return "Deine Übertragung ist fertig", fmt.Sprintf("%d Dateien (%s GB) sind an ihrem neuen Ort angekommen. Die Originale sind noch dort, wo sie waren.", files, gb)
+		}
+		return "Deine Übertragung wurde nicht fertig", fmt.Sprintf("%d von %d Dateien sind angekommen (%s GB). Öffne in FlingSync die Dateien, um den Rest zu sehen und dort weiterzumachen.", files, st.Files, gb)
+	}
 	if ok {
 		return "Your transfer is done", fmt.Sprintf("%d files (%.1f GB) arrived in their new place. The originals are still where they were.", files, size)
 	}
