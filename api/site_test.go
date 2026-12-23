@@ -220,6 +220,20 @@ func TestSiteTeamRights(t *testing.T) {
 		t.Errorf("the new member opens the panel: %d", code)
 	}
 
+	// The team can be listed on its own.
+	_, listed := owner.do("GET", "/api/v1/site/users?team=1", nil)
+	var names []string
+	for _, x := range listed["users"].([]any) {
+		u := x.(map[string]any)
+		if u["staff"] == "" {
+			t.Errorf("not on the team: %v", u["email"])
+		}
+		names = append(names, u["email"].(string))
+	}
+	if !slices.Contains(names, fresh) || slices.Contains(names, email) {
+		t.Errorf("the team: %v", names)
+	}
+
 	// What the team did is on its log, with who did it.
 	_, out := owner.do("GET", "/api/v1/site/log", nil)
 	var did []string

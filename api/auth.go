@@ -219,10 +219,10 @@ type meResponse struct {
 	MFAEnrolled bool   `json:"mfa_enrolled"`
 	MFAOK       bool   `json:"mfa_ok"`
 	// NoPassword: signs in with Google or Microsoft and has set no password.
-	NoPassword bool         `json:"no_password,omitempty"`
+	NoPassword bool `json:"no_password,omitempty"`
 	// Staff is the rank in the site's own team, see site.go.
-	Staff      string       `json:"staff,omitempty"`
-	Org        *pgstate.Org `json:"org,omitempty"`
+	Staff string       `json:"staff,omitempty"`
+	Org   *pgstate.Org `json:"org,omitempty"`
 	// SessionToken is returned instead of a cookie to the mobile apps
 	// (request header X-CloudSync-Client: app); they send it as a bearer token.
 	SessionToken string `json:"session_token,omitempty"`

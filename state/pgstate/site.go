@@ -36,8 +36,8 @@ type SiteUser struct {
 
 // SiteUsers lists users of all accounts, newest first. q is part of an email
 // address or account name in lower case; before is the last id of the page
-// before (0 = first page).
-func (db *DB) SiteUsers(ctx context.Context, q string, before int64, limit int) ([]SiteUser, error) {
+// before (0 = first page). With team only its members are listed.
+func (db *DB) SiteUsers(ctx context.Context, q string, team bool, before int64, limit int) ([]SiteUser, error) {
 	rows, err := db.pool.Query(ctx, `
 		SELECT u.id, u.email, u.role, u.staff, u.disabled, u.blocked, u.totp_sealed <> '', u.created_at, o.name, o.kind,
 			(SELECT a.at FROM audit_log a WHERE a.org_id = u.org_id AND a.actor = u.email
@@ -47,7 +47,8 @@ func (db *DB) SiteUsers(ctx context.Context, q string, before int64, limit int) 
 		CROSS JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(t.copied), 0)::bigint AS bytes FROM transfers t
 			WHERE t.by_email = u.email AND t.org_id = u.org_id AND t.started_at > now() - interval '30 days') m
 		WHERE ($1 = 0 OR u.id < $1) AND ($2 = '' OR strpos(u.email, $2) > 0 OR strpos(lower(o.name), $2) > 0)
-		ORDER BY u.id DESC LIMIT $3`, before, q, limit)
+			AND (NOT $4 OR u.staff <> '')
+		ORDER BY u.id DESC LIMIT $3`, before, q, limit, team)
 	if err != nil {
 		return nil, err
 	}

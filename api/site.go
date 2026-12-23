@@ -16,7 +16,7 @@ import (
 // Who belongs to the team is users.staff; the role inside an account does not
 // count. Two-step verification is required, and everything is logged.
 //
-//	GET    /api/v1/site/users?q=&before=ID           operator
+//	GET    /api/v1/site/users?q=&before=ID&team=1    operator
 //	GET    /api/v1/site/transfers?q=&user=&before=   operator  who moved what; names, no contents
 //	PUT    /api/v1/site/users/{id}/blocked  {blocked}                operator
 //	POST   /api/v1/site/users/{id}/reset-mfa                         admin
@@ -66,7 +66,7 @@ func (s *Server) tellAccount(r *http.Request, action string, u pgstate.User) {
 
 func (s *Server) siteUsers(w http.ResponseWriter, r *http.Request) {
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	list, err := s.DB.SiteUsers(r.Context(), strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))), before, siteUsersPage+1)
+	list, err := s.DB.SiteUsers(r.Context(), strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))), r.URL.Query().Get("team") == "1", before, siteUsersPage+1)
 	if err != nil {
 		s.internal(w, err)
 		return

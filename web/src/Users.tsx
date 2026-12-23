@@ -104,16 +104,16 @@ export default function Users({ myEmail, onError }: { myEmail: string; onError: 
                     </select>
                   </td>
                   <td>{u.mfa_enrolled ? <span className="badge ok">{t("on")}</span> : <span className="badge">{t("not set up")}</span>}</td>
-                  <td>{u.disabled ? t("disabled") : t("active")}</td>
+                  <td>{u.blocked ? t("blocked by FlingSync") : u.disabled ? t("disabled") : t("active")}</td>
                   <td className="actions">
                     {!self && (
                       <>
                         {u.role !== "admin" && (
                           <button className={editing === u.id ? "" : "secondary"} onClick={() => setEditing(editing === u.id ? null : u.id)}>{t("Permissions")}</button>
                         )}
-                        <button className="secondary" onClick={() => act(() => api.updateUser(u.id, u.role, !u.disabled), u.disabled ? t("Account enabled") : t("Account disabled"))}>
+                        {!u.blocked && <button className="secondary" onClick={() => act(() => api.updateUser(u.id, u.role, !u.disabled), u.disabled ? t("Account enabled") : t("Account disabled"))}>
                           {u.disabled ? t("Enable") : t("Disable")}
-                        </button>
+                        </button>}
                         <button className="secondary" onClick={() => confirm(t("Reset MFA for {email}? They will set it up again at next sign-in.", { email: u.email })) && act(() => api.resetMFA(u.id), t("MFA reset"))}>
                           {t("Reset MFA")}
                         </button>
