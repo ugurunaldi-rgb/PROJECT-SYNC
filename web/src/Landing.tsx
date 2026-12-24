@@ -106,6 +106,14 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
             width={1500} height={843} loading="lazy" alt="" />
         </section>
 
+        <section id="download" className="band get" aria-labelledby="get-title">
+          <h2 id="get-title">{t.get.h2}</h2>
+          <div>
+            <a className="btn sun lg" href="https://github.com/ugurunaldi-rgb/PROJECT-SYNC/releases/download/android-latest/ProjectSync.apk">{t.get.android}</a>
+            <p>{t.get.note}</p>
+          </div>
+        </section>
+
         <section className="band promise">
           <div><h2>{t.promise.h2}</h2><p className="lead">{t.promise.p}</p></div>
           <a className="btn sun lg" {...start}>{signedIn ? t.nav.app : t.hero.cta}</a>
