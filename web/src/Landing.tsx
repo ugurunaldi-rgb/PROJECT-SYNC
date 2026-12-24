@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import Brand from "./Brand";
 import Picker from "./Picker";
 import LangSelect from "./LangSelect";
-import { baseOf, homeOf, inLang, langOf, privacyOf, saveLang, texts, type Lang } from "./landingText";
+import { baseOf, homeOf, inLang, langOf, langs, privacyOf, saveLang, texts, type Lang } from "./landingText";
 import { go, link } from "./nav";
 import { RouteLinks } from "./RoutePage";
 import "./landing.css";
@@ -74,9 +74,16 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
         <section id="how-it-works" className="band">
           <h2>{t.how.h2}</h2>
           <p className="lead">{t.how.p}</p>
-          {/* Recorded from the app by web/tour/record.mjs; loaded only when played. */}
-          <video key={lang} className="tour" controls playsInline preload="none" width={1200} height={900}
-            src={`/video/tour-${lang}.mp4`} poster={`/video/tour-${lang}.jpg`} aria-label={t.how.video} />
+          {/* Made by web/tour/film.mjs; loaded only when played. The voice is
+              English, so other languages get their subtitles switched on. */}
+          <figure className="tour">
+            <video key={lang} controls playsInline preload="none" width={1280} height={720}
+              src="/video/tour.mp4" poster="/video/tour.jpg" aria-label={t.how.video}>
+              <track kind="subtitles" srcLang={lang} label={langs.find((l) => l.code === lang)?.name}
+                src={`/video/tour.${lang}.vtt`} default={lang !== "en"} />
+            </video>
+            <figcaption>{t.how.video}</figcaption>
+          </figure>
           <ol className="line-steps">
             {t.how.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}
           </ol>
