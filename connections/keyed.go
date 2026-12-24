@@ -125,7 +125,7 @@ func (m *Manager) tryKeyed(ctx context.Context, c pgstate.Connection) error {
 	if c.Kind != WebDAVLogin && b == "" {
 		_, err = m.rootsOf(ctx, c)
 		if s3p.Denied(err) {
-			return errors.New("this key may not list buckets: enter the bucket name")
+			return errors.New("the key was refused or may not list buckets: check the key, or enter the bucket name")
 		}
 	} else {
 		var p provider.Provider
@@ -140,6 +140,8 @@ func (m *Manager) tryKeyed(ctx context.Context, c pgstate.Connection) error {
 		return errors.New("no such bucket or folder")
 	case errors.Is(err, netguard.ErrPrivate):
 		return netguard.ErrPrivate
+	case s3p.Denied(err):
+		return errors.New("the service refused: check the key and its access to this bucket")
 	}
 	return err
 }

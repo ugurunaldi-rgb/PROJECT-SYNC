@@ -567,7 +567,8 @@ export default {
   "Any service that speaks the S3 protocol and can be reached from the internet.": "S3 protokolünü kullanan ve internetten ulaşılabilen her servis.",
   "The service refused the username, password or key": "Servis kullanıcı adını, parolayı ya da anahtarı reddetti",
   "There is no such bucket or folder": "Böyle bir kova ya da klasör yok",
-  "This key can't list buckets. Enter the bucket name as well.": "Bu anahtar kovaları listeleyemiyor. Kova adını da yazın.",
+  "The key was refused or can't list buckets. Check the key, or enter the bucket name.": "Anahtar reddedildi ya da kovaları listeleyemiyor. Anahtarı kontrol edin veya kova adını yazın.",
+  "The service refused. Check the key and its access to this bucket.": "Servis isteği reddetti. Anahtarı ve bu kovaya erişim iznini kontrol edin.",
   "This address is on a private network. The server must be reachable from the internet.": "Bu adres özel bir ağda. Sunucu internetten ulaşılabilir olmalı.",
   "The address must start with https://": "Adres https:// ile başlamalı",
   // Files: source on the left, target on the right
