@@ -37,6 +37,10 @@ async function saveToken(t: string | null) {
   else await SecureStore.deleteItemAsync(TOKEN);
 }
 
+// One line of the record of what was moved (screens/History.tsx).
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+export interface LogPage { transfers: LogEntry[]; more: boolean }
+
 export class Unauthorized extends Error {}
 
 export type Role = "admin" | "operator" | "viewer";
@@ -178,6 +182,7 @@ export const api = {
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
