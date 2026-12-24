@@ -179,6 +179,15 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "these look like one file seen through two connections, so nothing was deleted")
 		return
 	}
+	synced, err := s.syncsDeletions(r.Context(), in.Remove)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if synced { // the deletion could be carried over to the kept copy
+		fail(w, http.StatusConflict, "a sync carries deletions from this folder to another, so nothing was deleted")
+		return
+	}
 	differ := func() { fail(w, http.StatusConflict, "the two files are not the same, so nothing was deleted") }
 	if keep.obj.Size != remove.obj.Size {
 		differ()
@@ -212,4 +221,32 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit1(r, "delete", in.Remove.Connection+":/"+in.Remove.Path)
 	writeJSON(w, 200, map[string]any{})
+}
+
+// syncsDeletions reports whether deleting at p could make a sync delete
+// elsewhere: p lies in a side of a two-way sync, or in the source of one that
+// mirrors deletions. Paused syncs count, they can be switched on again.
+func (s *Server) syncsDeletions(ctx context.Context, p place) (bool, error) {
+	c, err := s.DB.ConnectionByName(ctx, p.Connection)
+	if err != nil {
+		return false, err
+	}
+	pairs, err := s.DB.Pairs(ctx)
+	if err != nil {
+		return false, err
+	}
+	in := func(conn *int64, uri string) bool {
+		if conn == nil || *conn != c.ID {
+			return false
+		}
+		folder, ok := connections.FolderOf(c.Kind, uri)
+		return !ok || within(folder, p.Path) // an address we cannot read: assume it is inside
+	}
+	for _, x := range pairs {
+		both := x.Mode == pgstate.ModeBisync
+		if (both || x.Delete) && (in(x.SrcConn, x.Src) || both && in(x.DstConn, x.Dst)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
