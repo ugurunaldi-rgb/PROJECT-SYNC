@@ -59,3 +59,39 @@ func TestDuplicateDeleteRefusesOtherContentAndTheSameAccountTwice(t *testing.T) 
 		t.Errorf("one file through two connections: %d", code)
 	}
 }
+
+// Deleting from a folder whose deletions a sync carries over could take the
+// kept copy with it, so it is refused.
+func TestDuplicateDeleteRefusesFoldersThatSyncDeletions(t *testing.T) {
+	for name, c := range map[string]struct {
+		pair    map[string]any
+		refused string // the folder that must not be deleted from
+	}{
+		"two-way, source":           {map[string]any{"mode": "bisync"}, "a"},
+		"two-way, destination":      {map[string]any{"mode": "bisync"}, "b"},
+		"deletions mirrored":        {map[string]any{"delete_missing": true}, "a"},
+		"deletions mirrored, saved": {map[string]any{"delete_missing": true, "enabled": false}, "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := setup(t)
+			boss, _ := newAccount(t, srv, "company")
+			upload(t, boss, "files/a", "twin.txt")
+			upload(t, boss, "files/b", "twin.txt")
+			pair := map[string]any{"name": "p", "source_folder": "files/a", "source_connection": "drive",
+				"destination_folder": "files/b", "destination_connection": "drive", "enabled": true, "max_delete": -1}
+			for k, v := range c.pair {
+				pair[k] = v
+			}
+			if code, out := boss.do("POST", "/api/v1/pairs", pair); code != 201 {
+				t.Fatalf("pair: %d %v", code, out)
+			}
+			other := map[string]string{"a": "b", "b": "a"}[c.refused]
+			at := func(f string) map[string]string {
+				return map[string]string{"connection": "drive", "path": "files/" + f + "/twin.txt"}
+			}
+			if code, out := boss.do("POST", "/api/v1/duplicates/delete", map[string]any{"keep": at(other), "remove": at(c.refused)}); code != 409 {
+				t.Errorf("delete from %s: %d %v", c.refused, code, out)
+			}
+		})
+	}
+}

@@ -692,6 +692,7 @@ const de: Record<keyof typeof tr, string> = {
   "{n} at a time; look again for the rest": "{n} auf einmal; für den Rest erneut ansehen",
   "Copy": "Kopieren",
   "Nothing is named exactly {q}. These names are close.": "Nichts heißt genau {q}. Diese Namen sind ähnlich.",
+  "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Eine Synchronisierung überträgt Löschungen aus diesem Ordner in einen anderen, daher wurde nichts gelöscht. Ändere zuerst diese Synchronisierung.",
 };
 
 export default de;

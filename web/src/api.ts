@@ -262,6 +262,7 @@ const messages: Record<string, Key> = {
   "the two files are not the same, so nothing was deleted": "These two files are not the same, so nothing was deleted.",
   "these look like one file seen through two connections, so nothing was deleted": "These look like one file seen through two connections, so nothing was deleted.",
   "this file is too big to check, so nothing was deleted": "This file is too big to check, so nothing was deleted.",
+  "a sync carries deletions from this folder to another, so nothing was deleted": "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.",
   "the file changed, so nothing was deleted": "The file changed, so nothing was deleted.",
   "type your email address to confirm": "Type your email address to confirm",
   "too many sign-ins from this address, try again later": "Too many sign-ins from this address. Please try again later.",

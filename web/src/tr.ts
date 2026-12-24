@@ -743,4 +743,5 @@ export default {
   "{n} at a time; look again for the rest": "bir seferde {n}; kalanı için yeniden bakın",
   "Copy": "Kopyala",
   "Nothing is named exactly {q}. These names are close.": "Tam olarak {q} adında bir şey yok. Bunların adı yakın.",
+  "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Bir senkron bu klasördeki silmeleri başka bir klasöre de uyguluyor, bu yüzden hiçbir şey silinmedi. Önce o senkronu değiştirin.",
 } as const;
