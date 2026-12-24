@@ -744,4 +744,9 @@ export default {
   "Copy": "Kopyala",
   "Nothing is named exactly {q}. These names are close.": "Tam olarak {q} adında bir şey yok. Bunların adı yakın.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Bir senkron bu klasördeki silmeleri başka bir klasöre de uyguluyor, bu yüzden hiçbir şey silinmedi. Önce o senkronu değiştirin.",
+  "Use my clouds as one space": "Bulutlarımı tek alan olarak kullan",
+  "{free} free together. Each file goes to the cloud with the most room; files are never split.": "Toplam {free} boş. Her dosya en boş buluta gider; dosyalar bölünmez.",
+  "Tick at least two clouds.": "En az iki bulut işaretleyin.",
+  "Not sent, no single cloud has room: {files}": "Gönderilmedi, hiçbir bulutta tek başına yer yok: {files}",
+  "Goes to whichever pooled cloud has the most room. The originals stay where they are.": "Havuzdaki en boş buluta gider. Asıllar yerinde kalır.",
 } as const;

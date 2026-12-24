@@ -693,6 +693,11 @@ const de: Record<keyof typeof tr, string> = {
   "Copy": "Kopieren",
   "Nothing is named exactly {q}. These names are close.": "Nichts heißt genau {q}. Diese Namen sind ähnlich.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Eine Synchronisierung überträgt Löschungen aus diesem Ordner in einen anderen, daher wurde nichts gelöscht. Ändere zuerst diese Synchronisierung.",
+  "Use my clouds as one space": "Meine Clouds als einen Speicher nutzen",
+  "{free} free together. Each file goes to the cloud with the most room; files are never split.": "Zusammen {free} frei. Jede Datei geht in die Cloud mit dem meisten Platz; sie wird nie geteilt.",
+  "Tick at least two clouds.": "Mindestens zwei Clouds anhaken.",
+  "Not sent, no single cloud has room: {files}": "Nicht gesendet, keine Cloud hat allein genug Platz: {files}",
+  "Goes to whichever pooled cloud has the most room. The originals stay where they are.": "Geht in die Cloud der Gruppe mit dem meisten Platz. Die Originale bleiben, wo sie sind.",
 };
 
 export default de;
