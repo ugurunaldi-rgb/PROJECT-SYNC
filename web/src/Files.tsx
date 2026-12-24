@@ -383,7 +383,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     try {
       const listed = Object.entries(lists).flatMap(([k, l]) => (k.startsWith(from.conn + "\u0000") && Array.isArray(l) ? l : []));
       const items = await Promise.all(from.items.map(async (i) => {
-        if (!i.dir) return { ...i, bytes: Math.max(0, listed.find((e) => e.path === i.path)?.size ?? 0) };
+        if (!i.dir) return { ...i, bytes: listed.find((e) => e.path === i.path)?.size ?? null };
         const sz = await api.size(from.conn, i.path);
         return { ...i, bytes: sz.partial ? null : sz.bytes };
       }));
@@ -392,14 +392,27 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
         const sp = await api.space(c.name);
         if (sp.known && sp.total) rooms.push({ conn: c.name, path: c.root ?? "", free: sp.total - (sp.used ?? 0) });
       }
-      const plan = planPool(items, rooms);
-      const sent: string[] = [];
+      const plan = planPool(items.filter((i) => i.bytes !== null), rooms);
+      const sent: string[] = [], failed: string[] = [], done = new Set<string>();
+      const names = (list: { path: string }[]) => list.map((i) => baseName(i.path)).join(", ");
       for (const g of plan.groups) {
-        await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path);
-        sent.push(g.items.map((i) => baseName(i.path)).join(", ") + " → " + g.to.conn);
+        try { // one cloud refusing must not hide what already went to another
+          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path);
+          sent.push(names(g.items) + " → " + g.to.conn);
+          g.items.forEach((i) => done.add(i.path));
+        } catch (e) {
+          if (e instanceof Unauthorized) throw e;
+          failed.push(names(g.items) + ": " + (e as Error).message);
+        }
       }
-      if (sent.length) { setNews(sent.join(" · ")); setSel({ conn: "", paths: new Set() }); }
-      if (plan.left.length) onError(new Error(t("Not sent, no single cloud has room: {files}", { files: plan.left.map((i) => baseName(i.path)).join(", ") })));
+      if (sent.length) setNews(sent.join(" · "));
+      // What did not go stays ticked, so trying again cannot send anything twice.
+      setSel({ conn: from.conn, paths: new Set(from.items.map((i) => i.path).filter((path) => !done.has(path))) });
+      const unknown = items.filter((i) => i.bytes === null);
+      // One message, or a later one would hide an earlier one.
+      if (unknown.length) failed.push(t("Not sent, the size could not be measured: {files}", { files: names(unknown) }));
+      if (plan.left.length) failed.push(t("Not sent, no single cloud has room: {files}", { files: names(plan.left) }));
+      if (failed.length) onError(new Error(failed.join(" · ")));
     } catch (e) {
       onError(e);
     }
@@ -510,18 +523,18 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const from: Drag | null = picked.length ? { conn: side.src, items: itemsFor(side.src, { path: picked[0], name: "", dir: false, size: 0 }) } : null;
   const targets = to ? targetsFor(to) : [];
   // Only clouds that can be written to and that say how much room they have can be pooled.
-  const poolable = conns.filter((c) => c.access !== "read" && (spaces[c.name]?.total ?? 0) > 0);
+  const poolable = conns.filter((c) => (spaces[c.name]?.total ?? 0) > 0 && canDrop(null, { conn: c.name, path: c.root ?? "" }));
   const members = pool ? poolable.filter((c) => pool.includes(c.name) && c.name !== side.src) : [];
   const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
-  const poolFree = pool ? poolable.reduce((n, c) => n + (pool.includes(c.name) ? spaces[c.name]!.total - spaces[c.name]!.used : 0), 0) : 0;
+  const poolFree = members.reduce((n, c) => n + spaces[c.name]!.total - spaces[c.name]!.used, 0); // the source cannot receive
   const ready = !!from && (pool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
-  const combine = operate && poolable.length >= 2 && !also && (
+  const combine = operate && (pool || poolable.length >= 2) && !also && (
     <p className="second">
       <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : poolable.map((c) => c.name))}>{t("Use my clouds as one space")}</button>
       {pool && poolable.map((c) => (
         <label key={c.name} className="check"><input type="checkbox" checked={pool.includes(c.name)} onChange={(e) => keepPool(e.target.checked ? [...pool, c.name] : pool.filter((n) => n !== c.name))} />{c.name}</label>
       ))}
-      {pool && <span>{pooled ? t("{free} free together. Each file goes to the cloud with the most room; files are never split.", { free: formatBytes(poolFree) }) : t("Tick at least two clouds.")}</span>}
+      {pool && <span>{pooled ? t("{free} free to receive. Each file or folder goes whole to the cloud with the most room.", { free: formatBytes(poolFree) }) : t("Tick at least two clouds.")}</span>}
     </p>
   );
   const places = (list: Loc[]) => list.map((x) => where(x.conn, x.path)).join(" + ");
