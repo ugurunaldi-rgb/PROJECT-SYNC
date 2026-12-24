@@ -30,8 +30,16 @@ const L = {
   it: ["Accedi a FlingSync", "Continua con Google", "Continua con Microsoft", "Email", "Password", "Accedi", "Codice dell'app di autenticazione", "Conferma", "Completa l'accesso nel browser.", "{n} file, {size}", "Non verranno inviati", "Dove?", "Apri una cartella per inviarci dentro", "Su", "Scegli prima una cartella", "Lancia", "Inviare {n} file ({size}) a {where}? Nulla viene sovrascritto.", "Invio {done} di {n}", "Ferma", "{n} file inviati a {where}", "Non inviato", "Può essere arrivato, controlla il cloud", "Inviati da questo computer", "Richiama", "Richiamato", "Eliminare i {n} file che questo invio ha creato in {where}? A seconda del cloud può essere definitivo. Quelli modificati restano. Gli originali su questo computer restano.", "Esci", "Rimuovi dal menu contestuale", "Rimosso. Puoi eliminare il programma.", "Per inviare: tasto destro su un file o una cartella, poi “Lancia con FlingSync”. In Windows 11 è sotto “Mostra altre opzioni”.", "Ancora nessun invio.", "Nessun cloud. Collegane uno su flingsync.com."],
   de: ["Bei FlingSync anmelden", "Weiter mit Google", "Weiter mit Microsoft", "E-Mail", "Passwort", "Anmelden", "Code aus deiner Authenticator-App", "Bestätigen", "Schließe die Anmeldung im Browser ab.", "{n} Dateien, {size}", "Wird nicht gesendet", "Wohin?", "Öffne einen Ordner, um hineinzusenden", "Hoch", "Wähle zuerst einen Ordner", "Abschicken", "{n} Dateien ({size}) nach {where} senden? Nichts wird überschrieben.", "Sende {done} von {n}", "Stopp", "{n} Dateien gesendet nach {where}", "Nicht gesendet", "Vielleicht angekommen, prüfe die Cloud", "Von diesem Computer gesendet", "Zurückholen", "Zurückgeholt", "Die {n} Dateien löschen, die diese Sendung in {where} angelegt hat? Je nach Cloud endgültig. Geänderte Dateien bleiben. Die Originale auf diesem Computer bleiben.", "Abmelden", "Aus dem Rechtsklickmenü entfernen", "Entfernt. Die Programmdatei kann gelöscht werden.", "Zum Senden: Rechtsklick auf Datei oder Ordner, dann „Mit FlingSync senden“. Unter Windows 11 bei „Weitere Optionen anzeigen“.", "Noch nichts gesendet.", "Keine Cloud. Verbinde eine auf flingsync.com."],
 };
+const M = {
+  en: ["This window is closed. Right-click the file again.", "Sent, but this cannot be taken back.", "Folders created by the send stay, empty.", "Taking back {done} of {n}"],
+  tr: ["Bu pencere kapandı. Dosyaya yeniden sağ tıklayın.", "Gönderildi, ama geri çağrılamaz.", "Gönderimin açtığı klasörler boş olarak kalır.", "Geri çağrılıyor: {done} / {n}"],
+  es: ["Esta ventana se cerró. Vuelve a hacer clic derecho.", "Enviado, pero no se puede recuperar.", "Las carpetas creadas quedan vacías.", "Recuperando {done} de {n}"],
+  it: ["Questa finestra è chiusa. Fai di nuovo clic destro.", "Inviato, ma non si può richiamare.", "Le cartelle create restano vuote.", "Richiamo {done} di {n}"],
+  de: ["Dieses Fenster ist geschlossen. Klicke erneut mit rechts.", "Gesendet, aber nicht zurückholbar.", "Angelegte Ordner bleiben leer bestehen.", "Hole zurück {done} von {n}"],
+};
 const lang = L[navigator.language.slice(0, 2)] ? navigator.language.slice(0, 2) : "en";
 const [signInTitle, google, microsoft, emailT, passwordT, signInT, codeT, confirmT, inBrowser, filesT, skippedT, whereT, openFolder, up, needFolder, flingT, askSend, sendingT, stopT, sentT, notSentT, unsureT, historyT, recallT, recalledT, askRecall, signOutT, removeT, removedT, hintT, nothingT, noCloud] = L[lang];
+const [closedT, noRecallT, foldersT, takingT] = M[lang];
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]);
 const size = (n) => { let u = 0; while (n >= 1024 && u < 4) { n /= 1024; u++; } return n.toLocaleString(lang, { maximumFractionDigits: 1 }) + " " + ["B", "KB", "MB", "GB", "TB"][u]; };
 
@@ -55,8 +63,14 @@ const act = async (f) => {
   try { await f(); } catch (e) { failure = e.message; }
   working = false; last = ""; await refresh();
 };
+let gone = false;
 async function refresh() {
-  try { state = await call("/x/state"); } catch (e) { return; }
+  if (gone) return;
+  try { state = await call("/x/state"); } catch (e) {
+    gone = true; // the program behind this page has ended
+    document.getElementById("app").replaceChildren(h("p", { className: "err" }, closedT));
+    return;
+  }
   if (state.signedIn && !mfa && state.source && !targets) {
     try {
       targets = await call("/x/targets");
@@ -92,9 +106,8 @@ function mfaView() {
   return [h("h1", {}, confirmT), h("form", { onsubmit: (e) => { e.preventDefault(); act(async () => { await call("/x/mfa", { code: code.value }); mfa = false; }); } }, code, h("button", {}, confirmT))];
 }
 function summary(job) {
-  const ok = job.items.filter((i) => !i.error).length;
-  const bad = job.items.filter((i) => i.error && !i.unsure), unsure = job.items.filter((i) => i.unsure);
-  return [h("p", {}, fill(sentT, { n: ok, where: where(job.conn, job.folder) })),
+  const bad = job.problems.filter((i) => !i.unsure), unsure = job.problems.filter((i) => i.unsure);
+  return [h("p", {}, fill(sentT, { n: job.sent, where: where(job.conn, job.folder) })),
     bad.map((i) => h("p", { className: "err" }, notSentT + ": " + i.local + " (" + i.error + ")")),
     unsure.map((i) => h("p", { className: "err" }, unsureT + ": " + i.local))];
 }
@@ -102,7 +115,7 @@ function sendView() {
   const s = state.source, job = state.job;
   const head = [h("h1", {}, s.name), h("p", { className: "mut" }, fill(filesT, { n: s.files, size: size(s.bytes) })),
     s.skipped.length > 0 && h("details", {}, h("summary", { className: "err" }, skippedT + " (" + s.skipped.length + ")"), s.skipped.slice(0, 200).map((x) => h("div", { className: "mut" }, x)))];
-  if (job && state.busy) return [...head, h("p", {}, fill(sendingT, { done: job.items.length, n: s.files })), h("progress", { max: s.files, value: job.items.length }),
+  if (job && state.busy) return [...head, h("p", {}, fill(sendingT, { done: state.done, n: state.total })), h("progress", { max: state.total, value: state.done }),
     h("button", { onclick: () => act(() => call("/x/stop", {})) }, stopT)];
   if (job) return [...head, h("div", { className: "card" }, summary(job))];
   if (!targets) return head;
@@ -120,14 +133,15 @@ function sendView() {
     } }, flingT))];
 }
 function historyView() {
-  return [h("h2", {}, historyT), !state.history.length && h("p", { className: "mut" }, nothingT),
+  return [h("h2", {}, historyT), state.busy && h("p", {}, fill(takingT, { done: state.done, n: state.total })),
+    state.failed && state.failed.map((x) => h("p", { className: "err" }, x)),
+    !state.history.length && h("p", { className: "mut" }, nothingT),
     state.history.map((s) => {
-      const left = s.items.filter((i, n) => i.receipt && !s.recalled[n]).length;
-      const sent = s.items.filter((i) => i.receipt).length;
+      const left = s.left;
       return h("div", { className: "card" }, h("div", {}, s.name + " → " + where(s.conn, s.folder)), h("div", { className: "mut" }, new Date(s.at).toLocaleString(lang)),
         left > 0 ? h("button", { disabled: state.busy, onclick: () => {
-          if (confirm(fill(askRecall, { n: left, where: where(s.conn, s.folder) }))) act(async () => { const r = await call("/x/recall", { id: s.id }); failure = r.failed.join(" · "); });
-        } }, recallT) : sent > 0 && h("div", {}, recalledT));
+          if (confirm(fill(askRecall, { n: left, where: where(s.conn, s.folder) }) + " " + foldersT)) act(() => call("/x/recall", { id: s.id }));
+        } }, recallT) : s.sent > 0 && h("div", { className: "mut" }, s.noReceipt ? noRecallT : recalledT));
     })];
 }
 let removed = false;
@@ -136,7 +150,7 @@ function draw() {
   let view;
   if (mfa && state.signedIn) view = mfaView();
   else if (!state.signedIn) view = signInView();
-  else view = [state.source ? sendView() : [h("h1", {}, "FlingSync"), h("p", {}, hintT)], !state.busy && historyView(),
+  else view = [state.source ? sendView() : [h("h1", {}, "FlingSync"), h("p", {}, hintT)], !(state.busy && state.job) && historyView(),
     h("p", { className: "mut" }, state.email + " "), h("button", { className: "link", onclick: () => act(() => call("/x/signout", {})) }, signOutT)];
   const remove = !state.source && state.canRemove && (removed ? h("p", {}, removedT) : h("p", {}, h("button", { className: "link", onclick: () => act(async () => { await call("/x/remove", {}); removed = true; }) }, removeT)));
   document.getElementById("app").replaceChildren(...[error && h("p", { className: "err", role: "alert" }, error), view, remove].flat(Infinity).filter(Boolean));

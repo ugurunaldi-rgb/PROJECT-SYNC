@@ -21,17 +21,6 @@ import (
 //go:embed page.html
 var page []byte
 
-// Sent is one send, kept on this computer so that it can be taken back.
-type Sent struct {
-	ID       string    `json:"id"`
-	At       time.Time `json:"at"`
-	Conn     string    `json:"conn"`
-	Folder   string    `json:"folder"`
-	Name     string    `json:"name"`
-	Items    []Item    `json:"items"`
-	Recalled []bool    `json:"recalled"`
-}
-
 type config struct {
 	Email string `json:"email"`
 	Token []byte `json:"token"` // protected, see protect
@@ -54,11 +43,18 @@ type App struct {
 	seen atomic.Int64
 
 	mu     sync.Mutex
-	job    *Sent
-	busy   bool
+	job    string // id of the send of this window
+	busy   bool   // sending or taking back
+	done   int    // files of the running work that are over
+	total  int
+	failed []string // of the last taking back
+	broken string   // the record could not be written
 	cancel context.CancelFunc
 	link   string // held sign-in of the last refused one
 }
+
+// SetKey sets the secret of the window's page; Run makes its own.
+func (a *App) SetKey(k string) { a.key = k }
 
 func (a *App) read(name string, v any) {
 	if b, err := os.ReadFile(filepath.Join(a.Dir, name)); err == nil {
@@ -136,87 +132,95 @@ func (a *App) Finish(ctx context.Context, address string) error {
 	return a.write("pending.json", p)
 }
 
-func (a *App) history() []Sent {
-	h := []Sent{}
-	a.read("history.json", &h)
-	return h
-}
-
-// keep stores s, newest first; the last 50 sends stay.
-func (a *App) keep(s Sent) {
-	h := []Sent{s}
-	for _, x := range a.history() {
-		if x.ID != s.ID && len(h) < 50 {
-			h = append(h, x)
-		}
-	}
-	_ = a.write("history.json", h)
-}
-
 func newKey() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
-func (a *App) start(c *Client, conn, folder string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.busy || a.Source == nil || a.job != nil {
-		return false
+// begin claims the window for one piece of background work.
+func (a *App) begin(total int) (context.Context, bool) {
+	if a.busy {
+		return nil, false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.busy, a.cancel = true, cancel
-	a.job = &Sent{ID: newKey(), At: time.Now(), Conn: conn, Folder: folder, Name: a.Source.Name, Items: []Item{}, Recalled: []bool{}}
-	plan := *a.Source
-	go func() {
-		c.Send(ctx, conn, folder, plan, func(i Item) {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			a.job.Items, a.job.Recalled = append(a.job.Items, i), append(a.job.Recalled, false)
-			a.keep(*a.job)
-		})
-		a.mu.Lock()
-		a.busy = false
-		a.mu.Unlock()
-		cancel()
-	}()
-	return true
+	a.busy, a.cancel, a.done, a.total, a.failed = true, cancel, 0, total, []string{}
+	return ctx, true
 }
 
-// recall takes back what is left of a send and names what could not be.
-func (a *App) recall(ctx context.Context, c *Client, id string) []string {
+func (a *App) end() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	failed := []string{}
-	if a.busy {
-		return []string{"wait until sending has ended"}
+	a.busy = false
+	a.cancel()
+}
+
+// step notes that one more file is over, after writing down what became of it.
+func (a *App) step(id string, l line) {
+	err := a.append(id, l)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.done++
+	if err != nil {
+		a.broken = err.Error()
+		a.cancel() // without a record the next files could not be taken back
 	}
-	for _, s := range a.history() {
-		if s.ID != id {
-			continue
-		}
-		for i, it := range s.Items {
-			if it.Receipt == "" || s.Recalled[i] {
-				if it.Unsure {
-					failed = append(failed, it.Local+": it may have arrived, check the cloud")
-				}
+}
+
+func (a *App) start(c *Client, conn, folder string) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Source == nil || a.job != "" || a.busy {
+		return false, nil
+	}
+	id := newKey()
+	if err := a.append(id, line{Head: &head{At: time.Now(), Conn: conn, Folder: folder, Name: a.Source.Name}}); err != nil {
+		return false, err
+	}
+	ctx, _ := a.begin(len(a.Source.Files))
+	a.job = id
+	plan := *a.Source
+	go func() {
+		defer a.end()
+		c.Send(ctx, conn, folder, plan, func(i Item) { a.step(id, line{Item: &i}) })
+	}()
+	return true, nil
+}
+
+// recall takes back, in the background, what is left of a send.
+func (a *App) recall(c *Client, id string) bool {
+	s, ok := a.load(id)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !ok {
+		return false
+	}
+	ctx, ok := a.begin(s.left())
+	if !ok {
+		return false
+	}
+	go func() {
+		defer a.end()
+		for i, it := range s.items {
+			if it.Receipt == "" || s.recalled[i] {
 				continue
 			}
 			err := c.Recall(ctx, it.Receipt)
 			var said *APIError
 			if err == nil || errors.As(err, &said) && said.Status == http.StatusNotFound && said.Message == "file not found" {
-				s.Recalled[i] = true
-				a.keep(s)
+				a.step(id, line{Recalled: &i})
 				continue
 			}
-			failed = append(failed, it.Local+": "+err.Error())
+			a.mu.Lock()
+			a.done++
+			a.failed = append(a.failed, it.Local+": "+err.Error())
+			a.mu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
 		}
-		if a.job != nil && a.job.ID == id {
-			a.job = &s
-		}
-	}
-	return failed
+	}()
+	return true
 }
 
 // Handler serves the window. Only its own page gets answers: it alone knows
@@ -266,11 +270,16 @@ func (a *App) Handler() http.Handler {
 			source = map[string]any{"name": a.Source.Name, "files": len(a.Source.Files), "bytes": a.Source.Bytes, "skipped": a.Source.Skipped}
 		}
 		var job any
-		if a.job != nil {
-			job = *a.job
+		if s, ok := a.load(a.job); ok {
+			job = s.view()
+		}
+		authError := p.Error
+		if a.broken != "" {
+			authError = a.broken
 		}
 		return map[string]any{"signedIn": c.Token != "", "email": email, "source": source, "job": job, "busy": a.busy,
-			"history": a.history(), "authError": p.Error, "canRemove": a.Remove != nil}, nil
+			"done": a.done, "total": a.total, "failed": a.failed,
+			"history": a.history(), "authError": authError, "canRemove": a.Remove != nil}, nil
 	})
 	api("POST /x/signin", func(r *http.Request, in map[string]string, c *Client) (any, error) {
 		c.Token = ""
@@ -315,10 +324,11 @@ func (a *App) Handler() http.Handler {
 		return c.Folders(r.Context(), r.URL.Query().Get("conn"), r.URL.Query().Get("path"))
 	})
 	api("POST /x/send", func(r *http.Request, in map[string]string, c *Client) (any, error) {
-		if !a.start(c, in["conn"], in["folder"]) {
-			return nil, errors.New("this was already sent")
+		ok, err := a.start(c, in["conn"], in["folder"])
+		if err == nil && !ok {
+			err = errors.New("this was already sent")
 		}
-		return map[string]bool{}, nil
+		return map[string]bool{}, err
 	})
 	api("POST /x/stop", func(r *http.Request, _ map[string]string, c *Client) (any, error) {
 		a.mu.Lock()
@@ -329,7 +339,10 @@ func (a *App) Handler() http.Handler {
 		return map[string]bool{}, nil
 	})
 	api("POST /x/recall", func(r *http.Request, in map[string]string, c *Client) (any, error) {
-		return map[string]any{"failed": a.recall(r.Context(), c, in["id"])}, nil
+		if !a.recall(c, in["id"]) {
+			return nil, errors.New("wait until the other work has ended")
+		}
+		return map[string]bool{}, nil
 	})
 	api("POST /x/signout", func(r *http.Request, _ map[string]string, c *Client) (any, error) {
 		_ = c.call(r.Context(), "POST", "/auth/logout", nil, nil)
@@ -360,7 +373,7 @@ func (a *App) Run() error {
 			busy := a.busy
 			a.mu.Unlock()
 			// Browsers slow down a hidden window, so wait well over a minute.
-			if !busy && time.Since(time.Unix(0, a.seen.Load())) > 3*time.Minute {
+			if !busy && time.Since(time.Unix(0, a.seen.Load())) > 10*time.Minute {
 				_ = srv.Close()
 				return
 			}

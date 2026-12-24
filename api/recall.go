@@ -18,6 +18,18 @@ type receipt struct {
 	Path string `json:"p"`
 	Size int64  `json:"s"`
 	ETag string `json:"e"`
+
+	HashType provider.HashType `json:"t,omitempty"`
+	Hash     string            `json:"h,omitempty"`
+}
+
+// sameAs reports whether o is still the file that was sent. A provider may
+// change the version by itself; then the content hash decides.
+func (rc receipt) sameAs(o provider.Object) bool {
+	if o.Size != rc.Size {
+		return false
+	}
+	return o.ETag == rc.ETag || rc.Hash != "" && o.Hashes[rc.HashType] == rc.Hash
 }
 
 const receiptUse = "upload-receipt" // so no other sealed value passes for one
@@ -32,13 +44,24 @@ func (s *Server) newReceipt(r *http.Request, conn, path string, dst provider.Pro
 	if err != nil || o.ETag == "" {
 		return ""
 	}
-	b, _ := json.Marshal(receipt{pgstate.OrgOf(r.Context()), actorOf(r), conn, path, o.Size, o.ETag})
+	rc := receipt{Org: pgstate.OrgOf(r.Context()), By: actorOf(r), Conn: conn, Path: path, Size: o.Size, ETag: o.ETag}
+	for _, t := range []provider.HashType{provider.HashSHA256, provider.HashSHA1, provider.HashQuickXor, provider.HashMD5} {
+		if h := o.Hashes[t]; h != "" {
+			rc.HashType, rc.Hash = t, h
+			break
+		}
+	}
+	b, _ := json.Marshal(rc)
 	return s.Box.SealAD(string(b), receiptUse)
 }
 
 // recallUpload deletes a file the caller sent, if it is still as it was sent.
 func (s *Server) recallUpload(w http.ResponseWriter, r *http.Request) {
-	if !s.conns(w) || s.Box == nil {
+	if !s.conns(w) {
+		return
+	}
+	if s.Box == nil {
+		fail(w, http.StatusServiceUnavailable, "taking back is not configured on this server")
 		return
 	}
 	var in struct {
@@ -63,7 +86,7 @@ func (s *Server) recallUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changed := func() { fail(w, http.StatusConflict, "the file changed, so nothing was deleted") }
-	if f.obj.Size != rc.Size || f.obj.ETag != rc.ETag {
+	if !rc.sameAs(f.obj) {
 		changed()
 		return
 	}
