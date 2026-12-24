@@ -87,7 +87,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	browserPath := path.Join(folder, strings.TrimPrefix(strings.TrimPrefix(key, base), "/"))
 	s.audit1(r, "upload", conn+":/"+browserPath)
 	s.recordOwn(r, record.Upload, transfer.Request{DstConn: conn, DstPath: folder, Items: []transfer.Item{{Path: rel}}}, started, cr.n, 1, true)
-	writeJSON(w, http.StatusCreated, map[string]any{"path": browserPath, "size": o.Size, "renamed": key != path.Join(base, rel)})
+	writeJSON(w, http.StatusCreated, map[string]any{"path": browserPath, "size": o.Size, "renamed": key != path.Join(base, rel),
+		"receipt": s.newReceipt(r, conn, browserPath, dst, key)})
 }
 
 // openOK writes the error of Conns.OpenAt, if any.
