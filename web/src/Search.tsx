@@ -4,7 +4,7 @@ import { BrandLogo } from "./brands";
 import { formatBytes } from "./Usage";
 import { t } from "./i18n";
 
-type State = { q: string; results: Found[]; more: string[]; failed: string[] } | "busy" | null;
+type State = { q: string; results: Found[]; more: string[]; failed: string[]; similar?: boolean } | "busy" | null;
 
 // Search finds files and folders by name in all connected clouds at once.
 export function Search({ brandOf, canShare, onShow, onShare, onError }: {
@@ -32,7 +32,7 @@ export function Search({ brandOf, canShare, onShow, onShare, onError }: {
       </form>
       {state && state !== "busy" && (
         <div className="found">
-          <p role="status">{state.results.length === 0 ? t("Nothing found for {q}.", { q: state.q }) : state.results.length === 1 ? t("1 result for {q}", { q: state.q }) : t("{n} results for {q}", { n: state.results.length, q: state.q })} <button type="button" className="link" onClick={clear}>{t("Close")}</button></p>
+          <p role="status">{state.similar ? t("Nothing is named exactly {q}. These names are close.", { q: state.q }) : state.results.length === 0 ? t("Nothing found for {q}.", { q: state.q }) : state.results.length === 1 ? t("1 result for {q}", { q: state.q }) : t("{n} results for {q}", { n: state.results.length, q: state.q })} <button type="button" className="link" onClick={clear}>{t("Close")}</button></p>
           <ul>
             {state.results.map((f) => (
               <li key={f.connection + "\u0000" + f.path}>

@@ -691,6 +691,7 @@ const es: Record<keyof typeof tr, string> = {
   "{n} photos and videos": "{n} fotos y vídeos",
   "{n} at a time; look again for the rest": "{n} cada vez; vuelve a mirar para el resto",
   "Copy": "Copiar",
+  "Nothing is named exactly {q}. These names are close.": "No hay nada que se llame exactamente {q}. Estos nombres se parecen.",
 };
 
 export default es;

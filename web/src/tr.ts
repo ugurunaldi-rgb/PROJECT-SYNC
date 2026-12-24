@@ -742,4 +742,5 @@ export default {
   "{n} photos and videos": "{n} fotoğraf ve video",
   "{n} at a time; look again for the rest": "bir seferde {n}; kalanı için yeniden bakın",
   "Copy": "Kopyala",
+  "Nothing is named exactly {q}. These names are close.": "Tam olarak {q} adında bir şey yok. Bunların adı yakın.",
 } as const;

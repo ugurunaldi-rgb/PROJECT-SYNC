@@ -18,6 +18,20 @@ var maxSearchObjects = 50_000
 // = everything), whose name contains query. more is true when the answer may
 // be incomplete: limit was reached, ctx ended, or there was too much to read.
 func (m *Manager) Search(ctx context.Context, name, root, query string, limit int) (out []Entry, more bool, err error) {
+	return m.search(ctx, name, root, query, limit, false)
+}
+
+// SearchSimilar is Search for names that are only nearly the words typed. It
+// reads the listing: the clouds' own search cannot forgive a mistype.
+func (m *Manager) SearchSimilar(ctx context.Context, name, root, query string, limit int) (out []Entry, more bool, err error) {
+	return m.search(ctx, name, root, query, limit, true)
+}
+
+func (m *Manager) search(ctx context.Context, name, root, query string, limit int, similar bool) (out []Entry, more bool, err error) {
+	matches := provider.NameContains
+	if similar {
+		matches = provider.NameSimilar
+	}
 	pr, rel, err := m.OpenAt(ctx, name, root)
 	if errors.Is(err, ErrNeedFolder) { // S3/Azure/GCS: every bucket
 		roots, err := m.roots(ctx, name)
@@ -25,13 +39,13 @@ func (m *Manager) Search(ctx context.Context, name, root, query string, limit in
 			return nil, false, err
 		}
 		for _, r := range roots {
-			if provider.NameContains(r.Name, query) {
+			if matches(r.Name, query) {
 				out = append(out, r)
 			}
 			if len(out) >= limit || ctx.Err() != nil {
 				return out, true, nil
 			}
-			es, cut, err := m.Search(ctx, name, r.Path, query, limit-len(out))
+			es, cut, err := m.search(ctx, name, r.Path, query, limit-len(out), similar)
 			if err != nil {
 				return out, true, err
 			}
@@ -54,7 +68,7 @@ func (m *Manager) Search(ctx context.Context, name, root, query string, limit in
 		}
 		out = append(out, e)
 	}
-	if s, ok := pr.(provider.Searcher); ok {
+	if s, ok := pr.(provider.Searcher); ok && !similar {
 		objs, err := s.Search(ctx, rel, query, limit)
 		for _, o := range objs {
 			add(o)
@@ -85,12 +99,12 @@ func (m *Manager) Search(ctx context.Context, name, root, query string, limit in
 				i += j + 1
 				if !seen[dir] {
 					seen[dir] = true
-					if provider.NameContains(path.Base(dir), query) {
+					if matches(path.Base(dir), query) {
 						add(provider.Object{Path: dir, IsDir: true})
 					}
 				}
 			}
-			if !o.IsDir && provider.NameContains(path.Base(o.Path), query) {
+			if !o.IsDir && matches(path.Base(o.Path), query) {
 				add(o)
 			}
 			if len(out) >= limit {

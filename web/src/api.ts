@@ -401,7 +401,7 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
-  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}`),
   photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>

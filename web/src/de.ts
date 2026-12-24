@@ -691,6 +691,7 @@ const de: Record<keyof typeof tr, string> = {
   "{n} photos and videos": "{n} Fotos und Videos",
   "{n} at a time; look again for the rest": "{n} auf einmal; für den Rest erneut ansehen",
   "Copy": "Kopieren",
+  "Nothing is named exactly {q}. These names are close.": "Nichts heißt genau {q}. Diese Namen sind ähnlich.",
 };
 
 export default de;
