@@ -2,8 +2,10 @@ package provider
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -51,4 +53,60 @@ func NameContains(name, query string) bool {
 		}
 	}
 	return true
+}
+
+// loose drops what people leave out or mistype when they recall a name:
+// accents and the marks between words.
+func loose(s string) []rune {
+	var out []rune
+	for _, r := range norm.NFD.String(FoldName(s)) {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// NameSimilar reports whether every word of query is nearly in name. A word of
+// five letters may have one slip, one of ten two; a number must be right.
+func NameSimilar(name, query string) bool {
+	n, words := loose(name), strings.Fields(query)
+	found := false
+	for _, w := range words {
+		q := loose(w)
+		if len(q) == 0 {
+			continue
+		}
+		slips := 0
+		if slices.ContainsFunc(q, unicode.IsLetter) {
+			slips = min(len(q)/5, 2)
+		}
+		if nearest(q, n) > slips {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// nearest is the fewest slips (a letter wrong, missing, extra, or two swapped)
+// between word and any stretch of name.
+func nearest(word, name []rune) int {
+	prev2, prev, cur := make([]int, len(name)+1), make([]int, len(name)+1), make([]int, len(name)+1)
+	for i := 1; i <= len(word); i++ {
+		cur[0] = i
+		for j := 1; j <= len(name); j++ {
+			d := prev[j-1]
+			if word[i-1] != name[j-1] {
+				d++
+			}
+			d = min(d, prev[j]+1, cur[j-1]+1)
+			if i > 1 && j > 1 && word[i-1] == name[j-2] && word[i-2] == name[j-1] {
+				d = min(d, prev2[j-2]+1)
+			}
+			cur[j] = d
+		}
+		prev2, prev, cur = prev, cur, prev2
+	}
+	return slices.Min(prev)
 }

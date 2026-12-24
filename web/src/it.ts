@@ -691,6 +691,7 @@ const it: Record<keyof typeof tr, string> = {
   "{n} photos and videos": "{n} foto e video",
   "{n} at a time; look again for the rest": "{n} alla volta; guarda di nuovo per il resto",
   "Copy": "Copia",
+  "Nothing is named exactly {q}. These names are close.": "Niente si chiama esattamente {q}. Questi nomi sono simili.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Una sincronizzazione riporta le eliminazioni di questa cartella in un'altra, quindi non è stato eliminato nulla. Modifica prima quella sincronizzazione.",
 };
 

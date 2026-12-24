@@ -65,6 +65,16 @@ func TestSearchAndShare(t *testing.T) {
 	if code != 200 || len(res.Results) != 2 || res.Results[0].Path != "Belgeler/"+word+".pdf" || res.Results[1].Path != "files/arsiv "+word || !res.Results[1].Dir {
 		t.Fatalf("search: %d %s", code, body)
 	}
+	// A mistyped name: nothing is named so, the similar ones are offered.
+	code, body = call(t, srv, "GET", "/api/v1/search?q="+url.QueryEscape("fatrua"+stamp), token, nil)
+	var near struct {
+		Results []struct{ Path string }
+		Similar bool
+	}
+	_ = json.Unmarshal(body, &near)
+	if code != 200 || !near.Similar || len(near.Results) != 2 {
+		t.Fatalf("similar search: %d %s", code, body)
+	}
 	if code, _ := call(t, srv, "GET", "/api/v1/search?q=a", token, nil); code != 400 {
 		t.Fatalf("one letter: %d", code)
 	}

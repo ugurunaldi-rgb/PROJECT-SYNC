@@ -52,12 +52,15 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		Results []found  `json:"results"`
-		More    []string `json:"more"`   // clouds that may hold further matches
-		Failed  []string `json:"failed"` // clouds that could not be searched
-	}{[]found{}, []string{}, []string{}}
+		More    []string `json:"more"`              // clouds that may hold further matches
+		Failed  []string `json:"failed"`            // clouds that could not be searched
+		Similar bool     `json:"similar,omitempty"` // no name had the words: these are close
+	}{Results: []found{}, More: []string{}, Failed: []string{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, searchAtOnce)
+	type target struct{ conn, root string }
+	var targets []target
 	for _, c := range cs {
 		if !connections.Browsable(c.Kind) {
 			continue
@@ -67,30 +70,43 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, err)
 			return
 		}
-		if !ok {
-			continue
+		if ok {
+			targets = append(targets, target{c.Name, a.Root})
 		}
+	}
+	look := func(c target, search func(context.Context, string, string, string, int) ([]connections.Entry, bool, error)) {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 			defer cancel()
-			es, more, err := s.Conns.Search(ctx, c.Name, a.Root, q, searchLimit)
+			es, more, err := search(ctx, c.conn, c.root, q, searchLimit)
 			mu.Lock()
 			defer mu.Unlock()
 			for _, e := range es {
-				if within(a.Root, e.Path) {
-					out.Results = append(out.Results, found{c.Name, e})
+				if within(c.root, e.Path) {
+					out.Results = append(out.Results, found{c.conn, e})
 				}
 			}
 			if err != nil {
-				out.Failed = append(out.Failed, c.Name)
+				out.Failed = append(out.Failed, c.conn)
 			} else if more {
-				out.More = append(out.More, c.Name)
+				out.More = append(out.More, c.conn)
 			}
 		})
 	}
+	for _, c := range targets {
+		look(c, s.Conns.Search)
+	}
 	wg.Wait()
+	if len(out.Results) == 0 {
+		out.More, out.Failed, out.Similar = []string{}, []string{}, true
+		for _, c := range targets {
+			look(c, s.Conns.SearchSimilar)
+		}
+		wg.Wait()
+		out.Similar = len(out.Results) > 0
+	}
 	// The closest names first: those that start with the words typed.
 	fq := provider.FoldName(q)
 	sort.SliceStable(out.Results, func(i, j int) bool {
