@@ -9,6 +9,7 @@ import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { Duplicates } from "./Duplicates";
 import { Photos } from "./Photos";
+import { planPool, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, type Key } from "./i18n";
 
@@ -146,6 +147,10 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const [over, setOver] = useState<Loc | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [also, setAlso] = useState<Loc | null>(null); // a second target, kept while the right side shows another
+  // Cloud pooling: the clouds ticked to work as one space (null = off).
+  const [pool, setPool] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem("pool") ?? "null"); return Array.isArray(v) ? v : null; } catch { return null; } });
+  const [pooling, setPooling] = useState(false); // a pooled send is being worked out
+  const keepPool = (v: string[] | null) => { setPool(v); try { localStorage.setItem("pool", JSON.stringify(v)); } catch { /* private window */ } };
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const upAbort = useRef<AbortController | null>(null);
@@ -371,6 +376,50 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     poll();
   };
 
+  // sendPooled puts each item whole on the pooled cloud with the most free room.
+  const sendPooled = async (from: Drag, members: Connection[]) => {
+    setPooling(true);
+    setNews("");
+    try {
+      const listed = Object.entries(lists).flatMap(([k, l]) => (k.startsWith(from.conn + "\u0000") && Array.isArray(l) ? l : []));
+      const items = await Promise.all(from.items.map(async (i) => {
+        if (!i.dir) return { ...i, bytes: listed.find((e) => e.path === i.path)?.size ?? null };
+        const sz = await api.size(from.conn, i.path);
+        return { ...i, bytes: sz.partial ? null : sz.bytes };
+      }));
+      const rooms: Room[] = [];
+      for (const c of members) { // asked again: the numbers on the screen may be old
+        const sp = await api.space(c.name);
+        if (sp.known && sp.total) rooms.push({ conn: c.name, path: c.root ?? "", free: sp.total - (sp.used ?? 0) });
+      }
+      const plan = planPool(items.filter((i) => i.bytes !== null), rooms);
+      const sent: string[] = [], failed: string[] = [], done = new Set<string>();
+      const names = (list: { path: string }[]) => list.map((i) => baseName(i.path)).join(", ");
+      for (const g of plan.groups) {
+        try { // one cloud refusing must not hide what already went to another
+          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path);
+          sent.push(names(g.items) + " → " + g.to.conn);
+          g.items.forEach((i) => done.add(i.path));
+        } catch (e) {
+          if (e instanceof Unauthorized) throw e;
+          failed.push(names(g.items) + ": " + (e as Error).message);
+        }
+      }
+      if (sent.length) setNews(sent.join(" · "));
+      // What did not go stays ticked, so trying again cannot send anything twice.
+      setSel({ conn: from.conn, paths: new Set(from.items.map((i) => i.path).filter((path) => !done.has(path))) });
+      const unknown = items.filter((i) => i.bytes === null);
+      // One message, or a later one would hide an earlier one.
+      if (unknown.length) failed.push(t("Not sent, the size could not be measured: {files}", { files: names(unknown) }));
+      if (plan.left.length) failed.push(t("Not sent, no single cloud has room: {files}", { files: names(plan.left) }));
+      if (failed.length) onError(new Error(failed.join(" · ")));
+    } catch (e) {
+      onError(e);
+    }
+    setPooling(false);
+    poll();
+  };
+
   // ---- rendering ----
   const isOver = (l: Loc) => over?.conn === l.conn && over.path === l.path;
 
@@ -444,6 +493,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
           ))}
           {can.manage(role) && <button type="button" className="tile add" aria-label={t("Connect a new cloud")} title={t("Connect a new cloud")} onClick={() => onConnect()}>+</button>}
         </div>
+        {at === "dst" && c && combine}
         {at === "dst" && c && secondTarget}
         {c ? (
           <>
@@ -472,10 +522,24 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const picked = sel.conn === side.src ? [...sel.paths] : [];
   const from: Drag | null = picked.length ? { conn: side.src, items: itemsFor(side.src, { path: picked[0], name: "", dir: false, size: 0 }) } : null;
   const targets = to ? targetsFor(to) : [];
-  const ready = !!from && targets.length > 0 && targets.every((x) => canDrop(from, x));
+  // Only clouds that can be written to and that say how much room they have can be pooled.
+  const poolable = conns.filter((c) => (spaces[c.name]?.total ?? 0) > 0 && canDrop(null, { conn: c.name, path: c.root ?? "" }));
+  const members = pool ? poolable.filter((c) => pool.includes(c.name) && c.name !== side.src) : [];
+  const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
+  const poolFree = members.reduce((n, c) => n + spaces[c.name]!.total - spaces[c.name]!.used, 0); // the source cannot receive
+  const ready = !!from && (pool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
+  const combine = operate && (pool || poolable.length >= 2) && !also && (
+    <p className="second">
+      <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : poolable.map((c) => c.name))}>{t("Use my clouds as one space")}</button>
+      {pool && poolable.map((c) => (
+        <label key={c.name} className="check"><input type="checkbox" checked={pool.includes(c.name)} onChange={(e) => keepPool(e.target.checked ? [...pool, c.name] : pool.filter((n) => n !== c.name))} />{c.name}</label>
+      ))}
+      {pool && <span>{pooled ? t("{free} free to receive. Each file or folder goes whole to the cloud with the most room.", { free: formatBytes(poolFree) }) : t("Tick at least two clouds.")}</span>}
+    </p>
+  );
   const places = (list: Loc[]) => list.map((x) => where(x.conn, x.path)).join(" + ");
   // The second target is pinned from what the right side shows.
-  const secondTarget = operate && to && (also || canDrop(null, to)) && (
+  const secondTarget = !pool && operate && to && (also || canDrop(null, to)) && (
     <p className="second">
       {also ? (
         <button type="button" className="chip" onClick={() => setAlso(null)} aria-label={t("Remove the second target")}>{t("Also to {to}", { to: where(also.conn, also.path) })}<span aria-hidden>✕</span></button>
@@ -527,12 +591,12 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
             </>
           ) : (
             <>
-              <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
+              <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
               <span className="movebar-go">
                 {from?.items.length === 1 && canShare(from.conn) && <button type="button" className="secondary" onClick={() => setSharing({ conn: from.conn, ...from.items[0] })}>{t("Share")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && send(from, targets)}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (pool ? sendPooled(from, members) : send(from, targets))}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
               </span>
             </>
           )}
