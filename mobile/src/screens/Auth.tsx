@@ -67,6 +67,9 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
       <Field label={tx("Email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
       <Field label={signup ? tx("Password (at least 12 characters)") : tx("Password")} value={password} onChangeText={setPassword} secureTextEntry
         autoComplete={signup ? "new-password" : "current-password"} textContentType={signup ? "newPassword" : "password"} />
+      {!signup && !advanced && (
+        <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${DEFAULT_SERVER}/login#forgot`)} style={st.line}><Text style={st.link}>{tx("Forgot your password?")}</Text></Pressable>
+      )}
       {advanced && <Field label={tx("Server address")} value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
       <ErrorText text={error} />
       <Button title={signup ? tx("Create account") : tx("Sign in")} onPress={submit} busy={busy === "email"} disabled={!!busy || !email || !password || noCompany} />
