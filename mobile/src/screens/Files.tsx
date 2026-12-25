@@ -1,4 +1,5 @@
-import { tx } from "../i18n";
+import { Looks, useLook, type Look } from "../view";
+import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
@@ -172,7 +173,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_ }: { item: Entry; on: boolean; operate: boolean; on_: RowActions }) {
+const Row = memo(function Row({ item, on, operate, on_, look }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look }) {
   return (
     <View style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
@@ -184,14 +185,17 @@ const Row = memo(function Row({ item, on, operate, on_ }: { item: Entry; on: boo
         <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
           <Glyph dir={item.dir} />
-          <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
-          {!item.dir && item.size > 0 && <Text style={st.size}>{fmtBytes(item.size)}</Text>}
+          <View style={{ flex: 1, paddingVertical: look === "large" ? 18 : 0 }}>
+            <Text style={[bs.itemName, look === "large" && { fontSize: 18 }]} numberOfLines={look === "small" ? 1 : 2}>{item.name}</Text>
+            {look === "detail" && !!item.modified && <Text style={st.size}>{new Date(item.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</Text>}
+          </View>
+          {!item.dir && item.size > 0 && look !== "small" && <Text style={st.size}>{fmtBytes(item.size)}</Text>}
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => a.look === b.look && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -203,6 +207,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const [side, setSide] = useState<{ from: Loc; to: Loc | null }>({ from: { conn: "", path: "" }, to: null });
   // 23: what is ticked stays ticked from folder to folder, within one cloud.
   const [ticked, setTicked] = useState<Map<string, Entry>>(new Map());
+  const look = useLook();
   const [order, setOrder] = useState<Order>("name");
   const [back, setBack] = useState(false); // the same order, the other way round
   useEffect(() => { SecureStore.getItemAsync("order").then((v) => { if (!v) return; setOrder(v.replace("-", "") as Order); setBack(v.startsWith("-")); }); }, []);
@@ -486,7 +491,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         contentContainerStyle={{ paddingBottom: count ? 44 : 16 }}
         data={shown}
         keyExtractor={(e) => e.path}
-        extraData={ticked}
+        extraData={[ticked, look]}
         refreshControl={<RefreshControl enabled={!drag} refreshing={f.refreshing} onRefresh={f.refresh} {...refreshColors} />}
         ListHeaderComponent={
           <>
@@ -507,6 +512,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 </Pressable>
               )}
             </View>
+            {(f.entries?.length ?? 0) > 0 && <View style={[st.fill, st.orders]}><Looks look={look} /></View>}
             {(f.entries?.length ?? 0) > 1 && (
               <View style={[st.fill, st.orders]}>
                 {orders.map(([v, en]) => [v, tx(en)] as const).map(([v, l]) => (
@@ -520,7 +526,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row look={look} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>

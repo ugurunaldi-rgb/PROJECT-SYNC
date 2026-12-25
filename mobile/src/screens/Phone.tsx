@@ -1,4 +1,5 @@
-import { tx } from "../i18n";
+import { Looks, thumb, useLook, type Look } from "../view";
+import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
@@ -39,7 +40,9 @@ function collect(e: Entry, under = ""): Item[] {
   return (e.at as Directory).list().map(entry).filter((x) => !x.name.startsWith(".")).flatMap((x) => collect(x, `${under}${e.name}/`));
 }
 
-const Row = memo(function Row({ item, on, onTick, onOpen }: { item: Entry; on: boolean; onTick: (u: string) => void; onOpen: (d: Directory) => void }) {
+const changed = (f: File) => (f.modificationTime ? new Date(f.modificationTime).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "");
+
+const Row = memo(function Row({ item, on, onTick, onOpen, look }: { item: Entry; on: boolean; onTick: (u: string) => void; onOpen: (d: Directory) => void; look: Look }) {
   const size = useMemo(() => (item.dir ? 0 : (item.at as File).size ?? 0), [item]);
   return (
     <View style={[bs.item, on && bs.itemOn, st.file]}>
@@ -48,16 +51,20 @@ const Row = memo(function Row({ item, on, onTick, onOpen }: { item: Entry; on: b
       </Pressable>
       <Pressable accessibilityRole="button" style={st.entry} onPress={() => (item.dir ? onOpen(item.at as Directory) : onTick(item.uri))}>
         {!item.dir && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(item.name)
-          ? <Image source={{ uri: item.uri }} resizeMethod="resize" style={{ width: 40, height: 40, borderRadius: 6 }} />
+          ? <Image source={{ uri: item.uri }} resizeMethod="resize" style={{ width: thumb[look], height: thumb[look], borderRadius: 6 }} />
           : <Glyph dir={item.dir} />}
-        <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
-        {!item.dir && <Text style={st.size}>{fmtBytes(size)}</Text>}
+        <View style={{ flex: 1 }}>
+          <Text style={bs.itemName} numberOfLines={look === "small" ? 1 : 2}>{item.name}</Text>
+          {look === "detail" && !item.dir && <Text style={st.size}>{changed(item.at as File)}</Text>}
+        </View>
+        {!item.dir && look !== "small" && <Text style={st.size}>{fmtBytes(size)}</Text>}
       </Pressable>
     </View>
   );
 });
 
 export default function Phone({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
+  const look = useLook();
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState<Directory[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -159,7 +166,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 16 }}
         data={here ? entries : []}
-        extraData={sel}
+        extraData={[sel, look]}
         keyExtractor={(e) => e.uri}
         ListHeaderComponent={
           <View style={st.head}>
@@ -180,6 +187,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
                 <Button title={tx("Add a folder")} onPress={add} />
               </>
             )}
+            {here && entries.length > 0 && <Looks look={look} />}
             {here && entries.length > 0 && (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => !sending && setSel(picked.length === entries.length ? new Set() : new Set(entries.map((e) => e.uri)))}>
                 <Text style={st.all}>{picked.length === entries.length ? tx("Clear all") : tx("Select all")}</Text>
@@ -190,7 +198,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
           </View>
         }
         ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>{tx("Empty folder")}</Muted> : undefined}
-        renderItem={({ item }) => <Row item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
+        renderItem={({ item }) => <Row look={look} item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
       />
       {picked.length > 0 && !sending && (
         <View style={st.bar}>
