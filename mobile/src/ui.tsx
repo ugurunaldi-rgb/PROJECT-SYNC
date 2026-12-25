@@ -59,7 +59,7 @@ const badgeColors: Record<string, [string, string]> = {
 };
 export function Badge({ text, tone = "none" }: { text: string; tone?: keyof typeof badgeColors }) {
   const [bg, fg] = badgeColors[tone];
-  return <Text style={[s.badge, { backgroundColor: bg, color: fg }]}>{text}</Text>;
+  return <Text style={[s.badge, { backgroundColor: bg, color: fg }]}>{tx(text)}</Text>;
 }
 
 export function ErrorText({ text }: { text: string }) {

@@ -4,5 +4,13 @@ export function plain(m: string) {
   if (/invalid_grant|unauthorized_client|token[^.]*expired|expired[^.]*token/i.test(m)) return tx("The sign-in to this cloud has ended. Open Clouds and tap Reconnect.");
   if (/dial tcp|i\/o timeout|deadline exceeded|connection (reset|refused)|EOF|retryable|\bHTTP 5\d\d\b|Get "http|Post "http|Put "http/i.test(m)) return tx("The cloud did not answer. Try again in a moment.");
   if (/sign-in failed/i.test(m)) return tx("The sign-in to this cloud did not work. Open Clouds and tap Reconnect.");
+  if (/no recycle bin/i.test(m)) return tx("This cloud has no recycle bin, so FlingSync does not delete or move from it.");
+  if (/sync carries deletions/i.test(m)) return tx("A sync would delete these on the other side too, so nothing was removed.");
+  if (/folders cannot be made/i.test(m)) return tx("This cloud has no empty folders. A folder appears when a file is put in it.");
+  if (/invalid folder name/i.test(m)) return tx("This folder name cannot be used.");
+  if (/two of the items are named/i.test(m)) return tx("Two of the ticked items have the same name. Copy them one at a time.");
+  if (/already in this folder/i.test(m)) return tx("It is already in this folder. Choose another one.");
+  if (/into itself/i.test(m)) return tx("A folder cannot be copied into itself.");
+  if (/file not found/i.test(m)) return tx("The file is no longer there. Pull down to refresh.");
   return m;
 }

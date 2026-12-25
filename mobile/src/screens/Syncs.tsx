@@ -1,4 +1,4 @@
-import { tx } from "../i18n";
+import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -100,7 +100,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       <Muted>{noBucket ? tx("Open a bucket or folder at the destination first.") : tx("Files will be in {0}", [[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")])}</Muted>
       <Text style={st.label}>{tx("How often?")}</Text>
       <WhenPicker value={when} onChange={setWhen} />
-      <Text style={st.label}>{tx("Direction")}</Text>
+      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => Alert.alert(tx("Direction"), tx("One-way example: photos from your phone folder are copied to a backup. You delete one at the source; the backup still has it.\n\nTwo-way example: a work folder on two clouds. You add or delete a file in one; the same happens in the other."))}><Text style={st.label}>{tx("Direction")}  ⓘ</Text></Pressable>
       <Chips options={[["mirror", tx("One-way (backup)")], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
       <Muted>{mode === "mirror"
         ? tx("One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination.")
@@ -149,7 +149,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
                 <Text style={st.name} numberOfLines={1}>{p.name}</Text>
                 {status(p)}
               </View>
-              <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "two-way" : "one-way"} · {p.enabled ? everyLabel(p) : "paused"}</Muted>
+              <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {tx(p.mode === "bisync" ? "two-way" : "one-way")} · {p.enabled ? everyLabel(p) : tx("paused")}{p.enabled && p.next_run_at ? tx(" · next: {0}", [new Date(p.next_run_at).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })]) : ""}</Muted>
               {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString("en-US")])}</Muted>}
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (

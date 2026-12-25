@@ -22,3 +22,4 @@ export function useLang() {
   return l;
 }
 export const appLang = () => lang;
+export const locale = () => (lang === "tr" ? "tr-TR" : "en-GB");

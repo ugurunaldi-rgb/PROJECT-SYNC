@@ -1,4 +1,4 @@
-import { tx } from "../i18n";
+import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -90,7 +90,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
                 <Text style={st.names}>{names.slice(0, 3).join(", ")}{total > 3 ? tx(" and {0} more", [total - 3]) : ""}</Text>
                 <Muted style={st.small}>{tx(kind[x.kind])}: {fromOf(x)} → {toOf(x)}</Muted>
                 <View style={ui.row}>
-                  <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {fmtBytes(x.bytes_done)}</Muted>
+                  <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })} · {fmtBytes(x.bytes_done)}</Muted>
                   <Badge text={tx(state[x.state][0])} tone={state[x.state][1]} />
                 </View>
                 {open && x.request.items.map((i) => <Muted key={i.path} style={st.small}>{i.dir ? tx("Folder: ") : ""}{i.path}</Muted>)}

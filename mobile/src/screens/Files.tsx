@@ -304,8 +304,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     let taken: string[] = [];
     try {
       for (const l of targets) { // "Replace" acts on every target, so each is looked at
-        const there = new Set((await api.browse(l.conn, l.path)).entries.filter((e) => !e.dir).map((e) => e.name));
-        taken.push(...picked.filter((e) => !e.dir && there.has(e.name) && !taken.includes(e.name)).map((e) => e.name));
+        // a folder of the same name is merged into, so it is asked about too
+        const there = new Set((await api.browse(l.conn, l.path)).entries.map((e) => e.name));
+        taken.push(...picked.filter((e) => there.has(e.name) && !taken.includes(e.name)).map((e) => e.name));
       }
     } catch { /* cannot look: both are kept */ }
     busy.current = false;
