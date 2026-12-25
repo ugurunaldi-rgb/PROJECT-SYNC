@@ -1,0 +1,64 @@
+package api_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestForgotPassword(t *testing.T) {
+	srv := setup(t)
+	mails := make(chan [2]string, 8)
+	testAPI.PublicURL = "https://example.test"
+	testAPI.SendReset = func(to, link, lang string) error { mails <- [2]string{to, link}; return nil }
+	boss, email := newAccount(t, srv, "company")
+
+	ask := func(addr string) int {
+		code, _ := call(t, srv, "POST", "/api/v1/auth/forgot", "", map[string]any{"email": addr, "lang": "tr"})
+		return code
+	}
+	if code := ask("nobody@example.test"); code != 202 {
+		t.Fatalf("unknown address: %d", code)
+	}
+	if code := ask(email); code != 202 {
+		t.Fatalf("known address: %d", code)
+	}
+	var mail [2]string
+	select {
+	case mail = <-mails:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no mail")
+	}
+	if mail[0] != email || !strings.HasPrefix(mail[1], "https://example.test/login#reset=") {
+		t.Fatalf("mail: %v", mail)
+	}
+	ask(email) // a second one right away is not sent
+	select {
+	case m := <-mails:
+		t.Fatalf("second mail: %v", m)
+	case <-time.After(300 * time.Millisecond):
+	}
+	token := mail[1][strings.Index(mail[1], "=")+1:]
+	reset := func(tok, pw string) int {
+		code, _ := call(t, srv, "POST", "/api/v1/auth/reset", "", map[string]any{"token": tok, "password": pw})
+		return code
+	}
+	if code := reset(token, "short"); code != 400 {
+		t.Fatalf("short password: %d", code)
+	}
+	if code := reset("nonsense", "a new long password"); code != 400 {
+		t.Fatalf("wrong token: %d", code)
+	}
+	if code := reset(token, "a new long password"); code != 204 {
+		t.Fatalf("reset: %d", code)
+	}
+	if code := reset(token, "another long password"); code != 400 {
+		t.Fatalf("token used twice: %d", code)
+	}
+	if code, _ := boss.do("GET", "/api/v1/pairs", nil); code != 401 {
+		t.Fatalf("the old sign-in still works: %d", code)
+	}
+	if code, out := call(t, srv, "POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": "a new long password"}); code != 200 {
+		t.Fatalf("sign in with the new password: %d %s", code, out)
+	}
+}
