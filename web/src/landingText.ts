@@ -35,6 +35,21 @@ const en = {
     h2: "Our promise to early members",
     p: "It is free today, up to 50 GB a month, with every feature open. If paid plans come later, we tell you beforehand, nothing is charged by itself, and the first members keep a discount for life.",
   },
+  demo: {
+    label: "Try it: send a file from one cloud to another", file: "Contract.pdf",
+    hint: "Try it: drag the file onto a cloud, or tap a cloud.",
+    send: (to: string) => `Send Contract.pdf to ${to}`, source: (name: string) => `${name}, where Contract.pdf is stored`,
+    running: (to: string) => `Copying to ${to}`, done: (to: string) => `Copied to ${to} and verified`,
+  },
+  show: {
+    h2: "Move files between clouds without downloading them",
+    p: "Connect OneDrive, Google Drive, Dropbox, Amazon S3 and others. Send a folder from one to another, or keep the two in step.",
+  },
+  night: {
+    h2: "Syncs that run while you sleep",
+    p: "Pair two folders and pick a schedule. After the first run only the changes are copied, so a nightly sync of a large folder stays quick.",
+  },
+  end: "Connect two clouds and send your first file",
   routes: "Popular routes between clouds",
   faq: {
     h2: "Questions people ask first",
@@ -80,6 +95,21 @@ const tr: LandingText = {
     h2: "İlk üyelere sözümüz",
     p: "Bugün ücretsiz: ayda 50 GB'a kadar, bütün özellikler açık. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz ve ilk üyeler ömür boyu indirimli kalır.",
   },
+  demo: {
+    label: "Deneyin: bir dosyayı başka bir buluta gönderin", file: "Sözleşme.pdf",
+    hint: "Deneyin: dosyayı bir buluta sürükleyin ya da buluta dokunun.",
+    send: (to) => `Sözleşme.pdf dosyasını gönder: ${to}`, source: (name) => `${name}, Sözleşme.pdf burada duruyor`,
+    running: (to) => `Kopyalanıyor: ${to}`, done: (to) => `Kopyalandı ve doğrulandı: ${to}`,
+  },
+  show: {
+    h2: "Dosyalarınızı indirmeden buluttan buluta taşıyın",
+    p: "OneDrive, Google Drive, Dropbox, Amazon S3 ve diğerlerini bağlayın. Bir klasörü birinden öbürüne gönderin ya da ikisini eşit tutun.",
+  },
+  night: {
+    h2: "Siz uyurken çalışan senkronlar",
+    p: "İki klasörü eşleştirin, sıklığı seçin. İlk çalışmadan sonra yalnızca değişenler kopyalanır; büyük bir klasörün gece senkronu bile kısa sürer.",
+  },
+  end: "İki bulutu bağlayın, ilk dosyanızı gönderin",
   routes: "Bulutlar arasında en çok kullanılan yönler",
   faq: {
     h2: "Sık sorulanlar",
@@ -123,6 +153,21 @@ const es: LandingText = {
     h2: "Nuestra promesa a los primeros usuarios",
     p: "Hoy es gratis, hasta 50 GB al mes, con todas las funciones. Si más adelante hay planes de pago, te avisamos antes, no se cobra nada automáticamente y los primeros usuarios conservan un descuento de por vida.",
   },
+  demo: {
+    label: "Pruébalo: envía un archivo de una nube a otra", file: "Contrato.pdf",
+    hint: "Pruébalo: arrastra el archivo a una nube o toca una nube.",
+    send: (to) => `Enviar Contrato.pdf a ${to}`, source: (name) => `${name}, donde está Contrato.pdf`,
+    running: (to) => `Copiando a ${to}`, done: (to) => `Copiado a ${to} y verificado`,
+  },
+  show: {
+    h2: "Mueve archivos entre nubes sin descargarlos",
+    p: "Conecta OneDrive, Google Drive, Dropbox, Amazon S3 y otras. Envía una carpeta de una a otra o mantén ambas iguales.",
+  },
+  night: {
+    h2: "Sincronizaciones que trabajan mientras duermes",
+    p: "Une dos carpetas y elige el horario. Tras la primera vez solo se copian los cambios, así que la sincronización nocturna de una carpeta grande sigue siendo rápida.",
+  },
+  end: "Conecta dos nubes y envía tu primer archivo",
   routes: "Rutas populares entre nubes",
   faq: {
     h2: "Lo primero que se pregunta",
@@ -166,6 +211,21 @@ const it: LandingText = {
     h2: "La nostra promessa ai primi iscritti",
     p: "Oggi è gratis, fino a 50 GB al mese, con tutte le funzioni. Se in futuro arriveranno piani a pagamento, te lo diciamo prima, nulla viene addebitato da solo e i primi iscritti mantengono uno sconto a vita.",
   },
+  demo: {
+    label: "Prova: invia un file da un cloud a un altro", file: "Contratto.pdf",
+    hint: "Prova: trascina il file su un cloud o tocca un cloud.",
+    send: (to) => `Invia Contratto.pdf a ${to}`, source: (name) => `${name}, dove si trova Contratto.pdf`,
+    running: (to) => `Copia su ${to} in corso`, done: (to) => `Copiato su ${to} e verificato`,
+  },
+  show: {
+    h2: "Sposta file tra cloud senza scaricarli",
+    p: "Collega OneDrive, Google Drive, Dropbox, Amazon S3 e altri. Invia una cartella da uno all'altro o tienile allineate.",
+  },
+  night: {
+    h2: "Sincronizzazioni che lavorano mentre dormi",
+    p: "Abbina due cartelle e scegli l'orario. Dopo la prima volta si copiano solo le modifiche, così la sincronizzazione notturna di una cartella grande resta veloce.",
+  },
+  end: "Collega due cloud e invia il tuo primo file",
   routes: "Percorsi più usati tra cloud",
   faq: {
     h2: "Le prime domande che ci fanno",
@@ -209,6 +269,21 @@ const de: LandingText = {
     h2: "Unser Versprechen an die ersten Mitglieder",
     p: "Heute kostenlos, bis 50 GB im Monat, mit allen Funktionen. Falls später Bezahltarife kommen, sagen wir es vorher, nichts wird automatisch berechnet und die ersten Mitglieder behalten lebenslang einen Rabatt.",
   },
+  demo: {
+    label: "Ausprobieren: eine Datei von einer Cloud in eine andere senden", file: "Vertrag.pdf",
+    hint: "Ausprobieren: Ziehen Sie die Datei auf eine Cloud oder tippen Sie eine an.",
+    send: (to) => `Vertrag.pdf an ${to} senden`, source: (name) => `${name}, hier liegt Vertrag.pdf`,
+    running: (to) => `Wird nach ${to} kopiert`, done: (to) => `Nach ${to} kopiert und geprüft`,
+  },
+  show: {
+    h2: "Dateien zwischen Clouds verschieben, ohne sie herunterzuladen",
+    p: "Verbinden Sie OneDrive, Google Drive, Dropbox, Amazon S3 und weitere. Senden Sie einen Ordner von einer zur anderen oder halten Sie beide gleich.",
+  },
+  night: {
+    h2: "Synchronisierung, während Sie schlafen",
+    p: "Verbinden Sie zwei Ordner und wählen Sie einen Zeitplan. Nach dem ersten Lauf werden nur Änderungen kopiert, so bleibt auch die nächtliche Synchronisierung großer Ordner schnell.",
+  },
+  end: "Verbinden Sie zwei Clouds und senden Sie Ihre erste Datei",
   routes: "Beliebte Wege zwischen Clouds",
   faq: {
     h2: "Das wird zuerst gefragt",

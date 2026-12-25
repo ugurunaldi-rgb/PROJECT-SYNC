@@ -92,6 +92,24 @@ html:has(.home) { scroll-padding-top: 76px; }
 .line-steps h3 { font-size: 24px; }
 .line-steps p { margin-top: 10px; color: #cdd6f7; font-size: 16px; }
 
+.showcase, .night { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(24px, 5vw, 80px); align-items: center; }
+.showcase { background: var(--brand); color: #fff; }
+.showcase figcaption { min-height: 1.6em; text-align: center; font-size: 16px; }
+.d-routes path { stroke: #4f74ff; }
+.d-routes .on { stroke: var(--sun); }
+.demo text { pointer-events: none; }
+.d-cloud:not(.src) { cursor: pointer; }
+.d-cloud:not(.src):hover .d-body { fill: #fff4c9; }
+.d-cloud:focus-visible { outline: none; }
+.d-cloud:focus-visible .d-body { stroke: var(--sun); stroke-width: 4; }
+.d-file { cursor: grab; touch-action: none; }
+.d-file:active { cursor: grabbing; }
+.night img { display: block; width: 100%; height: auto; border-radius: 24px; }
+/* The picture's upper third is empty: the closing line sits there. */
+.end { position: relative; display: flex; flex-direction: column; align-items: center; gap: 24px; min-height: 620px; aspect-ratio: 16 / 9; max-height: 940px; width: 100%;
+  box-sizing: border-box; padding: clamp(48px, 5vw, 84px) var(--gutter); background: #1d4fc4; color: #fff; text-align: center; }
+.end img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 40% 0; }
+.end h2, .end .btn { position: relative; }
 .promise { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px 48px; background: var(--brand); }
 .promise > div { flex: 1 1 420px; }
 .demo svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -124,7 +142,7 @@ html:has(.home) { scroll-padding-top: 76px; }
   .shore.to { padding-bottom: 60px; }
 }
 @media (max-width: 820px) {
-  .hero, .faq, .notes, .home .line-steps.three { grid-template-columns: minmax(0, 1fr); }
+  .showcase, .night, .hero, .faq, .notes, .home .line-steps.three { grid-template-columns: minmax(0, 1fr); }
   .demo { max-width: 520px; width: 100%; margin-inline: auto !important; }
   .line-steps { grid-template-columns: minmax(0, 1fr); }
   .line-steps li { padding: 0 0 32px 56px; }
