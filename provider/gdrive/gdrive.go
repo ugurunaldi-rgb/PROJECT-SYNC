@@ -572,6 +572,10 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 // searchPages bounds one Search.
 const searchPages = 5
 
+// lookPages of 1000: how far a search goes through the file list itself when
+// Drive's own search, which only matches the beginnings of words, finds nothing.
+const lookPages = 10
+
 // Search finds items by name (provider.Searcher).
 func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]provider.Object, error) {
 	q := "trashed = false"
@@ -584,8 +588,9 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 	}
 	var out []provider.Object
 	token := ""
-	for range searchPages {
-		l, err := s.list(ctx, q, token, listPageSize)
+	size, pages := int64(listPageSize), searchPages
+	for page := 0; page < pages; page++ {
+		l, err := s.list(ctx, q, token, size)
 		if err != nil {
 			return nil, err
 		}
@@ -614,9 +619,14 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 				return out, nil
 			}
 		}
-		if token = l.NextPageToken; token == "" {
+		token = l.NextPageToken
+		if token != "" && page+1 < pages {
+			continue
+		}
+		if len(out) > 0 || size != int64(listPageSize) {
 			break
 		}
+		q, token, size, pages, page = "trashed = false", "", 1000, lookPages, -1
 	}
 	return out, nil
 }
