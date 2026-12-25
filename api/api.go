@@ -78,7 +78,11 @@ type Server struct {
 	TrustProxy bool
 
 	limiter limiter
-	hub     hub
+	// PublicURL and SendReset make "forgot password" work; without them it is
+	// refused.
+	PublicURL string
+	SendReset func(to, link, lang string) error
+	hub       hub
 }
 
 // Pair is the JSON shape of a sync pair.
@@ -263,6 +267,8 @@ func (s *Server) Handler() http.Handler {
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
 	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.HandleFunc("POST /api/v1/auth/forgot", s.forgot)
+	api.HandleFunc("POST /api/v1/auth/reset", s.resetPassword)
 	api.HandleFunc("GET /api/v1/auth/providers", s.loginProviders)
 	api.HandleFunc("POST /api/v1/auth/oauth/start", s.loginStart)
 	api.HandleFunc("POST /api/v1/auth/oauth/finish", s.loginFinish)

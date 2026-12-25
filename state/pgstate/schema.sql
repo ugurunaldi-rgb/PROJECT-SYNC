@@ -278,3 +278,11 @@ UPDATE sync_pairs p SET created_by = COALESCE((SELECT a.actor FROM audit_log a
 -- blocked: kept out by that team; disabled is up to the account's admins.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS staff   text NOT NULL DEFAULT '' CHECK (staff IN ('', 'operator', 'admin', 'owner'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+
+-- One open "forgot password" link per user.
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash text NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+);

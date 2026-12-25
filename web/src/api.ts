@@ -326,6 +326,8 @@ export const api = {
   loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
   loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
     call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company }),
+  forgot: (email: string, lang: string) => call<void>("POST", "/auth/forgot", { email, lang }),
+  resetPassword: (token: string, password: string) => call<void>("POST", "/auth/reset", { token, password }),
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
   signup: (email: string, password: string, account_type: "personal" | "company", company: string) =>
     call<Me>("POST", "/auth/signup", { email, password, account_type, company }),
