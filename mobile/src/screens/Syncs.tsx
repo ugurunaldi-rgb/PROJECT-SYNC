@@ -6,13 +6,13 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
 import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
-import { pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
+import { badRange, pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors, Progress } from "../ui";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
+const stripTZ = (c: string) => c.replace(/^@between \S+ \S+ /, "").replace(/^CRON_TZ=\S+\s+/, "");
 const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? tx("Manual only")
   : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString(locale())])
   : p.cron
@@ -114,7 +114,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       {mode === "bisync" && <Text style={{ color: colors.warn }}>{tx("Careful: deleting a file on one side deletes it on the other too.")}</Text>}
       <Field label={tx("Give this sync a name (optional)")} value={name} onChangeText={setName} placeholder={tx("e.g. Invoices backup")} maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>{tx("You have view-only access to the destination. Choose another one.")}</Text>}
-      <Button title={tx("Create sync")} onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
+      <Button title={tx("Create sync")} onPress={create} busy={busy} disabled={pastOnce(when) || badRange(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
       <Button kind="secondary" title={tx("Cancel")} onPress={() => onDone(false)} />
     </Card>
   );
@@ -155,6 +155,12 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           <H2>{tx("Syncs")}</H2>
           {pairs === null && <ActivityIndicator color={colors.sun} />}
           {pairs?.length === 0 && <Muted>{tx("No syncs yet. A sync keeps a folder copied to another cloud automatically.")}</Muted>}
+          {pairs?.some((p) => p.enabled && p.next_run_at) && <View style={{ gap: 2 }}>
+            <Text style={st.label}>{tx("Coming up")}</Text>
+            {pairs.filter((p) => p.enabled && p.next_run_at).sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!)).slice(0, 5).map((p) => (
+              <Muted key={"next:" + p.name} style={{ fontSize: 12 }}>{new Date(p.next_run_at!).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {p.name}</Muted>
+            ))}
+          </View>}
           {pairs?.map((p) => (
             <View key={p.name} style={[st.pair, !p.enabled && { opacity: 0.6 }]}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
