@@ -71,10 +71,15 @@ type Status struct {
 	Bytes     int64      `json:"bytes"`   // known total (-1 sizes excluded)
 	BytesDone int64      `json:"bytes_done"`
 	Current   string     `json:"current,omitempty"`
+	// Names are the files that were copied, the first maxNames of them.
+	Names     []string   `json:"names,omitempty"`
 	Errors    []string   `json:"errors,omitempty"`
 	Started   time.Time  `json:"started"`
 	Finished  *time.Time `json:"finished,omitempty"`
 }
+
+// maxNames caps the file names kept of one transfer (the count is always right).
+const maxNames = 200
 
 // Manager runs transfers in this process and remembers the latest ones.
 type Manager struct {
@@ -543,7 +548,12 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 				case skipped:
 					j.update(func(s *Status) { s.Skipped++ })
 				default:
-					j.update(func(s *Status) { s.FilesDone++ })
+					j.update(func(s *Status) {
+						s.FilesDone++
+						if len(s.Names) < maxNames {
+							s.Names = append(s.Names, f.display)
+						}
+					})
 				}
 			}
 		}()

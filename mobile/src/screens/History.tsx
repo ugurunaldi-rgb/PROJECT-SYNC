@@ -95,6 +95,8 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
                 </View>
                 {open && x.request.items.map((i) => <Muted key={i.path} style={st.small}>{i.dir ? tx("Folder: ") : ""}{i.path}</Muted>)}
                 {open && x.files_done > x.request.items.length && <Muted style={st.small}>{tx("{0} files were copied.", [x.files_done])}</Muted>}
+                {open && x.request.items.some((i) => i.dir) && x.names?.map((n) => <Muted key={"n:" + n} style={st.small}>• {n}</Muted>)}
+                {open && !!x.names && x.files_done > x.names.length && <Muted style={st.small}>{tx("and {0} more", [x.files_done - x.names.length])}</Muted>}
               </Pressable>
             );
           }}

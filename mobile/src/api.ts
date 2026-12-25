@@ -61,7 +61,7 @@ export interface Transfer {
   request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
   state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
   files: number; files_done: number; skipped: number; bytes: number; bytes_done: number;
-  current?: string; errors?: string[]; started: string; finished?: string;
+  current?: string; names?: string[]; errors?: string[]; started: string; finished?: string;
 }
 export interface Pair {
   name: string; source: string; destination: string; source_endpoint?: string; destination_endpoint?: string;
