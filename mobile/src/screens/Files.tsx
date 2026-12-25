@@ -126,7 +126,7 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
   );
 }
 
-function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer) => void }) {
+function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer, fresh?: boolean) => void }) {
   const [most, setMost] = useState(10);
   if (!list.length) return null;
   return (
@@ -146,6 +146,7 @@ function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synce
               <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => plain(x.replace(/^: /, ""))).join("\n") || (t.state === "canceled" ? tx("Stopped by you.") : tx("It stopped before all files were copied."))}</Muted>
               <Muted style={{ fontSize: 13 }}>{tx("Your files are safe: nothing leaves the source before its copy has arrived.")}</Muted>
               {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Continue where it stopped")} onPress={() => onContinue(t)} />}
+              {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Start over")} onPress={() => Alert.alert(tx("Start over"), tx("Every file is sent again and replaces the copy at the destination."), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Start over"), onPress: () => onContinue(t, true) }])} />}
             </>
           )}
         </View>
@@ -278,7 +279,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   }, [ticked, from.path, root]);
   // Picking the target cloud as the source swaps the two sides.
   const show = (c: Connection) => setSide((s) => (s.from.conn === c.name ? s : { from: topOf(c), to: s.to?.conn === c.name ? target(conns!, c.name, s.from.conn) : s.to }));
-  const toggle = (p: string) => setTicked((x) => { const n = new Map(x), e = f.entries?.find((y) => y.path === p); if (!n.delete(p) && e) n.set(p, e); return n; });
+  // the row ticked last: holding another one ticks everything between them
+  const anchor = useRef("");
+  const toggle = (p: string) => (anchor.current = p, setTicked((x) => { const n = new Map(x), e = f.entries?.find((y) => y.path === p); if (!n.delete(p) && e) n.set(p, e); return n; }));
   // What is inside a ticked folder goes with the folder, not a second time.
   const picked = useMemo(() => {
     const folders = [...ticked.values()].filter((d) => d.dir).map((d) => d.path + "/"); // few, so ticking stays instant
@@ -356,9 +359,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
 
   // The same copy again: files already there are skipped, so it goes on from
   // where it stopped.
-  const resume = (t: Transfer) => {
+  const resume = (t: Transfer, fresh?: boolean) => {
     const r = t.request;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: r.conflict, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
   };
 
   // Press and hold a row, then drag it down onto "To here".
@@ -375,7 +378,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const inside = (x: number, y: number) => { const b = box.current; return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; };
   const startDrag = (item: Entry, x: number, y: number) => {
     if (!operate) return;
-    setTicked((s) => (s.has(item.path) ? s : new Map(s).set(item.path, item)));
+    const a = shown.findIndex((e) => e.path === anchor.current), b = shown.findIndex((e) => e.path === item.path);
+    const range = a >= 0 && b >= 0 && ticked.has(anchor.current) ? shown.slice(Math.min(a, b), Math.max(a, b) + 1) : [item];
+    anchor.current = item.path;
+    setTicked((s) => { const n = new Map(s); for (const e of range) n.set(e.path, e); return n; });
     // Dragging is off: the app closed on a long press (not reproduced here yet).
     // Holding only ticks until it is found and tried on a phone.
     if (!dragging || !to) return;
@@ -511,6 +517,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
                   onPress={() => setTicked((x) => { const n = new Map(x); for (const e of f.entries!) if (here === f.entries!.length) n.delete(e.path); else n.set(e.path, e); return n; })}>
                   <Text style={st.link}>{here === f.entries.length ? tx("Clear these") : tx("Select all")}</Text>
+                  {here > 0 && here < f.entries.length && <Muted style={{ fontSize: 12 }}>{tx("Hold another row to tick everything in between.")}</Muted>}
                 </Pressable>
               )}
             </View>
