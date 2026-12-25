@@ -45,7 +45,7 @@ function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conn
       <Crumbs path={at.path} root={root} onOpen={open} />
       <View>
         {at.path !== root && <FolderRow up name="Parent folder" onPress={() => open(parent(at.path))} />}
-        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || "No folders in here."}</Text>
+        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || (entries.length ? `No folders in here, only files (${entries.length}). They are all included.` : "Empty folder")}</Text>
           : dirs.slice(0, 50).map((e) => <FolderRow key={e.path} name={e.name} color={to ? "#fff" : undefined} onPress={() => open(e.path)} />)}
       </View>
     </View>

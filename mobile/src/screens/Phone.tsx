@@ -103,7 +103,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
 
   return (
     <View style={{ flex: 1 }}>
-      <FlatList
+      <FlatList removeClippedSubviews={false}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 16 }}
         data={here ? entries : []}

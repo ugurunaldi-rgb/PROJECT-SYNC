@@ -45,7 +45,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
         <Tiles conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
         <View style={st.head}><H1>{loc.conn}</H1></View>
         <Crumbs path={loc.path} root={root} onOpen={open} />
-        <FlatList style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 10 }}
+        <FlatList removeClippedSubviews={false} style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 10 }}
           data={(f.entries ?? []).filter((e) => e.dir)}
           keyExtractor={(e) => e.path}
           ListHeaderComponent={loc.path !== root ? <FolderRow up name="Parent folder" onPress={() => open(parent(loc.path))} /> : undefined}
@@ -180,6 +180,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setSel(new Set()), [from.conn, from.path]);
+  // Each folder starts at its top, not where the one before was scrolled to.
+  useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
   const open = (path: string) => setSide((s) => ({ ...s, from: { conn: s.from.conn, path } }));
   // Android's back button: clear the ticks, then up a folder, then out of the app.
@@ -302,7 +304,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const count = picked.length;
   return (
     <View ref={screen} collapsable={false} style={{ flex: 1 }} {...pan.panHandlers}>
-      <FlatList
+      <FlatList removeClippedSubviews={false}
         ref={list}
         scrollEnabled={!drag}
         style={{ flex: 1 }}

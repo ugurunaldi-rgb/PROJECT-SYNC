@@ -49,7 +49,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
             onChangeText={(v) => { setTyped(v); if (!v) setQ(""); }} onSubmitEditing={() => setQ(typed.trim())} />
           {error ? <Muted style={{ color: colors.err }}>{error}</Muted> : null}
         </View>
-        <FlatList
+        <FlatList removeClippedSubviews={false}
           data={page?.transfers ?? []}
           keyExtractor={(x) => x.id}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
