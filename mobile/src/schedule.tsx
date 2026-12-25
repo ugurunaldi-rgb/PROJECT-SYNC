@@ -9,13 +9,13 @@ import { Button, colors } from "./ui";
 export type Repeat = "manual" | "once" | "day" | "week" | "month";
 export interface When { repeat: Repeat; at: Date; from?: Date; until?: Date }
 
-const stamp = (d: Date | undefined, h: number, m: number) => { if (!d) return "-"; const x = new Date(d); x.setHours(h, m, 59, 0); return `${x.toISOString().slice(0, 19)}Z`; };
+const stamp = (d: Date | undefined, h: number, m: number, s: number) => { if (!d) return "-"; const x = new Date(d); x.setHours(h, m, s, 0); return `${x.toISOString().slice(0, 19)}Z`; };
 
 const repeats: [Repeat, string][] = [["manual", "Manual only"], ["once", "Once"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month"]];
 export const tomorrow2am = (): When => { const d = new Date(Date.now() + 864e5); d.setHours(2, 0, 0, 0); return { repeat: "day", at: d }; };
 
 export function toCron({ repeat, at, from, until }: When, tz: string): string | undefined {
-  const range = from || until ? `@between ${stamp(from, 0, 0)} ${stamp(until, 23, 59)} ` : "";
+  const range = from || until ? `@between ${stamp(from, 0, 0, 0)} ${stamp(until, 23, 59, 59)} ` : "";
   if (repeat === "manual") return undefined;
   if (repeat === "once") return `@once ${at.toISOString().slice(0, 19)}Z`;
   const t = `${range}CRON_TZ=${tz} ${at.getMinutes()} ${at.getHours()}`;
@@ -25,7 +25,8 @@ export function toCron({ repeat, at, from, until }: When, tz: string): string | 
 }
 
 export const pastOnce = (w: When) => w.repeat === "once" && w.at.getTime() <= Date.now();
-export const badRange = (w: When) => !!w.from && !!w.until && w.until < w.from;
+const day = (d: Date) => new Date(d).setHours(0, 0, 0, 0);
+export const badRange = (w: When) => !!w.until && (day(w.until) < day(new Date()) || (!!w.from && day(w.until) < day(w.from)));
 
 export function WhenPicker({ value, onChange }: { value: When; onChange: (w: When) => void }) {
   const [open, setOpen] = useState<"date" | "time" | "from" | "until" | null>(null);
@@ -40,8 +41,8 @@ export function WhenPicker({ value, onChange }: { value: When; onChange: (w: Whe
       </View>
       {repeat !== "manual" && (
         <View style={st.chips}>
-          {repeat !== "day" && <Button small kind="secondary" title={repeat === "week" ? at.toLocaleDateString(undefined, { weekday: "long" }) : repeat === "month" ? tx("Day {0}", [at.getDate()]) : at.toLocaleDateString()} onPress={() => setOpen("date")} />}
-          <Button small kind="secondary" title={at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} onPress={() => setOpen("time")} />
+          {repeat !== "day" && <Button small kind="secondary" title={repeat === "week" ? at.toLocaleDateString(locale(), { weekday: "long" }) : repeat === "month" ? tx("Day {0}", [at.getDate()]) : at.toLocaleDateString(locale())} onPress={() => setOpen("date")} />}
+          <Button small kind="secondary" title={at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })} onPress={() => setOpen("time")} />
         </View>
       )}
       {repeating && (
@@ -51,7 +52,7 @@ export function WhenPicker({ value, onChange }: { value: When; onChange: (w: Whe
           {(from || until) && <Button small kind="secondary" title={tx("No dates")} onPress={() => onChange({ repeat, at })} />}
         </View>
       )}
-      {from && until && until < from && <Text style={{ color: colors.warn }}>{tx("The end date is before the start date.")}</Text>}
+      {badRange(value) && <Text style={{ color: colors.warn }}>{tx("The end date is before the start date or in the past.")}</Text>}
       {pastOnce(value) && <Text style={{ color: colors.warn }}>{tx("Choose a time in the future.")}</Text>}
       {open && <DateTimePicker mode={open === "time" ? "time" : "date"} value={(open === "from" ? from : open === "until" ? until : at) ?? new Date()}
         onChange={(e, d) => { setOpen(null); if (e.type === "set" && d) onChange(open === "from" ? { ...value, from: d } : open === "until" ? { ...value, until: d } : { ...value, at: d }); }} />}

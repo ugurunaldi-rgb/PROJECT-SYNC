@@ -34,6 +34,19 @@ func TestShrink(t *testing.T) {
 	if r, g, _, _ := got.At(80, 40).RGBA(); r>>8 < 180 || g>>8 > 40 {
 		t.Fatalf("colour %d %d", r>>8, g>>8)
 	}
+	// a phone photo taken upright: stored sideways, with a note saying so
+	var jp bytes.Buffer
+	if err := jpeg.Encode(&jp, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := []byte("\xff\xe1\x00\x22Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00")
+	turned := append(append(append([]byte{}, jp.Bytes()[:2]...), exif...), jp.Bytes()[2:]...)
+	if out, err = shrink(turned, 160); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = jpeg.Decode(bytes.NewReader(out)); err != nil || got.Bounds().Dx() != 80 || got.Bounds().Dy() != 160 {
+		t.Fatalf("turned: %v %v", got.Bounds(), err)
+	}
 	if _, err := shrink([]byte("not a picture"), 160); err == nil {
 		t.Fatal("accepted")
 	}

@@ -280,7 +280,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS staff   text NOT NULL DEFAULT '' CHEC
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 
 -- Which endings of a transfer are mailed: all, stopped, finished or never.
-ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_tell text NOT NULL DEFAULT 'all';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_tell text NOT NULL DEFAULT '';
 
 -- One open "forgot password" link per user.
 CREATE TABLE IF NOT EXISTS password_resets (

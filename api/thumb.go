@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -19,11 +20,11 @@ import (
 const (
 	thumbSide   = 192
 	thumbBytes  = 12 << 20   // pictures larger than this get no thumbnail
-	thumbPixels = 30_000_000 // nor do those that would take too much memory
+	thumbPixels = 24_000_000 // nor do those that would take too much memory
 )
 
 // thumbs limits how many pictures are decoded at one time.
-var thumbs = make(chan struct{}, 2)
+var thumbs = make(chan struct{}, 1)
 
 // thumb sends a small JPEG of a picture in a cloud. It is made in memory from
 // the file and not kept anywhere.
@@ -96,7 +97,7 @@ func shrink(data []byte, side int) ([]byte, error) {
 		}
 	}
 	var buf bytes.Buffer
-	err = jpeg.Encode(&buf, out, &jpeg.Options{Quality: 80})
+	err = jpeg.Encode(&buf, upright(out, orientation(data)), &jpeg.Options{Quality: 80})
 	return buf.Bytes(), err
 }
 
@@ -111,4 +112,58 @@ func average(img image.Image, a image.Rectangle) color.Color {
 	}
 	n = max(n, 1)
 	return color.RGBA{uint8(r / n), uint8(g / n), uint8(b / n), 255}
+}
+
+// orientation reads how a camera held the picture from a JPEG's EXIF data;
+// 1 is upright.
+func orientation(data []byte) int {
+	i := bytes.Index(data[:min(len(data), 1<<17)], []byte("Exif\x00\x00"))
+	if i < 0 || i+14 > len(data) {
+		return 1
+	}
+	tiff := data[i+6:]
+	var order binary.ByteOrder = binary.BigEndian
+	if string(tiff[:2]) == "II" {
+		order = binary.LittleEndian
+	}
+	at := int(order.Uint32(tiff[4:8]))
+	if at < 8 || at+2 > len(tiff) {
+		return 1
+	}
+	for n := range int(order.Uint16(tiff[at:])) {
+		e := at + 2 + n*12
+		if e+12 > len(tiff) {
+			break
+		}
+		if order.Uint16(tiff[e:]) == 0x0112 {
+			return int(order.Uint16(tiff[e+8:]))
+		}
+	}
+	return 1
+}
+
+// upright turns a picture the way the camera was held.
+func upright(img *image.RGBA, o int) image.Image {
+	if o != 3 && o != 6 && o != 8 {
+		return img
+	}
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	nw, nh := w, h
+	if o != 3 {
+		nw, nh = h, w
+	}
+	out := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	for y := range h {
+		for x := range w {
+			switch o {
+			case 3:
+				out.Set(w-1-x, h-1-y, img.At(x, y))
+			case 6:
+				out.Set(h-1-y, x, img.At(x, y))
+			case 8:
+				out.Set(y, w-1-x, img.At(x, y))
+			}
+		}
+	}
+	return out
 }

@@ -13,7 +13,7 @@ const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
 const everyLabel = (p: Pair) => {
   const known = every.find(([v]) => v === (p.cron ? "c:" + stripTZ(p.cron) : "e:" + p.every_seconds));
   if (known) return t(known[1]);
-  return p.cron ? t("schedule: {cron}", { cron: stripTZ(p.cron) }) : t("every {n} min", { n: Math.round(p.every_seconds / 60) });
+  return p.cron ? t("schedule: {cron}", { cron: stripTZ(p.cron.replace(/^@between \S+ \S+ /, "")) }) : t("every {n} min", { n: Math.round(p.every_seconds / 60) });
 };
 
 function FolderPicker({ label, conns, conn, folder, onChange, onError }: {

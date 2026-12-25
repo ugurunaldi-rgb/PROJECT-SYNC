@@ -13,10 +13,22 @@ const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hou
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^@between \S+ \S+ /, "").replace(/^CRON_TZ=\S+\s+/, "");
+// "30 14 * * 1" in words, and the first and last day when there are any.
+function cronLabel(cron: string) {
+  const [, first, last] = /^@between (\S+) (\S+) /.exec(cron) ?? [];
+  const [m, h, dom, month, dow] = stripTZ(cron).split(" ");
+  if (month !== "*" || !/^\d+$/.test(m + h)) return tx("schedule: {0}", [stripTZ(cron)]);
+  const at = `${h.padStart(2, "0")}:${m.padStart(2, "0")}`;
+  const when = dom === "*" && dow === "*" ? tx("Every day at {0}", [at])
+    : /^\d$/.test(dow) && dom === "*" ? tx("Every {0} at {1}", [new Date(2024, 0, 7 + Number(dow)).toLocaleDateString(locale(), { weekday: "long" }), at])
+    : /^\d+$/.test(dom) && dow === "*" ? tx("Every month, day {0} at {1}", [dom, at]) : tx("schedule: {0}", [stripTZ(cron)]);
+  const date = (v: string) => (v && v !== "-" ? new Date(v).toLocaleDateString(locale()) : "…");
+  return first === undefined ? when : `${when} (${date(first)} – ${date(last)})`;
+}
 const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? tx("Manual only")
   : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString(locale())])
   : p.cron
-  ? tx(every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? tx("schedule: {0}", [stripTZ(p.cron!)]))
+  ? cronLabel(p.cron)
   : tx(every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? tx("every {0} min", [Math.round(p.every_seconds! / 60)]));
 
 function status(p: Pair) {

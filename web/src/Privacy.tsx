@@ -3,7 +3,7 @@ import { Footer, Header, useHead } from "./Landing";
 
 // Privacy policy (website, app store listings and the mobile apps link here).
 // /privacy is English, /tr/privacy is the Turkish text (KVKK notice).
-const updated = { en: "December 23, 2026", tr: "23 Aralık 2026" };
+const updated = { en: "December 25, 2026", tr: "25 Aralık 2026" };
 // Address until the brand and domain are final. The data controller's name and
 // postal address are still missing: the KVKK notice must have them before launch.
 const contact = "info@flingsync.com";

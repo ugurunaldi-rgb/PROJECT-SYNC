@@ -146,7 +146,7 @@ function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synce
               <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => plain(x.replace(/^: /, ""))).join("\n") || (t.state === "canceled" ? tx("Stopped by you.") : tx("It stopped before all files were copied."))}</Muted>
               <Muted style={{ fontSize: 13 }}>{tx("Your files are safe: nothing leaves the source before its copy has arrived.")}</Muted>
               {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Continue where it stopped")} onPress={() => onContinue(t)} />}
-              {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Start over")} onPress={() => Alert.alert(tx("Start over"), tx("Every file is sent again and replaces the copy at the destination."), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Start over"), onPress: () => onContinue(t, true) }])} />}
+              {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Start over")} onPress={() => Alert.alert(tx("Start over"), tx("Every file is sent again. Files of the same name at the destination are replaced, also ones that were there before."), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Start over"), style: "destructive", onPress: () => onContinue(t, true) }])} />}
             </>
           )}
         </View>
@@ -175,6 +175,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
 const Row = memo(function Row({ item, on, operate, on_, look, conn }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string }) {
+  const [broken, setBroken] = useState(false);
   return (
     <View style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
@@ -185,8 +186,8 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn }: { item: En
         )}
         <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
-          {!item.dir && look !== "small" && /\.(jpe?g|png|gif)$/i.test(item.name) && item.size <= 12 * 1024 * 1024
-            ? <Image source={{ uri: api.thumbURL(conn, item.path), headers: authHeaders() }} style={{ width: thumb[look], height: thumb[look], borderRadius: 6 }} />
+          {!broken && !item.dir && look !== "small" && /\.(jpe?g|png|gif)$/i.test(item.name) && item.size <= 12 * 1024 * 1024
+            ? <Image onError={() => setBroken(true)} source={{ uri: api.thumbURL(conn, item.path), headers: authHeaders() }} style={{ width: thumb[look], height: thumb[look], borderRadius: 6 }} />
             : <Glyph dir={item.dir} />}
           <View style={{ flex: 1, paddingVertical: look === "large" ? 18 : 0 }}>
             <Text style={[bs.itemName, look === "large" && { fontSize: 18 }]} numberOfLines={look === "small" ? 1 : 2}>{item.name}</Text>
@@ -300,6 +301,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
 
   const busy = useRef(false); // a second tap can come before the button is drawn as busy
   const [mail, setMail] = useState(false); // 20: off until asked for
+  const [mailChosen, setMailChosen] = useState(false); // a choice made under Account
+  useEffect(() => { api.me().then((m) => setMailChosen(!!m.mail_tell), () => undefined); }, []);
   // 38: names already taken at the destination are asked about, when the
   // server can do what is chosen.
   const move = async (options: TransferOptions = {}) => {
@@ -309,7 +312,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     let started = 0;
     try {
       for (const l of targets) {
-        await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path, { mail, ...options });
+        await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path, { mail: mail ? true : mailChosen ? undefined : false, ...options });
         started++;
       }
       setTicked(new Map());

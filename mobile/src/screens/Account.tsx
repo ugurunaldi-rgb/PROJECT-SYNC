@@ -24,7 +24,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [legal, setLegal] = useState(false);
   const [tell, setTellState] = useState<Tell>("all");
   useEffect(() => { getTell().then(setTellState); }, []);
-  const [mail, setMailState] = useState(me.mail_tell ?? "all");
+  const [mail, setMailState] = useState(me.mail_tell ?? "never");
   useEffect(() => {
     const read = () => notificationsOn().then(setNotes);
     read();
@@ -86,7 +86,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
       </Card>
       <Card>
         <H2>{tx("Notifications")}</H2>
-        <Muted>{notes ? tx("On. You are told when a transfer finishes or stops.") : "Off."}</Muted>
+        <Muted>{notes ? tx("On. You are told when a transfer finishes or stops.") : tx("Off.")}</Muted>
         <Button kind="secondary" title={notes ? tx("Open phone settings") : tx("Turn on notifications")} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
         {notes && ([["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")]] as [Tell, string][]).map(([v, l]) => (
           <Button key={v} small kind={tell === v ? "primary" : "secondary"} title={l} onPress={() => { setTellState(v); setTell(v).catch(onError); }} />
@@ -98,7 +98,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
       </Card>
       <Card>
         <H2>{tx("Delete account")}</H2>
-        <Muted>{tx("Permanently delete your FlingSync account. Enter your {0} to confirm.", [me.no_password ? tx("email address") : "password"])}</Muted>
+        <Muted>{tx("Permanently delete your FlingSync account. Enter your {0} to confirm.", [me.no_password ? tx("email address") : tx("password")])}</Muted>
         {me.no_password ? <Field label={tx("Email")} value={delPw} onChangeText={setDelPw} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
           : <Field label={tx("Password")} value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />}
         <ErrorText text={delErr} />

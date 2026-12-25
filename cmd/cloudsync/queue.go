@@ -320,7 +320,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 					if mails != nil {
 						go func() {
 							// what the person chose to hear about; unknown people get all
-							if u, err := db.UserByEmail(context.Background(), st.By); err == nil && !wantsMail(u.MailTell, st.State) {
+							if u, err := db.UserByEmail(context.Background(), st.By); err == nil && (st.Request.Mail == nil || !*st.Request.Mail) && !wantsMail(u.MailTell, st.State) {
 								return
 							}
 							if err := mails.TransferEnded(st); err != nil {
