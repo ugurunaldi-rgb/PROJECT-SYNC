@@ -107,6 +107,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
       <Card>
         <H2>{tx("About")}</H2>
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? tx(" (build {0})", [Constants.expoConfig.android.versionCode]) : ""}</Muted>
+        <Button kind="secondary" title={tx("Terms of use")} onPress={() => Alert.alert(tx("Terms of use"), tx("FlingSync is a transfer platform; it does not keep the contents of files, only records such as names, paths and sizes. I am responsible for what I move or delete. Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected."))} />
         <Button kind="secondary" title={tx("Privacy policy")} onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
         <Button kind="secondary" title={appLang() === "tr" ? "Language: English" : "Dil: Türkçe"} onPress={() => setLang(appLang() === "tr" ? "en" : "tr")} />
         <Button kind="secondary" title={tx("Open source licences")} onPress={() => setLegal(true)} />

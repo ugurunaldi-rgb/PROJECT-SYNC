@@ -84,6 +84,7 @@ function Turkish() {
         <li><strong>Eşitleme ve aktarımlar:</strong> seçtiğiniz klasörler, zamanlamalar, çalışma geçmişi, hatalar ve aktarılan veri miktarı.</li>
         <li><strong>Güvenlik kayıtları:</strong> girişler ve değişiklikler, saati ve IP adresiyle birlikte.</li>
         <li><strong>Aktarım kaydı:</strong> her kopyalama, yükleme, indirme ve eşitleme çalışması için kimin başlattığı, ne zaman, nereden nereye, dosya ve klasör adları, boyutu ve sonucu. 90 gün tutulur. Dosya içeriği hiçbir zaman tutulmaz.</li>
+        <li><strong>Giriş ve işlem kaydı:</strong> ne zaman giriş yaptığınız ya da denediğiniz, hangi IP adresinden, ve hesabınızda yapılan değişiklikler. Size yardım etmek ve kötüye kullanımı durdurmak için ekibimiz görebilir. Bir yıl saklanır.</li>
       </ul>
 
       <h2>Neden ve hangi hukuki sebeple</h2>
