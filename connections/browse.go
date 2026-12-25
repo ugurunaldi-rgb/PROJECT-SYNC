@@ -162,7 +162,7 @@ func (m *Manager) rootsOf(ctx context.Context, c pgstate.Connection) ([]Entry, e
 			names, err = pr.(*s3p.Store).Buckets(ctx)
 		}
 	case AzureConnStr:
-		names, err = azblob.Containers(ctx, sec.ConnectionString)
+		names, err = azblob.Containers(ctx, sec.ConnectionString, m.azureOptions()...)
 	case GCSAccount:
 		names, err = m.gcsBuckets(ctx, c, sec)
 	}
