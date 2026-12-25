@@ -62,3 +62,21 @@ func TestForgotPassword(t *testing.T) {
 		t.Fatalf("sign in with the new password: %d %s", code, out)
 	}
 }
+
+// Which endings of a transfer are mailed is the user's own choice.
+func TestMailChoice(t *testing.T) {
+	srv := setup(t)
+	user, _ := newAccount(t, srv, "personal")
+	if _, me := user.do("GET", "/api/v1/auth/me", nil); me["mail_tell"] != "all" {
+		t.Fatalf("to begin with: %v", me)
+	}
+	if code, out := user.do("PUT", "/api/v1/auth/mail", map[string]any{"tell": "stopped"}); code != 204 {
+		t.Fatalf("choose: %d %v", code, out)
+	}
+	if _, me := user.do("GET", "/api/v1/auth/me", nil); me["mail_tell"] != "stopped" {
+		t.Fatalf("after: %v", me)
+	}
+	if code, _ := user.do("PUT", "/api/v1/auth/mail", map[string]any{"tell": "sometimes"}); code != 400 {
+		t.Fatalf("nonsense: %d", code)
+	}
+}

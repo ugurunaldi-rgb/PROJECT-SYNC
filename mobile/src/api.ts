@@ -45,7 +45,7 @@ export class Unauthorized extends Error {}
 
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
-export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; org?: Org; session_token?: string }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; mail_tell?: string; org?: Org; session_token?: string }
 export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
@@ -173,6 +173,7 @@ export const api = {
   me: () => call<Me>("GET", "/auth/me"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
   async deleteAccount(password: string) {
     const r = await call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password });

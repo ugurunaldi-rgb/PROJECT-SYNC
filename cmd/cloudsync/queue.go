@@ -319,6 +319,10 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 					_ = db.Notify(context.Background(), st.Request.Org, "transfers")
 					if mails != nil {
 						go func() {
+							// what the person chose to hear about; unknown people get all
+							if u, err := db.UserByEmail(context.Background(), st.By); err == nil && !wantsMail(u.MailTell, st.State) {
+								return
+							}
 							if err := mails.TransferEnded(st); err != nil {
 								fmt.Fprintln(stderr, "transfer mail:", err)
 							}
@@ -429,4 +433,18 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		m.BoxCloud.RedirectURL = m.MS.RedirectURL
 	}
 	return m, nil
+}
+
+// wantsMail reports whether a transfer that ended in state is mailed to a
+// user who chose tell.
+func wantsMail(tell, state string) bool {
+	switch tell {
+	case "never":
+		return false
+	case "finished":
+		return state == transfer.Done
+	case "stopped":
+		return state != transfer.Done
+	}
+	return true
 }

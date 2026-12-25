@@ -279,6 +279,9 @@ UPDATE sync_pairs p SET created_by = COALESCE((SELECT a.actor FROM audit_log a
 ALTER TABLE users ADD COLUMN IF NOT EXISTS staff   text NOT NULL DEFAULT '' CHECK (staff IN ('', 'operator', 'admin', 'owner'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 
+-- Which endings of a transfer are mailed: all, stopped, finished or never.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_tell text NOT NULL DEFAULT 'all';
+
 -- One open "forgot password" link per user.
 CREATE TABLE IF NOT EXISTS password_resets (
     user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

@@ -24,6 +24,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [legal, setLegal] = useState(false);
   const [tell, setTellState] = useState<Tell>("all");
   useEffect(() => { getTell().then(setTellState); }, []);
+  const [mail, setMailState] = useState(me.mail_tell ?? "all");
   useEffect(() => {
     const read = () => notificationsOn().then(setNotes);
     read();
@@ -89,6 +90,10 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <Button kind="secondary" title={notes ? tx("Open phone settings") : tx("Turn on notifications")} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
         {notes && ([["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")]] as [Tell, string][]).map(([v, l]) => (
           <Button key={v} small kind={tell === v ? "primary" : "secondary"} title={l} onPress={() => { setTellState(v); setTell(v).catch(onError); }} />
+        ))}
+        <Muted>{tx("Email, for transfers that run for more than a minute:")}</Muted>
+        {[["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")], ["never", tx("No email")]].map(([v, l]) => (
+          <Button key={"m" + v} small kind={mail === v ? "primary" : "secondary"} title={l} onPress={() => { setMailState(v); api.setMail(v).then(onChanged, onError); }} />
         ))}
       </Card>
       <Card>
