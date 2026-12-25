@@ -336,6 +336,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("PUT /api/v1/site/users/{id}/team", s.site(pgstate.StaffOwner, s.siteTeam))
 	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))
 	api.Handle("GET /api/v1/site/log", s.site(pgstate.StaffOwner, s.siteLog))
+	api.Handle("GET /api/v1/site/users/{id}/sign-ins", s.site(pgstate.StaffOperator, s.siteSignIns))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))

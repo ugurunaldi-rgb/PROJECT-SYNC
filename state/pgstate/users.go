@@ -144,6 +144,9 @@ func (db *DB) CreateSession(ctx context.Context, tokenHash string, userID int64,
 	if err == nil {
 		_, err = db.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
 	}
+	if err == nil { // the privacy policy names this year
+		_, err = db.pool.Exec(ctx, "DELETE FROM audit_log WHERE at < now() - interval '1 year'")
+	}
 	return err
 }
 
