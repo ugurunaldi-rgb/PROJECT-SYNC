@@ -199,7 +199,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // 23: what is ticked stays ticked from folder to folder, within one cloud.
   const [ticked, setTicked] = useState<Map<string, Entry>>(new Map());
   const [order, setOrder] = useState<Order>("name");
-  useEffect(() => { SecureStore.getItemAsync("order").then((v) => v && setOrder(v as Order)); }, []);
+  const [back, setBack] = useState(false); // the same order, the other way round
+  useEffect(() => { SecureStore.getItemAsync("order").then((v) => { if (!v) return; setOrder(v.replace("-", "") as Order); setBack(v.startsWith("-")); }); }, []);
   const [also, setAlso] = useState<Loc | null>(null); // a second place for the same files
   const [choosing, setChoosing] = useState<false | "to" | "also">(false);
   const [history, setHistory] = useState(false);
@@ -243,7 +244,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setTicked(new Map()), [from.conn]);
-  const shown = useMemo(() => sorted(f.entries ?? [], order), [f.entries, order]);
+  const shown = useMemo(() => { const l = sorted(f.entries ?? [], order); return back ? [...l.filter((e) => e.dir).reverse(), ...l.filter((e) => !e.dir).reverse()] : l; }, [f.entries, order, back]);
   // Each folder starts at its top, not where the one before was scrolled to.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
@@ -478,8 +479,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             {(f.entries?.length ?? 0) > 1 && (
               <View style={[st.fill, st.orders]}>
                 {orders.map(([v, en]) => [v, tx(en)] as const).map(([v, l]) => (
-                  <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: order === v }} hitSlop={8} onPress={() => { setOrder(v); SecureStore.setItemAsync("order", v).catch(onError); }}>
-                    <Text style={[st.order, order === v && st.orderOn]}>{l}</Text>
+                  <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: order === v }} hitSlop={8} onPress={() => { const r = v === order && !back; setOrder(v); setBack(r); SecureStore.setItemAsync("order", (r ? "-" : "") + v).catch(onError); }}>
+                    <Text style={[st.order, order === v && st.orderOn]}>{l}{order === v ? (back ? " ↑" : " ↓") : ""}</Text>
                   </Pressable>
                 ))}
               </View>
