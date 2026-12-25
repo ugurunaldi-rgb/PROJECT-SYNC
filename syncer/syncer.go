@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
@@ -73,6 +74,7 @@ type Options struct {
 	Delete    bool
 	DryRun    bool
 	Exclude   []string // path.Match globs on keys
+	Only      []string // files and folders that take part; empty = all
 	MaxDelete int      // abort before changing anything if more deletes are planned; <0 = no limit
 	// MaxDeletePercent aborts before changing anything when the planned deletes
 	// exceed this share of the synced objects (and more than MinDeleteGuard
@@ -80,8 +82,11 @@ type Options struct {
 	MaxDeletePercent float64
 	Workers          int          // parallel transfers, at most 4 of big files; <=0 means 4
 	Slots            *slots.Slots // shared with other runs: files copied at one time; nil = no limit
-	OnEvent          func(action, key string)
-	State            State // nil = ManifestState in the destination
+	// Progress is told how many bytes of what is to be copied are done; it
+	// may be called from several copies at once.
+	Progress func(done, total int)
+	OnEvent  func(action, key string)
+	State    State // nil = ManifestState in the destination
 	// Cursors enables delta mode: when the source supports Changes, only the
 	// changes since the stored token are planned instead of listing everything.
 	Cursors Cursors
@@ -157,6 +162,21 @@ var ErrTooManyDeletes = errors.New("too many deletes planned")
 // MinDeleteGuard: the percentage guard ignores runs deleting this many objects or fewer.
 const MinDeleteGuard = 5
 
+// hidden reports whether a key takes no part in the run: excluded, or outside
+// what was chosen. A hidden file is as if it were not there, on both sides, so
+// leaving something out never deletes it.
+func (o Options) hidden(key string) bool {
+	if excluded(key, o.Exclude) {
+		return true
+	}
+	for _, c := range o.Only {
+		if key == c || strings.HasPrefix(key, c+"/") {
+			return false
+		}
+	}
+	return len(o.Only) > 0
+}
+
 func excluded(key string, patterns []string) bool {
 	if strings.HasPrefix(key, ".cloudsync/") || strings.HasPrefix(key, ConflictDir) {
 		return true
@@ -194,14 +214,14 @@ func SaveManifest(ctx context.Context, dst provider.Provider, objs map[string]Re
 	return err
 }
 
-func index(ctx context.Context, p provider.Provider, exclude []string) (map[string]provider.Object, error) {
+func index(ctx context.Context, p provider.Provider, opts Options) (map[string]provider.Object, error) {
 	objs, err := provider.ListAll(ctx, p, "")
 	if err != nil {
 		return nil, err
 	}
 	m := make(map[string]provider.Object, len(objs))
 	for _, o := range objs {
-		if !o.IsDir && !excluded(o.Path, exclude) {
+		if !o.IsDir && !opts.hidden(o.Path) {
 			m[o.Path] = o
 		}
 	}
@@ -209,11 +229,11 @@ func index(ctx context.Context, p provider.Provider, exclude []string) (map[stri
 }
 
 func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[string]Record, opts Options) (Plan, error) {
-	srcObjs, err := index(ctx, src, opts.Exclude)
+	srcObjs, err := index(ctx, src, opts)
 	if err != nil {
 		return Plan{}, fmt.Errorf("list source: %w", err)
 	}
-	dstObjs, err := index(ctx, dst, opts.Exclude)
+	dstObjs, err := index(ctx, dst, opts)
 	if err != nil {
 		return Plan{}, fmt.Errorf("list destination: %w", err)
 	}
@@ -309,7 +329,7 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 			gone(provider.Object{Path: c.OldPath})
 			fallthrough
 		case provider.Upsert:
-			if c.Object.IsDir || c.Object.Path == "" || excluded(c.Object.Path, opts.Exclude) {
+			if c.Object.IsDir || c.Object.Path == "" || opts.hidden(c.Object.Path) {
 				continue
 			}
 			latest[c.Object.Path] = c.Object
@@ -330,7 +350,7 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 	}
 	if opts.Delete {
 		for k := range deleted {
-			if !excluded(k, opts.Exclude) {
+			if !opts.hidden(k) {
 				plan.Delete = append(plan.Delete, k)
 			}
 		}
@@ -533,6 +553,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	cp := newCheckpoints(state)
 	left := budget{max: opts.MaxBytes}
 	limited := false
+	step := opts.steps(plan.Copy)
 	for _, c := range plan.Copy {
 		sem <- struct{}{}
 		mu.Lock()
@@ -546,6 +567,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 		wg.Add(1)
 		go func(c Copy) {
 			defer wg.Done()
+			defer step(c.Object.Size)
 			defer func() { <-sem }()
 			out, sum, err := copyOne(ctx, share, src, dst, c.Object)
 			mu.Lock()
@@ -628,4 +650,20 @@ func (c *checkpoints) add(ctx context.Context, key string, r Record) {
 		}
 		c.last = time.Now()
 	}
+}
+
+// steps starts the count of a run and returns what one finished file calls.
+// Progress is in bytes, so one large file counts for what it is.
+func (o Options) steps(copies []Copy) func(size int64) {
+	if o.Progress == nil {
+		return func(int64) {}
+	}
+	weight := func(size int64) int64 { return max(size, 1) }
+	var total int64
+	for _, c := range copies {
+		total += weight(c.Object.Size)
+	}
+	o.Progress(0, int(total))
+	var done atomic.Int64
+	return func(size int64) { o.Progress(int(done.Add(weight(size))), int(total)) }
 }

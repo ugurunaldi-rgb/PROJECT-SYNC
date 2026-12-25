@@ -37,6 +37,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,9 @@ type Pair struct {
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
+	Progress      *int   `json:"progress,omitempty"` // read-only: percent of the run going on
+	// Only these files and folders of the source (paths below it) take part.
+	Only []string `json:"only,omitempty"`
 	// Mode: "mirror" (one way, default) or "bisync" (both ways, MVP-SPEC §4-5).
 	Mode           string `json:"mode,omitempty"`
 	ConflictPolicy string `json:"conflict_policy,omitempty"` // bisync: last_writer_wins (default), source_wins, target_wins, keep_both
@@ -133,7 +137,7 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
 		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
-		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun}
+		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun, Only: c.Only, Progress: c.Progress}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
@@ -193,7 +197,18 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 		}
 		cryptConn = &k.ID
 	}
-	return pgstate.PairConfig{CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
+	only := make([]string, 0, len(p.Only))
+	for _, o := range p.Only {
+		clean, ok := cleanRel(o)
+		if !ok {
+			return pgstate.PairConfig{}, fmt.Errorf("only: %q is not a path inside the folder", o)
+		}
+		only = append(only, clean)
+	}
+	if len(only) > 1000 {
+		return pgstate.PairConfig{}, errors.New("only: at most 1000 files and folders")
+	}
+	return pgstate.PairConfig{Only: only, CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
 		Interval: time.Duration(p.EverySeconds) * time.Second, Cron: strings.TrimSpace(p.Cron), Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
 		Mode: cmp.Or(p.Mode, pgstate.ModeMirror), ConflictPolicy: p.ConflictPolicy}, nil
@@ -478,7 +493,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) update(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.pair(w, r); !ok {
+	old, ok := s.pair(w, r)
+	if !ok {
 		return
 	}
 	p, ok := decode(w, r)
@@ -495,12 +511,21 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	if !s.pairFolders(w, r, &p) {
 		return
 	}
+	if p.Only == nil { // a form that does not know the choice leaves it as it was
+		p.Only = old.Only
+	}
 	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.audit1(r, "pair.update", p.Name)
+	if !slices.Equal(old.Only, c.Only) { // newly chosen files are not in the change feed
+		if err := s.DB.DropCursors(r.Context(), old.ID); err != nil {
+			s.internal(w, err)
+			return
+		}
+	}
 	s.save(w, r, c, http.StatusOK)
 }
 
