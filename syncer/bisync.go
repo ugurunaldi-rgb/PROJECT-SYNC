@@ -66,11 +66,11 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	if manifest == nil {
 		manifest = map[string]Record{}
 	}
-	a, err := index(ctx, src, opts.Exclude)
+	a, err := index(ctx, src, opts)
 	if err != nil {
 		return nil, fmt.Errorf("list source: %w", err)
 	}
-	b, err := index(ctx, dst, opts.Exclude)
+	b, err := index(ctx, dst, opts)
 	if err != nil {
 		return nil, fmt.Errorf("list destination: %w", err)
 	}

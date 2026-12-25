@@ -241,7 +241,7 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 		return nil, err
 	}
 	opts := syncer.Options{State: pair, Cursors: pair, Full: args.Full,
-		Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers, Slots: w.slots}
+		Only: cfg.Only, Delete: cfg.Delete, MaxDelete: cfg.MaxDelete, MaxDeletePercent: DeleteGuardPercent, Workers: w.transfers, Slots: w.slots}
 	if free != nil {
 		opts.MaxBytes = free.Left()
 	}

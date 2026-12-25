@@ -111,3 +111,20 @@ func TestMoveRefusesAFolderAroundASync(t *testing.T) {
 		t.Fatalf("move of the folder around the sync: %d %s", code, body)
 	}
 }
+
+// The chosen files and folders are stored with the sync; a path leading out of
+// the folder is refused.
+func TestPairOnly(t *testing.T) {
+	srv := setup(t)
+	boss, _ := newAccount(t, srv, "company")
+	upload(t, boss, "files/a", "x.txt")
+	pair := map[string]any{"name": "p", "source_folder": "files/a", "source_connection": "drive",
+		"destination_folder": "files/b", "destination_connection": "drive", "enabled": true, "only": []string{"x.txt", "sub/"}}
+	if code, out := boss.do("POST", "/api/v1/pairs", pair); code != 201 || fmt.Sprint(out["only"]) != "[x.txt sub]" {
+		t.Fatalf("pair: %d %v", code, out)
+	}
+	pair["name"], pair["only"] = "q", []string{"../other"}
+	if code, out := boss.do("POST", "/api/v1/pairs", pair); code != 400 {
+		t.Fatalf("outside the folder: %d %v", code, out)
+	}
+}

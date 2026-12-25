@@ -267,6 +267,8 @@ CREATE INDEX IF NOT EXISTS transfers_by ON transfers(by_email, started_at DESC);
 -- A sync belongs to whoever made it: apart from the account's admins nobody
 -- else sees it.
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS created_by text;
+-- Files and folders of the source that take part; empty = all of it.
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS only_paths text[] NOT NULL DEFAULT '{}';
 UPDATE sync_pairs p SET created_by = COALESCE((SELECT a.actor FROM audit_log a
     WHERE a.org_id = p.org_id AND a.action = 'pair.create' AND a.target = p.name ORDER BY a.id DESC LIMIT 1), '')
     WHERE created_by IS NULL;

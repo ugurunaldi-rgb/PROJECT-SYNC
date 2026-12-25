@@ -73,6 +73,7 @@ type Options struct {
 	Delete    bool
 	DryRun    bool
 	Exclude   []string // path.Match globs on keys
+	Only      []string // files and folders that take part; empty = all
 	MaxDelete int      // abort before changing anything if more deletes are planned; <0 = no limit
 	// MaxDeletePercent aborts before changing anything when the planned deletes
 	// exceed this share of the synced objects (and more than MinDeleteGuard
@@ -157,6 +158,21 @@ var ErrTooManyDeletes = errors.New("too many deletes planned")
 // MinDeleteGuard: the percentage guard ignores runs deleting this many objects or fewer.
 const MinDeleteGuard = 5
 
+// hidden reports whether a key takes no part in the run: excluded, or outside
+// what was chosen. A hidden file is as if it were not there, on both sides, so
+// leaving something out never deletes it.
+func (o Options) hidden(key string) bool {
+	if excluded(key, o.Exclude) {
+		return true
+	}
+	for _, c := range o.Only {
+		if key == c || strings.HasPrefix(key, c+"/") {
+			return false
+		}
+	}
+	return len(o.Only) > 0
+}
+
 func excluded(key string, patterns []string) bool {
 	if strings.HasPrefix(key, ".cloudsync/") || strings.HasPrefix(key, ConflictDir) {
 		return true
@@ -194,14 +210,14 @@ func SaveManifest(ctx context.Context, dst provider.Provider, objs map[string]Re
 	return err
 }
 
-func index(ctx context.Context, p provider.Provider, exclude []string) (map[string]provider.Object, error) {
+func index(ctx context.Context, p provider.Provider, opts Options) (map[string]provider.Object, error) {
 	objs, err := provider.ListAll(ctx, p, "")
 	if err != nil {
 		return nil, err
 	}
 	m := make(map[string]provider.Object, len(objs))
 	for _, o := range objs {
-		if !o.IsDir && !excluded(o.Path, exclude) {
+		if !o.IsDir && !opts.hidden(o.Path) {
 			m[o.Path] = o
 		}
 	}
@@ -209,11 +225,11 @@ func index(ctx context.Context, p provider.Provider, exclude []string) (map[stri
 }
 
 func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[string]Record, opts Options) (Plan, error) {
-	srcObjs, err := index(ctx, src, opts.Exclude)
+	srcObjs, err := index(ctx, src, opts)
 	if err != nil {
 		return Plan{}, fmt.Errorf("list source: %w", err)
 	}
-	dstObjs, err := index(ctx, dst, opts.Exclude)
+	dstObjs, err := index(ctx, dst, opts)
 	if err != nil {
 		return Plan{}, fmt.Errorf("list destination: %w", err)
 	}
@@ -309,7 +325,7 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 			gone(provider.Object{Path: c.OldPath})
 			fallthrough
 		case provider.Upsert:
-			if c.Object.IsDir || c.Object.Path == "" || excluded(c.Object.Path, opts.Exclude) {
+			if c.Object.IsDir || c.Object.Path == "" || opts.hidden(c.Object.Path) {
 				continue
 			}
 			latest[c.Object.Path] = c.Object
@@ -330,7 +346,7 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 	}
 	if opts.Delete {
 		for k := range deleted {
-			if !excluded(k, opts.Exclude) {
+			if !opts.hidden(k) {
 				plan.Delete = append(plan.Delete, k)
 			}
 		}
