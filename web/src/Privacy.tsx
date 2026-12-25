@@ -3,7 +3,7 @@ import { Footer, Header, useHead } from "./Landing";
 
 // Privacy policy (website, app store listings and the mobile apps link here).
 // /privacy is English, /tr/privacy is the Turkish text (KVKK notice).
-const updated = { en: "December 23, 2026", tr: "23 Aralık 2026" };
+const updated = { en: "December 25, 2026", tr: "25 Aralık 2026" };
 // Address until the brand and domain are final. The data controller's name and
 // postal address are still missing: the KVKK notice must have them before launch.
 const contact = "info@flingsync.com";
@@ -41,6 +41,7 @@ function English() {
         <li><strong>Cloud connections:</strong> the access tokens or keys you grant, encrypted at rest. We never see your cloud passwords when you sign in with Microsoft, Google, Dropbox or Box.</li>
         <li><strong>Syncs and transfers:</strong> the folders you chose, schedules, run history, errors and the amount of data transferred (shown to you as usage).</li>
         <li><strong>Record of what was moved:</strong> for every copy, upload, download and sync run: who started it, when, from where to where, the names of the files and folders, their size and the result. It is kept for 90 days. Never the contents.</li>
+        <li><strong>Sign-in and activity log:</strong> when you signed in or tried to, from which IP address, and changes to your account. Our team can see it to help you and to stop abuse. It is kept for one year.</li>
         <li><strong>Security records:</strong> sign-ins and changes, with time and IP address, in your account's audit log.</li>
       </ul>
       <p>The apps store your sign-in session in the device's secure storage. We do not use advertising, tracking or analytics SDKs, and we do not sell or share your data for advertising.</p>
@@ -83,6 +84,7 @@ function Turkish() {
         <li><strong>Eşitleme ve aktarımlar:</strong> seçtiğiniz klasörler, zamanlamalar, çalışma geçmişi, hatalar ve aktarılan veri miktarı.</li>
         <li><strong>Güvenlik kayıtları:</strong> girişler ve değişiklikler, saati ve IP adresiyle birlikte.</li>
         <li><strong>Aktarım kaydı:</strong> her kopyalama, yükleme, indirme ve eşitleme çalışması için kimin başlattığı, ne zaman, nereden nereye, dosya ve klasör adları, boyutu ve sonucu. 90 gün tutulur. Dosya içeriği hiçbir zaman tutulmaz.</li>
+        <li><strong>Giriş ve işlem kaydı:</strong> ne zaman giriş yaptığınız ya da denediğiniz, hangi IP adresinden, ve hesabınızda yapılan değişiklikler. Size yardım etmek ve kötüye kullanımı durdurmak için ekibimiz görebilir. Bir yıl saklanır.</li>
       </ul>
 
       <h2>Neden ve hangi hukuki sebeple</h2>

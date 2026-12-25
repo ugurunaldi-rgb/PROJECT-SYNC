@@ -426,6 +426,7 @@ export const api = {
   siteDelete: (id: number) => call<void>("DELETE", `/site/users/${id}`),
   siteTeam: (id: number, role: "" | "operator" | "admin") => call<void>("PUT", `/site/users/${id}/team`, { role }),
   siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
+  siteSignIns: (id: number) => call<{ entries: AuditEntry[] }>("GET", `/site/users/${id}/sign-ins`),
   siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),
 
   usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),

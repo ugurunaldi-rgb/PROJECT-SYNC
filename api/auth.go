@@ -220,6 +220,8 @@ type meResponse struct {
 	MFAOK       bool   `json:"mfa_ok"`
 	// NoPassword: signs in with Google or Microsoft and has set no password.
 	NoPassword bool `json:"no_password,omitempty"`
+	// MailTell: which endings of a transfer are mailed to this user.
+	MailTell string `json:"mail_tell,omitempty"`
 	// Staff is the rank in the site's own team, see site.go.
 	Staff string       `json:"staff,omitempty"`
 	Org   *pgstate.Org `json:"org,omitempty"`
@@ -229,7 +231,7 @@ type meResponse struct {
 }
 
 func meOf(u pgstate.User, org pgstate.Org, mfaOK bool) meResponse {
-	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff}
+	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff, MailTell: u.MailTell}
 }
 
 // appClient reports a request from the mobile apps.
@@ -698,4 +700,29 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, entries)
+}
+
+func (s *Server) setMail(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil {
+		fail(w, http.StatusBadRequest, "not a user session")
+		return
+	}
+	var in struct {
+		Tell string `json:"tell"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	switch in.Tell {
+	case "all", "stopped", "finished", "never":
+	default:
+		fail(w, http.StatusBadRequest, "tell must be all, stopped, finished or never")
+		return
+	}
+	if err := s.DB.SetMailTell(r.Context(), p.user.ID, in.Tell); err != nil {
+		s.internal(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -39,6 +39,9 @@ func TestForgotPassword(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	token := mail[1][strings.Index(mail[1], "=")+1:]
+	for range 30 { // guessing until locked out
+		call(t, srv, "POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": "a wrong guess"})
+	}
 	reset := func(tok, pw string) int {
 		code, _ := call(t, srv, "POST", "/api/v1/auth/reset", "", map[string]any{"token": tok, "password": pw})
 		return code
@@ -60,5 +63,23 @@ func TestForgotPassword(t *testing.T) {
 	}
 	if code, out := call(t, srv, "POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": "a new long password"}); code != 200 {
 		t.Fatalf("sign in with the new password: %d %s", code, out)
+	}
+}
+
+// Which endings of a transfer are mailed is the user's own choice.
+func TestMailChoice(t *testing.T) {
+	srv := setup(t)
+	user, _ := newAccount(t, srv, "personal")
+	if _, me := user.do("GET", "/api/v1/auth/me", nil); me["mail_tell"] != nil {
+		t.Fatalf("to begin with: %v", me)
+	}
+	if code, out := user.do("PUT", "/api/v1/auth/mail", map[string]any{"tell": "stopped"}); code != 204 {
+		t.Fatalf("choose: %d %v", code, out)
+	}
+	if _, me := user.do("GET", "/api/v1/auth/me", nil); me["mail_tell"] != "stopped" {
+		t.Fatalf("after: %v", me)
+	}
+	if code, _ := user.do("PUT", "/api/v1/auth/mail", map[string]any{"tell": "sometimes"}); code != 400 {
+		t.Fatalf("nonsense: %d", code)
 	}
 }

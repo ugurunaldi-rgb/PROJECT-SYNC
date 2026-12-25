@@ -77,6 +77,9 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	if u, err := s.DB.UserByID(r.Context(), id); err == nil { // tries with the forgotten one no longer lock them out
+		s.limiter.reset("email:" + u.Email)
+	}
 	if err := s.DB.DeleteSessions(r.Context(), id); err != nil {
 		s.internal(w, err)
 		return
