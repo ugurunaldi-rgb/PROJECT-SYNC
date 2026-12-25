@@ -7,7 +7,7 @@ import { api, browsable, can, type Connection, type Pair, type Role } from "../a
 import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
 import { pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
-import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors } from "../ui";
+import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors, Progress } from "../ui";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
@@ -134,6 +134,9 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   useEffect(() => { load(); loadConns(); }, [load, loadConns]);
   useLive(["pairs"], load);
   useLive(["connections"], loadConns);
+  // the percent of a running sync moves while it is looked at
+  const going = pairs?.some((p) => p.active);
+  useEffect(() => { if (!going) return; const id = setInterval(load, 3000); return () => clearInterval(id); }, [going, load]);
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     try { await fn(); setNotice(msg); load(); } catch (e) { onError(e); }
   };
@@ -159,6 +162,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
                 {status(p)}
               </View>
               <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {tx(p.mode === "bisync" ? "two-way" : "one-way")} · {p.enabled ? everyLabel(p) : tx("paused")}{p.enabled && p.next_run_at ? tx(" · next: {0}", [new Date(p.next_run_at).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })]) : ""}</Muted>
+              {p.active === "running" && p.progress !== undefined && <View style={{ gap: 4 }}><Progress pct={p.progress} /><Muted style={{ fontSize: 12 }}>{p.progress}%</Muted></View>}
               {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString("en-US")])}</Muted>}
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (

@@ -26,13 +26,14 @@ type PairConfig struct {
 	Enabled                  bool
 	LastSynced, LastEnqueued *time.Time
 	LastStatus, LastError    string
-	SrcConn, DstConn         *int64 // stored connections; nil = worker environment
-	Mode                     string // ModeMirror (default) or ModeBisync
-	ConflictPolicy           string // bisync only; "" = last_writer_wins
-	CryptConn                *int64 // encryption_key connection; nil = no client-side encryption
-	CryptSide                string // "dst" (encrypt on write) or "src" (decrypt on read)
+	SrcConn, DstConn         *int64   // stored connections; nil = worker environment
+	Mode                     string   // ModeMirror (default) or ModeBisync
+	ConflictPolicy           string   // bisync only; "" = last_writer_wins
+	CryptConn                *int64   // encryption_key connection; nil = no client-side encryption
+	CryptSide                string   // "dst" (encrypt on write) or "src" (decrypt on read)
 	Only                     []string // chosen files and folders; empty = all
-	CreatedBy                string // email address of the user, kept when others change the pair; "" = the server itself
+	Progress                 *int     // percent of the running run; nil = none
+	CreatedBy                string   // email address of the user, kept when others change the pair; "" = the server itself
 }
 
 // Pair modes.
@@ -42,13 +43,13 @@ const (
 )
 
 const pairCols = `id, name, src_uri, dst_uri, src_endpoint, dst_endpoint, delete_missing, max_delete,
-	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, cron, next_run_at, COALESCE(created_by, ''), only_paths`
+	interval_seconds, enabled, last_synced_at, last_enqueued_at, last_status, last_error, src_conn_id, dst_conn_id, mode, conflict_policy, crypt_conn_id, crypt_side, cron, next_run_at, COALESCE(created_by, ''), only_paths, progress`
 
 func scanPair(row pgx.Row) (PairConfig, error) {
 	var c PairConfig
 	var secs int
 	err := row.Scan(&c.ID, &c.Name, &c.Src, &c.Dst, &c.SrcEndpoint, &c.DstEndpoint, &c.Delete, &c.MaxDelete,
-		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide, &c.Cron, &c.NextRun, &c.CreatedBy, &c.Only)
+		&secs, &c.Enabled, &c.LastSynced, &c.LastEnqueued, &c.LastStatus, &c.LastError, &c.SrcConn, &c.DstConn, &c.Mode, &c.ConflictPolicy, &c.CryptConn, &c.CryptSide, &c.Cron, &c.NextRun, &c.CreatedBy, &c.Only, &c.Progress)
 	c.Interval = time.Duration(secs) * time.Second
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrPairNotFound
@@ -179,3 +180,9 @@ func (db *DB) DeletePair(ctx context.Context, id int64) error {
 
 // ErrPairNotFound is returned (wrapped) when a pair does not exist.
 var ErrPairNotFound = errors.New("pair not found")
+
+// SetProgress records how far the running run of a pair is; nil ends it.
+func (db *DB) SetProgress(ctx context.Context, id int64, percent *int) error {
+	_, err := db.pool.Exec(ctx, "UPDATE sync_pairs SET progress = $2 WHERE id = $1", id, percent)
+	return err
+}

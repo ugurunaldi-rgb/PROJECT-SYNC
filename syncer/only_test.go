@@ -1,6 +1,7 @@
 package syncer_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider/memory"
@@ -46,5 +47,30 @@ func TestOnly(t *testing.T) {
 				t.Fatal("choosing it again deleted files")
 			}
 		})
+	}
+}
+
+// A run tells how far it is: from none to all of what it copies.
+func TestProgress(t *testing.T) {
+	for _, mode := range []string{"mirror", "bisync"} {
+		src, dst := memory.New(), memory.New()
+		put(t, src, "a", "1", "b", "2", "c", "3")
+		var mu sync.Mutex
+		var last, top, calls int
+		opts := syncer.Options{Progress: func(done, total int) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls, top, last = calls+1, total, max(last, done)
+		}}
+		run := syncer.Run
+		if mode == "bisync" {
+			run = syncer.RunBidirectional
+		}
+		if _, err := run(t.Context(), src, dst, opts); err != nil {
+			t.Fatal(err)
+		}
+		if last != 3 || top != 3 || calls != 4 {
+			t.Errorf("%s: done %d of %d in %d calls", mode, last, top, calls)
+		}
 	}
 }

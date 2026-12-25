@@ -68,7 +68,7 @@ export interface Pair {
   delete_missing: boolean; max_delete: number; every_seconds: number; cron?: string; next_run_at?: string; enabled: boolean;
   last_synced_at?: string; last_status?: string; last_error?: string;
   source_connection?: string; destination_connection?: string; source_folder?: string; destination_folder?: string;
-  mode?: string; only?: string[]; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
+  mode?: string; only?: string[]; progress?: number; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
 }
 
 export const can = {

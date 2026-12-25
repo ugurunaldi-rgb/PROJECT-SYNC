@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
@@ -81,8 +82,11 @@ type Options struct {
 	MaxDeletePercent float64
 	Workers          int          // parallel transfers, at most 4 of big files; <=0 means 4
 	Slots            *slots.Slots // shared with other runs: files copied at one time; nil = no limit
-	OnEvent          func(action, key string)
-	State            State // nil = ManifestState in the destination
+	// Progress is told how many of the files to copy are done; it may be
+	// called from several copies at once.
+	Progress func(done, total int)
+	OnEvent  func(action, key string)
+	State    State // nil = ManifestState in the destination
 	// Cursors enables delta mode: when the source supports Changes, only the
 	// changes since the stored token are planned instead of listing everything.
 	Cursors Cursors
@@ -549,6 +553,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	cp := newCheckpoints(state)
 	left := budget{max: opts.MaxBytes}
 	limited := false
+	step := opts.steps(len(plan.Copy))
 	for _, c := range plan.Copy {
 		sem <- struct{}{}
 		mu.Lock()
@@ -561,6 +566,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 		}
 		wg.Add(1)
 		go func(c Copy) {
+			defer step()
 			defer wg.Done()
 			defer func() { <-sem }()
 			out, sum, err := copyOne(ctx, share, src, dst, c.Object)
@@ -644,4 +650,14 @@ func (c *checkpoints) add(ctx context.Context, key string, r Record) {
 		}
 		c.last = time.Now()
 	}
+}
+
+// steps starts the count of a run and returns what one finished file calls.
+func (o Options) steps(total int) func() {
+	if o.Progress == nil {
+		return func() {}
+	}
+	o.Progress(0, total)
+	var done atomic.Int64
+	return func() { o.Progress(int(done.Add(1)), total) }
 }

@@ -100,6 +100,7 @@ type Pair struct {
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
+	Progress      *int   `json:"progress,omitempty"` // read-only: percent of the run going on
 	// Only these files and folders of the source (paths below it) take part.
 	Only []string `json:"only,omitempty"`
 	// Mode: "mirror" (one way, default) or "bisync" (both ways, MVP-SPEC §4-5).
@@ -135,7 +136,7 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
 		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
-		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun, Only: c.Only}
+		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun, Only: c.Only, Progress: c.Progress}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)

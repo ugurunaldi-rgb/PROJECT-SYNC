@@ -245,6 +245,8 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 	if free != nil {
 		opts.MaxBytes = free.Left()
 	}
+	opts.Progress = w.progress(ctx, cfg.ID)
+	defer func() { _ = w.db.SetProgress(context.WithoutCancel(ctx), cfg.ID, nil) }()
 	if args.AllowDeletes {
 		opts.MaxDelete, opts.MaxDeletePercent = -1, 0
 	}
@@ -487,4 +489,20 @@ func Active(ctx context.Context, db *pgstate.DB) (map[int64]string, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+// progress writes the percent of a run, at most once a second.
+func (w *syncWorker) progress(ctx context.Context, id int64) func(done, total int) {
+	var mu sync.Mutex
+	var at time.Time
+	return func(done, total int) {
+		mu.Lock()
+		defer mu.Unlock()
+		if total == 0 || done < total && time.Since(at) < time.Second {
+			return
+		}
+		at = time.Now()
+		p := done * 100 / total
+		_ = w.db.SetProgress(ctx, id, &p)
+	}
 }
