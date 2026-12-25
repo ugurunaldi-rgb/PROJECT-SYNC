@@ -9,7 +9,7 @@ import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from 
 import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
 import { Target } from "./Files";
 import { notify } from "../notify";
-import { steadily, uploadError } from "../upload";
+import { sendMany } from "../upload";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
 // only see those; nothing is deleted or sent without a tap that says so.
@@ -64,7 +64,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [conns, setConns] = useState<Connection[]>([]);
   const [choosing, setChoosing] = useState(false);
-  const [sending, setSending] = useState<{ name: string; done: number; of: number; pct: number } | null>(null);
+  const [sending, setSending] = useState<{ done: number; of: number; pct: number } | null>(null);
   const [news, setNews] = useState("");
   const here = path[path.length - 1];
 
@@ -127,29 +127,25 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
 
   const send = async (to: Loc, files: Item[]) => {
     setNews("");
-    let done = 0;
-    for (const { file: f, rel: name } of files) {
-      const size = f.size ?? 0;
-      setSending({ name, done, of: files.length, pct: 0 });
-      try {
-        const r = await steadily(() => f.upload(api.uploadURL(to.conn, to.path, name), {
-          httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
-          onProgress: ({ bytesSent }) => setSending({ name, done, of: files.length, pct: size ? (bytesSent / size) * 100 : 50 }),
-        }));
-        if (r.status >= 300) throw new Error(uploadError(r));
-        done++;
-      } catch (e) {
-        // The reason stays up until answered; "Continue" starts at the file that stopped.
-        const rest = files.slice(done);
-        Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent. {2}: {3}", [done, files.length, name, plain((e as Error).message)]), [
-          { text: tx("Close"), style: "cancel" }, { text: tx("Continue"), onPress: () => send(to, rest) },
-        ]);
-        notify(tx("Sending stopped"), `${name}: ${plain((e as Error).message)}`, true);
-        break;
-      }
+    setSending({ done: 0, of: files.length, pct: 0 });
+    const { done, failed } = await sendMany(files, (x) => x.file.size ?? 0,
+      (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel), {
+        httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+        onProgress: ({ bytesSent }) => progress(bytesSent),
+      }),
+      (pct, done) => setSending({ done, of: files.length, pct }),
+      // inside folders one at a time: two uploads making one new folder could make two of it
+      files.some((x) => x.rel.includes("/")) ? 1 : 3);
+    if (failed.length) {
+      const why = failed.slice(0, 3).map((x) => `${x.item.rel}: ${plain(x.error.message)}`).join("\n");
+      Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent.\n{2}", [done, files.length, why]), [
+        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => send(to, failed.map((x) => x.item)) },
+      ]);
+      notify(tx("Sending stopped"), why, true);
     }
     setSending(null);
-    setSel(new Set());
+    // what did not go stays ticked
+    setSel(new Set(failed.map((x) => x.item.file.uri)));
     if (done === files.length) {
       Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}. They are still on this phone.", [done, to.conn]));
       notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, to.conn]));
@@ -190,7 +186,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
               </Pressable>
             )}
             {news ? <Muted style={{ color: colors.ok }}>{news}</Muted> : null}
-            {sending && <View style={{ gap: 8 }}><Muted>{tx("Sending {0} ({1} of {2}). Keep the app open.", [sending.name, sending.done + 1, sending.of])}</Muted><Progress pct={sending.pct} /></View>}
+            {sending && <View style={{ gap: 8 }}><Muted>{tx("{0} of {1} sent. Keep the app open.", [sending.done, sending.of])}</Muted><Progress pct={sending.pct} /></View>}
           </View>
         }
         ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>{tx("Empty folder")}</Muted> : undefined}

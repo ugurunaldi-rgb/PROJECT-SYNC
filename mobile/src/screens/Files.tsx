@@ -11,7 +11,7 @@ import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf
 import { useLive } from "../live";
 import Search from "./Search";
 import { notify } from "../notify";
-import { pickFiles, steadily, uploadError, type Picked } from "../upload";
+import { pickFiles, sendMany, type Picked } from "../upload";
 import History from "./History";
 import NewFolder from "../NewFolder";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -378,24 +378,21 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   })).current;
 
   const sendFiles = async (conn: string, folder: string, files: Picked[]) => {
-    let done = 0;
-    for (const a of files) {
-      setUpload({ name: a.name, pct: 0 });
-      try {
-        const r = await steadily(() => new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
-          httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
-          onProgress: ({ bytesSent }) => setUpload({ name: a.name, pct: a.size ? (bytesSent / a.size) * 100 : 50 }),
-        }));
-        if (r.status >= 300) throw new Error(uploadError(r));
-        done++;
-      } catch (e) {
-        // The reason stays up until answered; "Continue" starts at the file that stopped.
-        Alert.alert(tx("Upload stopped"), tx("{0} of {1} sent. {2}: {3}", [done, files.length, a.name, plain((e as Error).message)]), [
-          { text: tx("Close"), style: "cancel" }, { text: tx("Continue"), onPress: () => sendFiles(conn, folder, files.slice(done)) },
-        ]);
-        notify(tx("Upload stopped"), `${a.name}: ${plain((e as Error).message)}`, true);
-        break;
-      }
+    const name = files.length === 1 ? files[0]!.name : tx("{0} items", [files.length]);
+    setUpload({ name, pct: 0 });
+    const { done, failed } = await sendMany(files, (a) => a.size,
+      (a, progress) => new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
+        httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+        onProgress: ({ bytesSent }) => progress(bytesSent),
+      }),
+      (pct) => setUpload({ name, pct }));
+    if (failed.length) {
+      // Which and why, and only those are sent again.
+      const why = failed.slice(0, 3).map((x) => `${x.item.name}: ${plain(x.error.message)}`).join("\n");
+      Alert.alert(tx("Upload stopped"), tx("{0} of {1} sent.\n{2}", [done, files.length, why]), [
+        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => sendFiles(conn, folder, failed.map((x) => x.item)) },
+      ]);
+      notify(tx("Upload stopped"), why, true);
     }
     setUpload(null);
     f.load(true);
