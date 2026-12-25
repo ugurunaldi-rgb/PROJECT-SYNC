@@ -11,6 +11,7 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
   const [found, setFound] = useState<{ results: Found[]; failed: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const sorted = [...(found?.results ?? [])].sort((a, b) => a.connection.localeCompare(b.connection));
   const run = async () => {
     if (q.trim().length < 2 || busy) return;
     setBusy(true);
@@ -29,11 +30,11 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
           {found?.failed.length ? <Muted style={{ color: colors.warn }}>Not searched: {found.failed.join(", ")}</Muted> : null}
         </View>
         {busy ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : (
-          <FlatList removeClippedSubviews={false} data={[...(found?.results ?? [])].sort((a, b) => a.connection.localeCompare(b.connection))} keyExtractor={(e) => `${e.connection}\n${e.path}`} keyboardShouldPersistTaps="handled"
+          <FlatList removeClippedSubviews={false} data={sorted} keyExtractor={(e) => `${e.connection}\n${e.path}`} keyboardShouldPersistTaps="handled"
             ListEmptyComponent={found ? <Muted style={{ padding: 16 }}>Nothing found.</Muted> : undefined}
             renderItem={({ item, index }) => (
               <View>
-              {(index === 0 || found!.results.filter((x) => x.connection < item.connection).length === index) && <Text style={st.cloud}>{item.connection}</Text>}
+              {sorted[index - 1]?.connection !== item.connection && <Text style={st.cloud}>{item.connection}</Text>}
               <Pressable accessibilityRole="button" onPress={() => onOpen(item)} style={[bs.item, { paddingVertical: 6 }]}>
                 <Glyph dir={item.dir} />
                 <View style={{ flex: 1 }}>

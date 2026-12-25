@@ -68,7 +68,9 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   // so its files are not poured into what is already there.
   const cloud = conns.find((c) => c.name === src.conn);
   const folder = src.path === (cloud?.root ?? "") ? "" : src.path.split("/").pop() ?? "";
-  const into = [dst.path, folder].filter(Boolean).join("/");
+  // Not for two-way (the two chosen folders are the ones kept the same), nor
+  // when a folder of that name was chosen at the destination.
+  const into = mode === "bisync" || dst.path.split("/").pop() === folder ? dst.path : [dst.path, folder].filter(Boolean).join("/");
   // S3, Azure and Google Cloud Storage: files cannot land beside the buckets.
   const noBucket = !dst.path && ["s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(conns.find((c) => c.name === dst.conn)?.kind ?? "");
   const create = async () => {
@@ -88,7 +90,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   return (
     <Card>
       <H2>New sync</H2>
-      <Muted>New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination.</Muted>
+      <Muted>{mode === "bisync" ? "Both folders are kept the same on your schedule." : "New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination."}</Muted>
       <View style={{ marginHorizontal: -16 }}>
         <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
         <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />

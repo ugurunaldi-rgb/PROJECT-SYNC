@@ -83,20 +83,20 @@ func Scheme(kind string) string {
 
 // Secret is the sealed part of a connection.
 type Secret struct {
-	ClientSecret       string `json:"client_secret,omitempty"`
-	RefreshToken       string `json:"refresh_token,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 	// Box only: the access token got with RefreshToken, shared by every user
 	// of the connection until it runs out (see box.go).
 	AccessToken        string    `json:"access_token,omitempty"`
 	TokenExpiry        time.Time `json:"token_expiry,omitzero"`
-	AccessKeyID        string `json:"access_key_id,omitempty"`
-	SecretAccessKey    string `json:"secret_access_key,omitempty"`
-	ConnectionString   string `json:"connection_string,omitempty"`
-	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
-	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
-	Password           string `json:"password,omitempty"`             // FTP / SFTP / WebDAV
-	PrivateKey         string `json:"private_key,omitempty"`          // SFTP, PEM
-	Passphrase         string `json:"passphrase,omitempty"`           // of an encrypted private_key
+	AccessKeyID        string    `json:"access_key_id,omitempty"`
+	SecretAccessKey    string    `json:"secret_access_key,omitempty"`
+	ConnectionString   string    `json:"connection_string,omitempty"`
+	EncryptionKey      string    `json:"encryption_key,omitempty"`       // base64, 32 bytes
+	ServiceAccountJSON string    `json:"service_account_json,omitempty"` // Google service account key file
+	Password           string    `json:"password,omitempty"`             // FTP / SFTP / WebDAV
+	PrivateKey         string    `json:"private_key,omitempty"`          // SFTP, PEM
+	Passphrase         string    `json:"passphrase,omitempty"`           // of an encrypted private_key
 }
 
 // decodeKey parses an encryption key (standard or URL base64, 32 bytes).

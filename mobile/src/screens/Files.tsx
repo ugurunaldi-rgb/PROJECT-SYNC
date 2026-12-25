@@ -146,9 +146,9 @@ function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connec
 
 // ---- one file or folder ----
 
-interface RowActions { open: (p: string) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
+interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, ticking, operate, on_ }: { item: Entry; on: boolean; ticking: boolean; operate: boolean; on_: RowActions }) {
+const Row = memo(function Row({ item, on, operate, on_ }: { item: Entry; on: boolean; operate: boolean; on_: RowActions }) {
   return (
     <View style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
@@ -157,7 +157,7 @@ const Row = memo(function Row({ item, on, ticking, operate, on_ }: { item: Entry
             {on && <Text style={st.checkMark}>✓</Text>}
           </Pressable>
         )}
-        <Pressable accessibilityRole="button" onPress={() => (item.dir && !ticking ? on_.open(item.path) : operate ? on_.toggle(item.path) : undefined)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
+        <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
           <Glyph dir={item.dir} />
           <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
@@ -170,6 +170,8 @@ const Row = memo(function Row({ item, on, ticking, operate, on_ }: { item: Entry
 });
 
 // ---- the screen ----
+
+const dragging: boolean = false;
 
 export default function Files({ role, onConnect, onError }: { role: Role; onConnect: () => void; onError: (e: unknown) => void }) {
   const operate = can.operate(role);
@@ -277,7 +279,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const startDrag = (item: Entry, x: number, y: number) => {
     if (!operate) return;
     setSel((s) => (s.has(item.path) ? s : new Set(s).add(item.path)));
-    if (!to) return;
+    // Dragging is off: the app closed on a long press (not reproduced here yet).
+    // Holding only ticks until it is found and tried on a phone.
+    if (!dragging || !to) return;
     held.current = true;
     screen.current?.measureInWindow((ox, oy) => { if (!held.current) return; origin.current = { x: ox, y: oy }; ghost.setValue({ x: x - ox - 70, y: y - oy - 60 }); setDrag(true); });
   };
@@ -347,10 +351,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
 
   // The rows are redrawn only when they change, so what they call is kept in
   // one place that stays the same between drawings.
-  const act = useRef({ open, toggle, startDrag, endDrag, download });
-  act.current = { open, toggle, startDrag, endDrag, download };
+  const act = useRef({ open, toggle, startDrag, endDrag, download, ticking: false });
+  act.current = { open, toggle, startDrag, endDrag, download, ticking: picked.length > 0 };
   const rows = useRef<RowActions>({
-    open: (p) => act.current.open(p), toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
+    press: (e) => (e.dir && !act.current.ticking ? act.current.open(e.path) : operate ? act.current.toggle(e.path) : undefined),
+    toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
@@ -398,7 +403,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || "Empty folder"}</Muted>}</View>}
-        renderItem={({ item }) => <Row item={item} on={sel.has(item.path)} ticking={picked.length > 0} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row item={item} on={sel.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -433,7 +438,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </Pressable>
           ) : <Button kind="secondary" title="Choose a cloud" onPress={onConnect} />}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>Connect a second cloud to copy files there.</Text></Pressable>
-            : <Text style={st.small}>{drag ? "Drop them here." : !count ? "Tick a folder or file above, or hold it and drag it here." : ready ? "The originals stay where they are." : "Choose another folder to put them in."}</Text>}
+            : <Text style={st.small}>{drag ? "Drop them here." : !count ? "Tick a folder or file above." : ready ? "The originals stay where they are." : "Choose another folder to put them in."}</Text>}
           {also ? (
             <View style={ui.row}>
               <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setChoosing("also")}><Text style={st.small} numberOfLines={1}>Also to {[also.conn, ...also.path.split("/")].filter(Boolean).join(" › ")}</Text></Pressable>
