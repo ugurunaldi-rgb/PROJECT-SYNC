@@ -1,3 +1,4 @@
+import { tx } from "./i18n";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -28,17 +29,17 @@ export function WhenPicker({ value, onChange }: { value: When; onChange: (w: Whe
   return (
     <View style={{ gap: 10 }}>
       <View style={st.chips}>
-        {repeats.map(([v, l]) => (
+        {repeats.map(([v, en]) => [v, tx(en)] as const).map(([v, l]) => (
           <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: repeat === v }} onPress={() => onChange({ repeat: v, at })} style={[st.chip, repeat === v && st.on]}><Text style={[st.text, repeat === v && { color: colors.bg }]}>{l}</Text></Pressable>
         ))}
       </View>
       {repeat !== "manual" && (
         <View style={st.chips}>
-          {repeat !== "day" && <Button small kind="secondary" title={repeat === "week" ? at.toLocaleDateString(undefined, { weekday: "long" }) : repeat === "month" ? `Day ${at.getDate()}` : at.toLocaleDateString()} onPress={() => setOpen("date")} />}
+          {repeat !== "day" && <Button small kind="secondary" title={repeat === "week" ? at.toLocaleDateString(undefined, { weekday: "long" }) : repeat === "month" ? tx("Day {0}", [at.getDate()]) : at.toLocaleDateString()} onPress={() => setOpen("date")} />}
           <Button small kind="secondary" title={at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} onPress={() => setOpen("time")} />
         </View>
       )}
-      {pastOnce(value) && <Text style={{ color: colors.warn }}>Choose a time in the future.</Text>}
+      {pastOnce(value) && <Text style={{ color: colors.warn }}>{tx("Choose a time in the future.")}</Text>}
       {open && <DateTimePicker mode={open} value={at} onChange={(e, d) => { setOpen(null); if (e.type === "set" && d) onChange({ repeat, at: d }); }} />}
     </View>
   );

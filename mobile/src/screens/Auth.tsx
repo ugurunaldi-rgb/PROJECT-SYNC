@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import { useState } from "react";
 import { useBack } from "../browse";
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -43,39 +44,39 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
     <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
       <Logo height={34} />
       <View style={{ gap: 6, marginTop: 20 }}>
-        <H1>{signup ? "Create your free account" : "Welcome back"}</H1>
-        <Muted style={{ fontSize: 15 }}>{signup ? "Free. We don't ask for a card." : "Sign in to access your clouds."}</Muted>
+        <H1>{signup ? tx("Create your free account") : tx("Welcome back")}</H1>
+        <Muted style={{ fontSize: 15 }}>{signup ? tx("Free. We don't ask for a card.") : tx("Sign in to access your clouds.")}</Muted>
       </View>
       {signup && (
         <View style={st.seg}>
           {(["personal", "company"] as const).map((k) => (
             <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: kind === k }} onPress={() => setKind(k)} style={[st.segItem, kind === k && st.segOn]}>
-              <Text style={[st.segText, kind === k && { color: colors.bg }]}>{k === "personal" ? "Personal" : "Company"}</Text>
+              <Text style={[st.segText, kind === k && { color: colors.bg }]}>{k === "personal" ? tx("Personal") : tx("Company")}</Text>
             </Pressable>
           ))}
         </View>
       )}
-      {signup && kind === "company" && <Field label="Company name" value={company} onChangeText={setCompany} />}
+      {signup && kind === "company" && <Field label={tx("Company name")} value={company} onChangeText={setCompany} />}
       {!advanced && ( // a company's own server: email and password
         <>
-          <Button kind="secondary" icon={require("../../assets/google.png")} title="Continue with Google" onPress={() => enterWith("google")} busy={busy === "google"} disabled={!!busy || noCompany} />
-          <Button kind="secondary" icon={require("../../assets/microsoft.png")} title="Continue with Microsoft" onPress={() => enterWith("microsoft")} busy={busy === "microsoft"} disabled={!!busy || noCompany} />
-          <Muted style={{ textAlign: "center" }}>or with your email</Muted>
+          <Button kind="secondary" icon={require("../../assets/google.png")} title={tx("Continue with Google")} onPress={() => enterWith("google")} busy={busy === "google"} disabled={!!busy || noCompany} />
+          <Button kind="secondary" icon={require("../../assets/microsoft.png")} title={tx("Continue with Microsoft")} onPress={() => enterWith("microsoft")} busy={busy === "microsoft"} disabled={!!busy || noCompany} />
+          <Muted style={{ textAlign: "center" }}>{tx("or with your email")}</Muted>
         </>
       )}
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
-      <Field label={signup ? "Password (at least 12 characters)" : "Password"} value={password} onChangeText={setPassword} secureTextEntry
+      <Field label={tx("Email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="username" />
+      <Field label={signup ? tx("Password (at least 12 characters)") : tx("Password")} value={password} onChangeText={setPassword} secureTextEntry
         autoComplete={signup ? "new-password" : "current-password"} textContentType={signup ? "newPassword" : "password"} />
-      {advanced && <Field label="Server address" value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
+      {advanced && <Field label={tx("Server address")} value={server} onChangeText={setSrv} placeholder="https://sync.yourcompany.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" />}
       <ErrorText text={error} />
-      <Button title={signup ? "Create account" : "Sign in"} onPress={submit} busy={busy === "email"} disabled={!!busy || !email || !password || noCompany} />
+      <Button title={signup ? tx("Create account") : tx("Sign in")} onPress={submit} busy={busy === "email"} disabled={!!busy || !email || !password || noCompany} />
       <View style={{ alignItems: "center", gap: 4, marginTop: 8 }}>
         <Pressable accessibilityRole="button" onPress={() => { setMode(signup ? "login" : "signup"); setError(""); }} style={st.line}>
-          <Muted>{signup ? "Already have an account? " : "Don't have an account? "}<Text style={st.link}>{signup ? "Sign in" : "Sign up free"}</Text></Muted>
+          <Muted>{signup ? tx("Already have an account? ") : tx("Don't have an account? ")}<Text style={st.link}>{signup ? tx("Sign in") : tx("Sign up free")}</Text></Muted>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => setAdvanced(!advanced)} style={st.line}><Text style={st.link}>{advanced ? "Use the FlingSync cloud" : "Company server?"}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setAdvanced(!advanced)} style={st.line}><Text style={st.link}>{advanced ? tx("Use the FlingSync cloud") : tx("Company server?")}</Text></Pressable>
         <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${DEFAULT_SERVER}/privacy`)} style={st.line}>
-          <Muted>How we handle your data: <Text style={st.link}>Privacy policy</Text></Muted>
+          <Muted>{tx("How we handle your data:")}<Text style={st.link}>{tx("Privacy policy")}</Text></Muted>
         </Pressable>
       </View>
     </ScrollView>
@@ -100,30 +101,30 @@ export function TwoStep({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => 
   return (
     <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
       <Logo height={34} />
-      <View style={{ marginTop: 20 }}><H1>Two-step verification</H1></View>
+      <View style={{ marginTop: 20 }}><H1>{tx("Two-step verification")}</H1></View>
       {enrolling && !setup && (
         <>
-          <Muted>Your account requires a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…).</Muted>
-          <Button title="Set it up" onPress={start} />
+          <Muted>{tx("Your account requires a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…).")}</Muted>
+          <Button title={tx("Set it up")} onPress={start} />
         </>
       )}
       {enrolling && setup && (
         <>
-          <Muted>Add FlingSync to your authenticator app, then enter the 6-digit code it shows.</Muted>
-          <Button kind="secondary" title="Open authenticator app" onPress={() => Linking.openURL(setup.uri).catch(() => setError("No authenticator app found. Enter the key below by hand."))} />
-          <Muted>Or enter this key by hand:</Muted>
+          <Muted>{tx("Add FlingSync to your authenticator app, then enter the 6-digit code it shows.")}</Muted>
+          <Button kind="secondary" title={tx("Open authenticator app")} onPress={() => Linking.openURL(setup.uri).catch(() => setError(tx("No authenticator app found. Enter the key below by hand.")))} />
+          <Muted>{tx("Or enter this key by hand:")}</Muted>
           <Pressable accessibilityRole="button" onPress={() => Clipboard.copy(setup.secret)}><Text selectable style={st.secret}>{setup.secret}</Text></Pressable>
         </>
       )}
-      {!enrolling && <Muted>Enter the 6-digit code from your authenticator app.</Muted>}
+      {!enrolling && <Muted>{tx("Enter the 6-digit code from your authenticator app.")}</Muted>}
       {(!enrolling || setup) && (
         <>
-          <Field label="Code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
-          <Button title="Verify" onPress={verify} busy={busy} disabled={code.trim().length !== 6} />
+          <Field label={tx("Code")} value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
+          <Button title={tx("Verify")} onPress={verify} busy={busy} disabled={code.trim().length !== 6} />
         </>
       )}
       <ErrorText text={error} />
-      <Button kind="secondary" title="Cancel" onPress={onCancel} />
+      <Button kind="secondary" title={tx("Cancel")} onPress={onCancel} />
     </ScrollView>
   );
 }

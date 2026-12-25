@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import { plain } from "../plain";
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
@@ -24,15 +25,15 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
     <Modal animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={st.head}>
-          <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}><Text style={st.link}>← Back</Text></Pressable>
-          <Field label="Search all clouds" value={q} onChangeText={setQ} onSubmitEditing={run} returnKeyType="search" autoFocus autoCapitalize="none" />
-          <Button title="Search" onPress={run} busy={busy} disabled={q.trim().length < 2} />
+          <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}><Text style={st.link}>{tx("← Back")}</Text></Pressable>
+          <Field label={tx("Search all clouds")} value={q} onChangeText={setQ} onSubmitEditing={run} returnKeyType="search" autoFocus autoCapitalize="none" />
+          <Button title={tx("Search")} onPress={run} busy={busy} disabled={q.trim().length < 2} />
           <ErrorText text={error} />
-          {found?.failed.length ? <Muted style={{ color: colors.warn }}>Not searched: {found.failed.join(", ")}</Muted> : null}
+          {found?.failed.length ? <Muted style={{ color: colors.warn }}>{tx("Not searched: {0}", [found.failed.join(", ")])}</Muted> : null}
         </View>
         {busy ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : (
           <FlatList removeClippedSubviews={false} data={sorted} keyExtractor={(e) => `${e.connection}\n${e.path}`} keyboardShouldPersistTaps="handled"
-            ListEmptyComponent={found ? <Muted style={{ padding: 16 }}>Nothing found.</Muted> : undefined}
+            ListEmptyComponent={found ? <Muted style={{ padding: 16 }}>{tx("Nothing found.")}</Muted> : undefined}
             renderItem={({ item, index }) => (
               <View>
               {sorted[index - 1]?.connection !== item.connection && <Text style={st.cloud}>{item.connection}</Text>}
@@ -40,7 +41,7 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
                 <Glyph dir={item.dir} />
                 <View style={{ flex: 1 }}>
                   <Text style={st.name} numberOfLines={1}>{item.name}</Text>
-                  <Muted style={{ fontSize: 12 }}>{item.path.split("/").slice(0, -1).join(" › ") || "Home"}</Muted>
+                  <Muted style={{ fontSize: 12 }}>{item.path.split("/").slice(0, -1).join(" › ") || tx("Home")}</Muted>
                 </View>
               </Pressable>
               </View>

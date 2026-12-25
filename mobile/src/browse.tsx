@@ -1,3 +1,4 @@
+import { tx } from "./i18n";
 import { plain } from "./plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
@@ -76,7 +77,7 @@ export function Tiles({ conns, value, onChange, onAdd }: { conns: Connection[]; 
           {named && <Text numberOfLines={1} ellipsizeMode="middle" style={st.tileName}>{c.name}</Text>}
         </Pressable>
       ))}
-      {onAdd && <Pressable accessibilityRole="button" accessibilityLabel="Connect a new cloud" onPress={onAdd} style={st.add}><Text style={st.plus}>+</Text></Pressable>}
+      {onAdd && <Pressable accessibilityRole="button" accessibilityLabel={tx("Connect a new cloud")} onPress={onAdd} style={st.add}><Text style={st.plus}>+</Text></Pressable>}
     </ScrollView>
   );
 }
@@ -92,7 +93,7 @@ export function useBack(fn: () => boolean, deps: unknown[]) {
 }
 
 export function BackArrow({ onPress }: { onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Back one folder" hitSlop={12} onPress={onPress} style={st.back}><Text style={st.backMark}>←</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx("Back one folder")} hitSlop={12} onPress={onPress} style={st.back}><Text style={st.backMark}>←</Text></Pressable>;
 }
 
 export function Crumbs({ path, root, onOpen }: { path: string; root: string; onOpen: (p: string) => void }) {
@@ -100,7 +101,7 @@ export function Crumbs({ path, root, onOpen }: { path: string; root: string; onO
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={st.crumbs}>
       {path !== root && <BackArrow onPress={() => onOpen(parent(path))} />}
-      <Pressable hitSlop={8} onPress={() => onOpen(root)}><Text style={st.crumb}>{root ? root.split("/").pop() : "Home"}</Text></Pressable>
+      <Pressable hitSlop={8} onPress={() => onOpen(root)}><Text style={st.crumb}>{root ? root.split("/").pop() : tx("Home")}</Text></Pressable>
       {segs.map((n, i) => {
         const p = segs.slice(0, i + 1).join("/");
         return p.length > root.length ? (

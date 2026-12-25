@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
@@ -42,7 +43,7 @@ const Row = memo(function Row({ item, on, onTick, onOpen }: { item: Entry; on: b
   const size = useMemo(() => (item.dir ? 0 : (item.at as File).size ?? 0), [item]);
   return (
     <View style={[bs.item, on && bs.itemOn, st.file]}>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={`Tick ${item.name}`} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
         {on && <Text style={st.mark}>✓</Text>}
       </Pressable>
       <Pressable accessibilityRole="button" style={st.entry} onPress={() => (item.dir ? onOpen(item.at as Directory) : onTick(item.uri))}>
@@ -79,7 +80,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
         .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
     } catch {
       setEntries([]);
-      onError(new Error("This folder can no longer be opened. Remove it and add it again."));
+      onError(new Error(tx("This folder can no longer be opened. Remove it and add it again.")));
     }
   }, [onError]);
   useEffect(() => { setSel(new Set()); setNews(""); if (here) load(here); }, [here, load]);
@@ -104,10 +105,10 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
   const openDir = useCallback((d: Directory) => setPath((p) => [...p, d]), []);
   const what = picked.length === 1 ? picked[0].name : `${picked.length} ${folders ? "items" : "files"}`;
 
-  const remove = () => Alert.alert(`Delete ${what} from this phone?`, "This cannot be undone.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Delete", style: "destructive", onPress: () => {
-      try { for (const e of picked) (e.at as File).delete(); setNews(`Deleted ${what}.`); }
+  const remove = () => Alert.alert(tx("Delete {0} from this phone?", [what]), tx("This cannot be undone."), [
+    { text: tx("Cancel"), style: "cancel" },
+    { text: tx("Delete"), style: "destructive", onPress: () => {
+      try { for (const e of picked) (e.at as File).delete(); setNews(tx("Deleted {0}.", [what])); }
       catch (e) { onError(e); }
       setSel(new Set());
       if (here) load(here);
@@ -119,8 +120,8 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     setChoosing(false);
     let files: Item[];
     try { files = picked.flatMap((e) => collect(e)); }
-    catch { onError(new Error("A folder could not be read. Nothing was sent.")); return; }
-    if (!files.length) { onError(new Error("There are no files in what you chose.")); return; }
+    catch { onError(new Error(tx("A folder could not be read. Nothing was sent."))); return; }
+    if (!files.length) { onError(new Error(tx("There are no files in what you chose."))); return; }
     send(to, files);
   };
 
@@ -140,20 +141,20 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
       } catch (e) {
         // The reason stays up until answered; "Continue" starts at the file that stopped.
         const rest = files.slice(done);
-        Alert.alert("Sending stopped", `${done} of ${files.length} sent. ${name}: ${plain((e as Error).message)}`, [
-          { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => send(to, rest) },
+        Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent. {2}: {3}", [done, files.length, name, plain((e as Error).message)]), [
+          { text: tx("Close"), style: "cancel" }, { text: tx("Continue"), onPress: () => send(to, rest) },
         ]);
-        notify("Sending stopped", `${name}: ${plain((e as Error).message)}`, true);
+        notify(tx("Sending stopped"), `${name}: ${plain((e as Error).message)}`, true);
         break;
       }
     }
     setSending(null);
     setSel(new Set());
     if (done === files.length) {
-      Alert.alert("Sent ✓", `${done} file(s) sent to ${to.conn}. They are still on this phone.`);
-      notify("Sent", `${done} file(s) sent to ${to.conn}.`);
+      Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}. They are still on this phone.", [done, to.conn]));
+      notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, to.conn]));
     }
-    if (done) setNews(`Sent ${done} of ${files.length} to ${to.conn}. The files are still on this phone.`);
+    if (done) setNews(tx("Sent {0} of {1} to {2}. The files are still on this phone.", [done, files.length, to.conn]));
   };
 
   return (
@@ -168,37 +169,37 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
           <View style={st.head}>
             <View style={ui.row}>
               {here && <BackArrow onPress={() => setPath(path.slice(0, -1))} />}
-              <H1>{here ? label(here) : "This phone"}</H1>
+              <H1>{here ? label(here) : tx("This phone")}</H1>
             </View>
-            {here ? <FolderRow up name={path.length > 1 ? "Parent folder" : "All folders"} onPress={() => setPath(path.slice(0, -1))} /> : (
+            {here ? <FolderRow up name={path.length > 1 ? tx("Parent folder") : tx("All folders")} onPress={() => setPath(path.slice(0, -1))} /> : (
               <>
-                <Muted>Add the folders you want to tidy up. FlingSync sees only those.</Muted>
-                <Muted>For WhatsApp files, choose Android › media › com.whatsapp.</Muted>
+                <Muted>{tx("Add the folders you want to tidy up. FlingSync sees only those.")}</Muted>
+                <Muted>{tx("For WhatsApp files, choose Android › media › com.whatsapp.")}</Muted>
                 {roots.map((u) => (
                   <View key={u} style={ui.row}>
                     <View style={{ flex: 1 }}><FolderRow name={label(new Directory(u))} onPress={() => setPath([new Directory(u)])} /></View>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Remove this folder from the list" hitSlop={10} onPress={() => keep(roots.filter((x) => x !== u))}><Text style={st.x}>✕</Text></Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel={tx("Remove this folder from the list")} hitSlop={10} onPress={() => keep(roots.filter((x) => x !== u))}><Text style={st.x}>✕</Text></Pressable>
                   </View>
                 ))}
-                <Button title="Add a folder" onPress={add} />
+                <Button title={tx("Add a folder")} onPress={add} />
               </>
             )}
             {here && entries.length > 0 && (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => !sending && setSel(picked.length === entries.length ? new Set() : new Set(entries.map((e) => e.uri)))}>
-                <Text style={st.all}>{picked.length === entries.length ? "Clear all" : "Select all"}</Text>
+                <Text style={st.all}>{picked.length === entries.length ? tx("Clear all") : tx("Select all")}</Text>
               </Pressable>
             )}
             {news ? <Muted style={{ color: colors.ok }}>{news}</Muted> : null}
-            {sending && <View style={{ gap: 8 }}><Muted>Sending {sending.name} ({sending.done + 1} of {sending.of}). Keep the app open.</Muted><Progress pct={sending.pct} /></View>}
+            {sending && <View style={{ gap: 8 }}><Muted>{tx("Sending {0} ({1} of {2}). Keep the app open.", [sending.name, sending.done + 1, sending.of])}</Muted><Progress pct={sending.pct} /></View>}
           </View>
         }
-        ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>Empty folder</Muted> : undefined}
+        ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>{tx("Empty folder")}</Muted> : undefined}
         renderItem={({ item }) => <Row item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
       />
       {picked.length > 0 && !sending && (
         <View style={st.bar}>
-          {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={`Send ${what}`} onPress={() => setChoosing(true)} />}
-          {!folders && <Button kind="danger" title="Delete" onPress={remove} />}
+          {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={tx("Send {0}", [what])} onPress={() => setChoosing(true)} />}
+          {!folders && <Button kind="danger" title={tx("Delete")} onPress={remove} />}
         </View>
       )}
       {choosing && conns.length > 0 && <Target conns={conns} at={topOf(conns[0])} onClose={() => setChoosing(false)} onPick={start} onError={onError} />}

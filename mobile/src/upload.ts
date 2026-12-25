@@ -1,3 +1,4 @@
+import { tx } from "./i18n";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Alert } from "react-native";
@@ -16,10 +17,10 @@ export function pickFiles(): Promise<Picked[]> {
     const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
     return r.canceled ? [] : r.assets.map((a) => ({ uri: a.uri, name: a.name, size: a.size ?? 0 }));
   };
-  return new Promise((resolve, reject) => Alert.alert("Upload from this phone", "What do you want to send?", [
-    { text: "Cancel", style: "cancel", onPress: () => resolve([]) },
-    { text: "Files", onPress: () => files().then(resolve, reject) },
-    { text: "Photos and videos", onPress: () => photos().then(resolve, reject) },
+  return new Promise((resolve, reject) => Alert.alert(tx("Upload from this phone"), tx("What do you want to send?"), [
+    { text: tx("Cancel"), style: "cancel", onPress: () => resolve([]) },
+    { text: tx("Files"), onPress: () => files().then(resolve, reject) },
+    { text: tx("Photos and videos"), onPress: () => photos().then(resolve, reject) },
   ], { cancelable: true, onDismiss: () => resolve([]) }));
 }
 
@@ -33,5 +34,5 @@ export async function steadily<T>(send: () => Promise<T>): Promise<T> {
 }
 
 export function uploadError(r: { status: number; body: string }) {
-  try { return (JSON.parse(r.body) as { error?: string }).error ?? `Upload failed (HTTP ${r.status})`; } catch { return `Upload failed (HTTP ${r.status})`; }
+  try { return (JSON.parse(r.body) as { error?: string }).error ?? tx("Upload failed (HTTP {0})", [r.status]); } catch { return tx("Upload failed (HTTP {0})", [r.status]); }
 }

@@ -1,3 +1,4 @@
+import { tx } from "./i18n";
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Image, type ImageSourcePropType, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
@@ -24,7 +25,7 @@ export function Muted({ children, style }: { children: ReactNode; style?: StyleP
 
 // One short promise, shown wherever files are moved (web/src/PrivacyNote.tsx).
 export function PrivacyNote({ style }: { style?: StyleProp<TextStyle> }) {
-  return <Muted style={[s.note, style]}>We never see the contents of your files. We only keep a record of details such as file and folder names, paths and sizes.</Muted>;
+  return <Muted style={[s.note, style]}>{tx("We never see the contents of your files. We only keep a record of details such as file and folder names, paths and sizes.")}</Muted>;
 }
 
 type Kind = "primary" | "secondary" | "danger";
@@ -36,7 +37,7 @@ export function Button({ title, onPress, kind = "primary", disabled, busy, small
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }} onPress={onPress} disabled={disabled || busy}
       style={({ pressed }) => [s.btn, small && s.btnSmall, kind === "primary" ? s.primary : s.outline, (disabled || busy) && (kind === "primary" ? s.primaryOff : s.disabled), pressed && s.pressed, style]}>
       {icon && !busy && <Image source={icon} style={s.btnIcon} />}
-      {busy ? <ActivityIndicator color={ink} /> : <Text numberOfLines={lines} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{title}</Text>}
+      {busy ? <ActivityIndicator color={ink} /> : <Text numberOfLines={lines} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{typeof title === "string" ? tx(title) : title}</Text>}
     </Pressable>
   );
 }

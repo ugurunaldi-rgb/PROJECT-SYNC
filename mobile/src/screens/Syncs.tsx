@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -11,18 +12,18 @@ const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hou
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
-const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? "Manual only"
-  : p.cron?.startsWith("@once ") ? `Once, ${new Date(p.cron.slice(6)).toLocaleString()}`
+const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? tx("Manual only")
+  : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString()])
   : p.cron
-  ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `schedule: ${stripTZ(p.cron)}`
-  : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `every ${Math.round(p.every_seconds / 60)} min`;
+  ? tx(every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? tx("schedule: {0}", [stripTZ(p.cron!)]))
+  : tx(every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? tx("every {0} min", [Math.round(p.every_seconds! / 60)]));
 
 function status(p: Pair) {
   if (p.active === "running") return <Badge text="running" tone="running" />;
   if (p.active === "queued") return <Badge text="queued" tone="queued" />;
   if (p.last_status === "ok") return <Badge text="OK" tone="ok" />;
   if (p.last_status === "error") return <Badge text="error" tone="error" />;
-  return <Badge text="never run" />;
+  return <Badge text={tx("never run")} />;
 }
 
 function Chips<T extends string>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
@@ -44,13 +45,13 @@ function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conn
   useBack(() => { if (at.path === root) return false; open(parent(at.path)); return true; }, [at.conn, at.path, root]);
   return (
     <View style={[st.side, { backgroundColor: to ? colors.blue : colors.soft }]}>
-      <Text style={[st.label, st.pad]}>{to ? "To here" : "From here"}</Text>
+      <Text style={[st.label, st.pad]}>{to ? tx("To here") : tx("From here")}</Text>
       <Tiles conns={conns} value={at.conn} onChange={(c) => onChange(topOf(c))} />
       <Text style={[st.name, st.pad]}>{at.conn}</Text>
       <Crumbs path={at.path} root={root} onOpen={open} />
       <View>
-        {at.path !== root && <FolderRow up name="Parent folder" onPress={() => open(parent(at.path))} />}
-        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || (entries.length ? `No folders in here, only files (${entries.length}). They are all included.` : "Empty folder")}</Text>
+        {at.path !== root && <FolderRow up name={tx("Parent folder")} onPress={() => open(parent(at.path))} />}
+        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || (entries.length ? tx("No folders in here, only files ({0}). They are all included.", [entries.length]) : tx("Empty folder"))}</Text>
           : dirs.slice(0, 50).map((e) => <FolderRow key={e.path} name={e.name} color={to ? "#fff" : undefined} onPress={() => open(e.path)} />)}
       </View>
     </View>
@@ -78,7 +79,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
     setBusy(true);
     try {
       const end = (l: Loc) => [l.conn, l.path.split("/").pop()].filter(Boolean).join(" ");
-      const base = name.trim() || `${end(src)} to ${end(dst)}`;
+      const base = name.trim() || tx("{0} to {1}", [end(src), end(dst)]);
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: into,
@@ -90,25 +91,25 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   };
   return (
     <Card>
-      <H2>New sync</H2>
-      <Muted>{mode === "bisync" ? "Both folders are kept the same on your schedule." : "New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination."}</Muted>
+      <H2>{tx("New sync")}</H2>
+      <Muted>{mode === "bisync" ? tx("Both folders are kept the same on your schedule.") : tx("New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination.")}</Muted>
       <View style={{ marginHorizontal: -16 }}>
         <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
         <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
       </View>
-      <Muted>{noBucket ? "Open a bucket or folder at the destination first." : `Files will be in ${[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")}`}</Muted>
-      <Text style={st.label}>How often?</Text>
+      <Muted>{noBucket ? tx("Open a bucket or folder at the destination first.") : tx("Files will be in {0}", [[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")])}</Muted>
+      <Text style={st.label}>{tx("How often?")}</Text>
       <WhenPicker value={when} onChange={setWhen} />
-      <Text style={st.label}>Direction</Text>
-      <Chips options={[["mirror", "One-way (backup)"], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
+      <Text style={st.label}>{tx("Direction")}</Text>
+      <Chips options={[["mirror", tx("One-way (backup)")], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
       <Muted>{mode === "mirror"
-        ? "One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination."
-        : "Two-way: both folders are kept the same. A file you add on either side appears on the other."}</Muted>
-      {mode === "bisync" && <Text style={{ color: colors.warn }}>Careful: deleting a file on one side deletes it on the other too.</Text>}
-      <Field label="Give this sync a name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
-      {!dstWritable && <Text style={{ color: colors.warn }}>You have view-only access to the destination. Choose another one.</Text>}
-      <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
-      <Button kind="secondary" title="Cancel" onPress={() => onDone(false)} />
+        ? tx("One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination.")
+        : tx("Two-way: both folders are kept the same. A file you add on either side appears on the other.")}</Muted>
+      {mode === "bisync" && <Text style={{ color: colors.warn }}>{tx("Careful: deleting a file on one side deletes it on the other too.")}</Text>}
+      <Field label={tx("Give this sync a name (optional)")} value={name} onChangeText={setName} placeholder={tx("e.g. Invoices backup")} maxLength={100} />
+      {!dstWritable && <Text style={{ color: colors.warn }}>{tx("You have view-only access to the destination. Choose another one.")}</Text>}
+      <Button title={tx("Create sync")} onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
+      <Button kind="secondary" title={tx("Cancel")} onPress={() => onDone(false)} />
     </Card>
   );
 }
@@ -130,18 +131,18 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     try { await fn(); setNotice(msg); load(); } catch (e) { onError(e); }
   };
-  const del = (p: Pair) => Alert.alert(`Delete "${p.name}"?`, "Your files won't be deleted.", [
-    { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => act(() => api.removePair(p.name), "Sync deleted") },
+  const del = (p: Pair) => Alert.alert(tx("Delete \"{0}\"?", [p.name]), tx("Your files won't be deleted."), [
+    { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: () => act(() => api.removePair(p.name), tx("Sync deleted")) },
   ]);
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} {...refreshColors} />}>
       <Notice text={notice} />
-      {adding ? <NewSync conns={conns} onDone={(c) => { setAdding(false); if (c) { setNotice("Sync created"); load(); } }} onError={onError} /> : (
+      {adding ? <NewSync conns={conns} onDone={(c) => { setAdding(false); if (c) { setNotice(tx("Sync created")); load(); } }} onError={onError} /> : (
         <Card>
-          <H2>Syncs</H2>
+          <H2>{tx("Syncs")}</H2>
           {pairs === null && <ActivityIndicator color={colors.sun} />}
-          {pairs?.length === 0 && <Muted>No syncs yet. A sync keeps a folder copied to another cloud automatically.</Muted>}
+          {pairs?.length === 0 && <Muted>{tx("No syncs yet. A sync keeps a folder copied to another cloud automatically.")}</Muted>}
           {pairs?.map((p) => (
             <View key={p.name} style={[st.pair, !p.enabled && { opacity: 0.6 }]}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
@@ -149,19 +150,19 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
                 {status(p)}
               </View>
               <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "two-way" : "one-way"} · {p.enabled ? everyLabel(p) : "paused"}</Muted>
-              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>Last run {new Date(p.last_synced_at).toLocaleString("en-US")}</Muted>}
+              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString("en-US")])}</Muted>}
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Button small kind="secondary" title="Run now" onPress={() => act(() => api.runPair(p.name), "Sync queued")} />
-                  {(!!p.cron || p.every_seconds > 0) && <Button small kind="secondary" title="Cancel schedule" onPress={() => act(() => api.updatePair({ ...p, cron: "", every_seconds: 0 }), "Schedule cancelled")} />}
-                  <Button small kind="secondary" title={p.enabled ? "Pause" : "Resume"} onPress={() => act(() => api.updatePair({ ...p, enabled: !p.enabled }), p.enabled ? "Paused" : "Resumed")} />
-                  {can.manage(role) && <Button small kind="danger" title="Delete" onPress={() => del(p)} />}
+                  <Button small kind="secondary" title={tx("Run now")} onPress={() => act(() => api.runPair(p.name), tx("Sync queued"))} />
+                  {(!!p.cron || p.every_seconds > 0) && <Button small kind="secondary" title={tx("Cancel schedule")} onPress={() => act(() => api.updatePair({ ...p, cron: "", every_seconds: 0 }), tx("Schedule cancelled"))} />}
+                  <Button small kind="secondary" title={p.enabled ? tx("Pause") : tx("Resume")} onPress={() => act(() => api.updatePair({ ...p, enabled: !p.enabled }), p.enabled ? tx("Paused") : tx("Resumed"))} />
+                  {can.manage(role) && <Button small kind="danger" title={tx("Delete")} onPress={() => del(p)} />}
                 </View>
               )}
             </View>
           ))}
-          {operate && (conns.length ? <Button title="New sync" onPress={() => setAdding(true)} /> : <Muted>Connect a cloud first to create a sync.</Muted>)}
+          {operate && (conns.length ? <Button title={tx("New sync")} onPress={() => setAdding(true)} /> : <Muted>{tx("Connect a cloud first to create a sync.")}</Muted>)}
         </Card>
       )}
       <PrivacyNote style={{ textAlign: "center" }} />

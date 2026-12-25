@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,7 +34,7 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
       const t = (k: string) => (f[k] ?? "").trim();
       if (typeof pick === "string") {
         const host = t("host").replace(/^s?ftps?:\/\//i, "").replace(/\/.*$/, "");
-        if (!host) throw new Error("Enter the server address.");
+        if (!host) throw new Error(tx("Enter the server address."));
         name = free(t("name") || host);
         kind = pick === "sftp" ? "sftp_login" : "ftp_login";
         Object.assign(meta, { host, username: t("username") }, t("port") && { port: t("port") }, t("folder") && { folder: t("folder") }, pick === "ftp" && { tls: "explicit" });
@@ -53,7 +54,7 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
       await api.createConnection(name, kind, meta, secret);
       onAdded(name);
     } catch (e) {
-      setError(e instanceof TypeError ? "Check the address and try again." : (e as Error).message);
+      setError(e instanceof TypeError ? tx("Check the address and try again.") : (e as Error).message);
       setBusy(false);
     }
   };
@@ -65,36 +66,36 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
     <Modal animationType="slide" onRequestClose={back}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={st.head}>
-          <Pressable accessibilityRole="button" hitSlop={12} onPress={back}><Text style={st.link}>← Back</Text></Pressable>
+          <Pressable accessibilityRole="button" hitSlop={12} onPress={back}><Text style={st.link}>{tx("← Back")}</Text></Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-          <H1>{!pick ? "Other services" : typeof pick === "string" ? `${pick.toUpperCase()} server` : pick.name}</H1>
+          <H1>{!pick ? tx("Other services") : typeof pick === "string" ? tx("{0} server", [pick.toUpperCase()]) : pick.name}</H1>
           {!pick ? (
             <>
               {services.map((x) => row(x.id, x.name, x, { kind: x.kind, meta: { service: x.id } }))}
-              {row("ftp", "FTP server", "ftp", { kind: "ftp_login", meta: {} })}
-              {row("sftp", "SFTP server", "sftp", { kind: "sftp_login", meta: {} })}
+              {row("ftp", tx("FTP server"), "ftp", { kind: "ftp_login", meta: {} })}
+              {row("sftp", tx("SFTP server"), "sftp", { kind: "sftp_login", meta: {} })}
             </>
           ) : (
             <>
-              {s?.hint ? <Muted>{s.hint}</Muted> : null}
-              {typeof pick === "string" && <>{field("host", "Server address")}{field("port", "Port (optional)", { keyboardType: "number-pad" })}</>}
+              {s?.hint ? <Muted>{tx(s.hint)}</Muted> : null}
+              {typeof pick === "string" && <>{field("host", tx("Server address"))}{field("port", tx("Port (optional)"), { keyboardType: "number-pad" })}</>}
               {s?.regions && (
                 <View style={st.chips}>{Object.entries(s.regions).map(([r, place]) => (
-                  <Pressable key={r} accessibilityRole="radio" accessibilityState={{ checked: f.region === r }} onPress={() => setF({ ...f, region: r })} style={[st.chip, f.region === r && st.chipOn]}><Text style={[st.chipText, f.region === r && { color: colors.bg }]}>{place}</Text></Pressable>
+                  <Pressable key={r} accessibilityRole="radio" accessibilityState={{ checked: f.region === r }} onPress={() => setF({ ...f, region: r })} style={[st.chip, f.region === r && st.chipOn]}><Text style={[st.chipText, f.region === r && { color: colors.bg }]}>{tx(place)}</Text></Pressable>
                 ))}</View>
               )}
-              {s?.ask && field("ask", s.ask.label, { placeholder: s.ask.placeholder })}
-              {(!s || s.kind === "webdav_login") && <>{field("username", "Username or email")}{field("password", "Password or app password", { secureTextEntry: true })}{field("folder", "Start folder (optional)")}</>}
-              {s?.kind === "s3_keys" && <>{field("key", "Access key ID")}{field("secret", "Secret access key", { secureTextEntry: true })}</>}
-              {s?.id === "s3_other" && field("region", "Region (optional)", { placeholder: "us-east-1" })}
-              {s?.kind === "azblob_connstr" && field("connection", "Connection string or SAS", { secureTextEntry: true })}
-              {s?.kind === "gcs_service_account" && field("json", "Service account key (JSON)", { multiline: true })}
-              {s && s.kind !== "webdav_login" && field("bucket", s.kind === "azblob_connstr" ? "Container (optional)" : "Bucket (optional)")}
-              {field("name", "Name (optional)")}
-              <Muted style={{ fontSize: 13 }}>We try the connection once before saving. Your key or password is stored encrypted on our servers and never shown again.</Muted>
+              {s?.ask && field("ask", tx(s.ask.label), { placeholder: s.ask.placeholder })}
+              {(!s || s.kind === "webdav_login") && <>{field("username", tx("Username or email"))}{field("password", tx("Password or app password"), { secureTextEntry: true })}{field("folder", tx("Start folder (optional)"))}</>}
+              {s?.kind === "s3_keys" && <>{field("key", tx("Access key ID"))}{field("secret", tx("Secret access key"), { secureTextEntry: true })}</>}
+              {s?.id === "s3_other" && field("region", tx("Region (optional)"), { placeholder: "us-east-1" })}
+              {s?.kind === "azblob_connstr" && field("connection", tx("Connection string or SAS"), { secureTextEntry: true })}
+              {s?.kind === "gcs_service_account" && field("json", tx("Service account key (JSON)"), { multiline: true })}
+              {s && s.kind !== "webdav_login" && field("bucket", s.kind === "azblob_connstr" ? tx("Container (optional)") : tx("Bucket (optional)"))}
+              {field("name", tx("Name (optional)"))}
+              <Muted style={{ fontSize: 13 }}>{tx("We try the connection once before saving. Your key or password is stored encrypted on our servers and never shown again.")}</Muted>
               <ErrorText text={error} />
-              <Button title="Connect and save" onPress={save} busy={busy} />
+              <Button title={tx("Connect and save")} onPress={save} busy={busy} />
             </>
           )}
         </ScrollView>

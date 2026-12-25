@@ -1,3 +1,4 @@
+import { tx } from "./i18n";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { Linking, Platform } from "react-native";
@@ -13,7 +14,7 @@ export async function notificationsOn() {
 // Asks Android (or iOS) for the permission; once the person has refused for
 // good, only the phone's settings can turn it on, so open them.
 export async function askNotifications(openSettings = false) {
-  if (Platform.OS === "android") await Notifications.setNotificationChannelAsync("default", { name: "Transfers", importance: Notifications.AndroidImportance.DEFAULT });
+  if (Platform.OS === "android") await Notifications.setNotificationChannelAsync("default", { name: tx("Transfers"), importance: Notifications.AndroidImportance.DEFAULT });
   let p = await Notifications.getPermissionsAsync();
   if (!p.granted && p.canAskAgain) p = await Notifications.requestPermissionsAsync();
   else if (!p.granted && openSettings) await Linking.openSettings();
