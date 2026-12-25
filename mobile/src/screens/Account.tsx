@@ -1,6 +1,6 @@
-import { askNotifications, notificationsOn } from "../notify";
+import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
-import { AppState, Alert, Linking, ScrollView } from "react-native";
+import { AppState, Alert, Linking, Platform, ScrollView } from "react-native";
 import Constants from "expo-constants";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
 import { Button, Card, ErrorText, Field, H2, Muted, Notice } from "../ui";
@@ -15,6 +15,8 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [delErr, setDelErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState(false);
+  const [tell, setTellState] = useState<Tell>("all");
+  useEffect(() => { getTell().then(setTellState); }, []);
   useEffect(() => {
     const read = () => notificationsOn().then(setNotes);
     read();
@@ -22,6 +24,12 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
     return () => s.remove();
   }, []);
 
+  // 43: the version and the phone are filled in; the person writes what happened.
+  const report = () => {
+    const c = Platform.constants as { Model?: string; Release?: string };
+    const body = `What happened:\n\n\n---\nFlingSync ${Constants.expoConfig?.version ?? ""}\n${c.Model ?? Platform.OS} ${c.Release ?? Platform.Version}`;
+    Linking.openURL(`mailto:info@flingsync.com?subject=${encodeURIComponent("Problem in FlingSync")}&body=${encodeURIComponent(body)}`).catch(onError);
+  };
   const change = async () => {
     try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); onChanged(); } catch (e) { onError(e); }
   };
@@ -57,6 +65,9 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <H2>Notifications</H2>
         <Muted>{notes ? "On. You are told when a transfer finishes or stops." : "Off."}</Muted>
         <Button kind="secondary" title={notes ? "Open phone settings" : "Turn on notifications"} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
+        {notes && ([["all", "Everything"], ["stopped", "Only what stopped"], ["finished", "Only what finished"]] as [Tell, string][]).map(([v, l]) => (
+          <Button key={v} small kind={tell === v ? "primary" : "secondary"} title={l} onPress={() => { setTellState(v); setTell(v).catch(onError); }} />
+        ))}
       </Card>
       <Card>
         <H2>Delete account</H2>
@@ -70,6 +81,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <H2>About</H2>
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? ` (build ${Constants.expoConfig.android.versionCode})` : ""}</Muted>
         <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
+        <Button kind="secondary" title="Report a problem" onPress={report} />
         <Button kind="secondary" title="Contact: info@flingsync.com" onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />
       </Card>
     </ScrollView>

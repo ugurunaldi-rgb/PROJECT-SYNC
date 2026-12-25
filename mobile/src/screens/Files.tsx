@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -119,7 +120,7 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
   );
 }
 
-function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connection[]; onContinue?: (t: Transfer) => void }) {
+function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer) => void }) {
   if (!list.length) return null;
   return (
     <View style={{ gap: 16 }}>
@@ -128,6 +129,7 @@ function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connec
         <View key={t.id} style={{ gap: 4 }}>
           <View style={ui.row}>
             <Text style={st.finName} numberOfLines={1}>{names(t)}</Text>
+            <Badge text={synced.has(t.id) ? "sync" : "manual"} />
             {ended[t.state] && <Badge text={ended[t.state]![0]} tone={ended[t.state]![1]} />}
           </View>
           <Muted style={{ fontSize: 13 }}>{amount(t)}</Muted>
@@ -135,13 +137,26 @@ function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connec
           {ended[t.state] && (
             <>
               <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => x.replace(/^: /, "")).join("\n") || (t.state === "canceled" ? "Stopped by you." : "It stopped before all files were copied.")}</Muted>
-              {onContinue && <Button small kind="secondary" title="Continue where it stopped" onPress={() => onContinue(t)} />}
+              {onContinue && !synced.has(t.id) && <Button small kind="secondary" title="Continue where it stopped" onPress={() => onContinue(t)} />}
             </>
           )}
         </View>
       ))}
     </View>
   );
+}
+
+// ---- order (39) ----
+
+type Order = "name" | "new" | "big" | "type";
+const orders: [Order, string][] = [["name", "Name"], ["new", "Newest"], ["big", "Largest"], ["type", "Type"]];
+const ext = (e: Entry) => (e.dir ? "" : e.name.slice(e.name.lastIndexOf(".") + 1).toLowerCase());
+// Folders stay on top.
+function sorted(list: Entry[], by: Order) {
+  const name = (a: Entry, b: Entry) => a.name.localeCompare(b.name);
+  const rest = { name, new: (a: Entry, b: Entry) => (b.modified ?? "").localeCompare(a.modified ?? "") || name(a, b),
+    big: (a: Entry, b: Entry) => b.size - a.size || name(a, b), type: (a: Entry, b: Entry) => ext(a).localeCompare(ext(b)) || name(a, b) }[by];
+  return [...list].sort((a, b) => Number(b.dir) - Number(a.dir) || rest(a, b));
 }
 
 // ---- one file or folder ----
@@ -177,7 +192,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState<{ from: Loc; to: Loc | null }>({ from: { conn: "", path: "" }, to: null });
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  // 23: what is ticked stays ticked from folder to folder, within one cloud.
+  const [ticked, setTicked] = useState<Map<string, Entry>>(new Map());
+  const [order, setOrder] = useState<Order>("name");
+  useEffect(() => { SecureStore.getItemAsync("order").then((v) => v && setOrder(v as Order)); }, []);
   const [also, setAlso] = useState<Loc | null>(null); // a second place for the same files
   const [choosing, setChoosing] = useState<false | "to" | "also">(false);
   const [history, setHistory] = useState(false);
@@ -207,6 +225,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const poll = useCallback(() => api.transfers().then((r) => setTransfers(r.transfers), () => undefined), []);
   useEffect(() => { loadConns(); poll(); }, [loadConns, poll]);
   useLive(["connections"], loadConns);
+  // 29: what syncs copied belongs in the same list.
+  const [synced, setSynced] = useState<Transfer[]>([]);
+  const loadSynced = useCallback(() => api.record("").then((r) => setSynced(r.transfers.filter((t) => t.kind === "sync")), () => undefined), []);
+  useEffect(() => { loadSynced(); }, [loadSynced]);
+  useLive(["pairs", "transfers"], loadSynced);
   useLive(["transfers"], () => { poll(); f.load(true); });
   const running = transfers.filter((t) => !t.finished);
   const active = running.length > 0;
@@ -215,22 +238,24 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     const id = setInterval(poll, 1500);
     return () => clearInterval(id);
   }, [active, poll]);
-  useEffect(() => setSel(new Set()), [from.conn, from.path]);
+  useEffect(() => setTicked(new Map()), [from.conn]);
+  const shown = useMemo(() => sorted(f.entries ?? [], order), [f.entries, order]);
   // Each folder starts at its top, not where the one before was scrolled to.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
   const open = (path: string) => setSide((s) => ({ ...s, from: { conn: s.from.conn, path } }));
   // Back: clear the ticks, then up a folder, then the screen before.
   useBack(() => {
-    if (sel.size) setSel(new Set());
+    if (ticked.size) setTicked(new Map());
     else if (from.path !== root) open(parent(from.path));
     else return false;
     return true;
-  }, [sel, from.path, root]);
+  }, [ticked, from.path, root]);
   // Picking the target cloud as the source swaps the two sides.
   const show = (c: Connection) => setSide((s) => (s.from.conn === c.name ? s : { from: topOf(c), to: s.to?.conn === c.name ? target(conns!, c.name, s.from.conn) : s.to }));
-  const toggle = (p: string) => setSel((x) => { const n = new Set(x); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  const picked = (f.entries ?? []).filter((e) => sel.has(e.path));
+  const toggle = (p: string) => setTicked((x) => { const n = new Map(x), e = f.entries?.find((y) => y.path === p); if (!n.delete(p) && e) n.set(p, e); return n; });
+  const picked = [...ticked.values()];
+  const here = (f.entries ?? []).filter((e) => ticked.has(e.path)).length;
   const targets = [to, also].filter((l): l is Loc => !!l);
   const same = !!also && !!to && also.conn === to.conn && also.path === to.path;
   const ready = picked.length > 0 && !!to && !same && targets.every((l) => canLand(l, connOf(l.conn)) && isMove(picked, from, l));
@@ -248,11 +273,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path);
         started++;
       }
-      setSel(new Set());
+      setTicked(new Map());
       list.current?.scrollToOffset({ offset: 0, animated: true }); // where the transfer shows
       await poll();
     } catch (e) {
-      if (started) { setSel(new Set()); await poll(); }
+      if (started) { setTicked(new Map()); await poll(); }
       onError(started ? new Error(`The copy to ${targets[0].conn} is running. The second one did not start: ${(e as Error).message}`) : e);
     } finally { busy.current = false; setStarting(false); }
   };
@@ -278,7 +303,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const inside = (x: number, y: number) => { const b = box.current; return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; };
   const startDrag = (item: Entry, x: number, y: number) => {
     if (!operate) return;
-    setSel((s) => (s.has(item.path) ? s : new Set(s).add(item.path)));
+    setTicked((s) => (s.has(item.path) ? s : new Map(s).set(item.path, item)));
     // Dragging is off: the app closed on a long press (not reproduced here yet).
     // Holding only ticks until it is found and tried on a phone.
     if (!dragging || !to) return;
@@ -351,10 +376,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
 
   // The rows are redrawn only when they change, so what they call is kept in
   // one place that stays the same between drawings.
-  const act = useRef({ open, toggle, startDrag, endDrag, download, ticking: false });
-  act.current = { open, toggle, startDrag, endDrag, download, ticking: picked.length > 0 };
+  const act = useRef({ open, toggle, startDrag, endDrag, download });
+  act.current = { open, toggle, startDrag, endDrag, download };
   const rows = useRef<RowActions>({
-    press: (e) => (e.dir && !act.current.ticking ? act.current.open(e.path) : operate ? act.current.toggle(e.path) : undefined),
+    press: (e) => (e.dir ? act.current.open(e.path) : operate ? act.current.toggle(e.path) : undefined),
     toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
@@ -377,9 +402,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         scrollEnabled={!drag}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: count ? 44 : 16 }}
-        data={f.entries ?? []}
+        data={shown}
         keyExtractor={(e) => e.path}
-        extraData={sel}
+        extraData={ticked}
         refreshControl={<RefreshControl enabled={!drag} refreshing={f.refreshing} onRefresh={f.refresh} {...refreshColors} />}
         ListHeaderComponent={
           <>
@@ -394,16 +419,25 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               </View>
               {operate && !!f.entries?.length && (
                 <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
-                  onPress={() => setSel(count === f.entries!.length ? new Set() : new Set(f.entries!.map((e) => e.path)))}>
-                  <Text style={st.link}>{count === f.entries.length ? "Clear all" : "Select all"}</Text>
+                  onPress={() => setTicked((x) => { const n = new Map(x); for (const e of f.entries!) if (here === f.entries!.length) n.delete(e.path); else n.set(e.path, e); return n; })}>
+                  <Text style={st.link}>{here === f.entries.length ? "Clear these" : "Select all"}</Text>
                 </Pressable>
               )}
             </View>
+            {(f.entries?.length ?? 0) > 1 && (
+              <View style={[st.fill, st.orders]}>
+                {orders.map(([v, l]) => (
+                  <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: order === v }} hitSlop={8} onPress={() => { setOrder(v); SecureStore.setItemAsync("order", v).catch(onError); }}>
+                    <Text style={[st.order, order === v && st.orderOn]}>{l}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             {from.path !== root && <View style={st.fill}><FolderRow up name="Parent folder" onPress={() => open(parent(from.path))} /></View>}
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || "Empty folder"}</Muted>}</View>}
-        renderItem={({ item }) => <Row item={item} on={sel.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -411,7 +445,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               {operate && cur?.access !== "read" && !count && <Button kind="secondary" title="Upload from this phone" onPress={doUpload} disabled={!!upload} />}
             </View>
             <View style={{ padding: 16, gap: 20 }}>
-              <Finished list={transfers.filter((t) => t.finished)} conns={conns} onContinue={operate ? resume : undefined} />
+              <Finished list={[...transfers.filter((t) => t.finished), ...synced].sort((a, b) => b.started.localeCompare(a.started))} synced={new Set(synced.map((t) => t.id))} conns={conns} onContinue={operate ? resume : undefined} />
               <Button kind="secondary" title="History" onPress={() => setHistory(true)} />
               {!active && !count && <PrivacyNote style={{ textAlign: "center" }} />}
             </View>
@@ -421,7 +455,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
           <Button lines={1} style={st.move} title={(count === 1 ? `Copy ${picked[0].name}` : `Copy ${count} items`) + (also ? " to both" : "")} onPress={move} disabled={!ready} busy={starting} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear the selection" onPress={() => setSel(new Set())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear the selection" onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
       {operate && (
@@ -473,6 +507,9 @@ const st = StyleSheet.create({
   source: { backgroundColor: colors.card, paddingTop: 14, paddingBottom: 8, gap: 8 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4 },
   fill: { backgroundColor: colors.card },
+  orders: { flexDirection: "row", gap: 18, paddingHorizontal: 16, paddingVertical: 8 },
+  order: { color: colors.muted, fontSize: 14, fontWeight: "600" },
+  orderOn: { color: colors.sun },
   sourceEnd: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 },
   entry: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   size: { color: colors.muted, fontSize: 13 },

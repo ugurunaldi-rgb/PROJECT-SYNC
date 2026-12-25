@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import * as Sharing from "expo-sharing";
+import { File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, fmtBytes, type LogEntry, type LogPage } from "../api";
 import { Badge, Button, colors, H1, Muted, s as ui } from "../ui";
@@ -37,6 +39,21 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
     } catch (e) { failed(e); } finally { setBusy(false); }
   };
 
+  // 14: the listed records as a table (CSV) that can be saved or sent.
+  const save = async () => {
+    try {
+      // A name starting with = + - @ would run as a formula in a spreadsheet.
+      const cell = (v: string | number) => `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+      const rows = [["When", "Kind", "What", "From", "To", "Files", "Bytes", "Result"],
+        ...page!.transfers.map((x) => [new Date(x.started).toISOString(), kind[x.kind], x.request.items.map((i) => i.path).join("; "), fromOf(x), toOf(x), x.files_done, x.bytes_done, state[x.state][0]])];
+      const out = new File(Paths.cache, "flingsync-history.csv");
+      if (out.exists) out.delete();
+      out.create();
+      out.write("\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n"));
+      await Sharing.shareAsync(out.uri, { mimeType: "text/csv", dialogTitle: "FlingSync history" });
+    } catch (e) { failed(e); }
+  };
+
   return (
     <Modal animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -48,6 +65,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
           <Muted>What you moved in the last 90 days. Only you see this list here; the files themselves are not kept.</Muted>
           <TextInput style={ui.input} value={typed} placeholder="File or folder name" placeholderTextColor={colors.muted} returnKeyType="search"
             onChangeText={(v) => { setTyped(v); if (!v) setQ(""); }} onSubmitEditing={() => setQ(typed.trim())} />
+          {!!page?.transfers.length && <Button small kind="secondary" title="Save or share this list" onPress={save} />}
           {error ? <Muted style={{ color: colors.err }}>{error}</Muted> : null}
         </View>
         <FlatList removeClippedSubviews={false}

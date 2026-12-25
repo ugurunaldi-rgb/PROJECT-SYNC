@@ -22,6 +22,13 @@ const tabs: [Tab, string, number][] = [
   ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["account", "Account", require("./assets/tab-account.png")],
 ];
 
+// The person never sees the machine's own words.
+function plain(m: string) {
+  if (/invalid_grant|token.*expired|expired.*token|sign-in failed|unauthorized_client/i.test(m)) return "The sign-in to this cloud has ended. Open Clouds and tap Reconnect.";
+  if (/dial tcp|i\/o timeout|deadline exceeded|connection (reset|refused)|EOF|retryable|\bHTTP 5\d\d\b|Get "http|Post "http/i.test(m)) return "The cloud did not answer. Try again in a moment.";
+  return m;
+}
+
 function Main() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = starting
   // The screens visited, newest last: back goes to the one before.
@@ -49,7 +56,7 @@ function Main() {
 
   const onError = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) { api.forget(); setMe(null); return; }
-    setError((e as Error).message);
+    setError(plain((e as Error).message));
   }, []);
   // Says so when a transfer ends, whichever screen is open.
   const going = useRef(new Set<string>());
@@ -61,9 +68,13 @@ function Main() {
         if (!going.current.delete(t.id) || t.state === "canceled") continue;
         const ok = t.state === "done";
         const title = ok ? "Sent ✓" : "Transfer stopped";
-        const body = ok ? `${t.files_done + t.skipped} file(s) are in ${t.request.destination_connection}.` : t.errors?.[0]?.replace(/^: /, "") ?? "Open Files to continue.";
+        // 3: which items went where
+        const names = t.request.items.map((i) => i.path.split("/").pop());
+        const what = names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
+        const where = [t.request.destination_connection, ...t.request.destination_path.split("/")].filter(Boolean).join(" › ");
+        const body = ok ? `${what}\n${t.files_done + t.skipped} file(s) are in ${where}.` : `${what} to ${where}.\n${plain(t.errors?.[0]?.replace(/^: /, "") ?? "Open Files to continue.")}`;
         Alert.alert(title, body);
-        notify(title, body);
+        notify(title, body, !ok);
       }
     }, () => undefined);
   });
