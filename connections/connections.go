@@ -183,6 +183,8 @@ type Manager struct {
 	// AllowPrivateHosts lets FTP/SFTP/WebDAV/S3-compatible connections reach private networks
 	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
 	AllowPrivateHosts bool
+	B2API             string // Backblaze's sign-in API ("" = Backblaze; tests use a fake)
+	logins            loginFlows
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -339,6 +341,11 @@ func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.C
 	if in.Kind == GCSAccount {
 		if err := m.checkKeyHosts(in.Secret.ServiceAccountJSON); err != nil {
 			return pgstate.Connection{}, fmt.Errorf("%w: %w", ErrConnect, err)
+		}
+	}
+	if in.Kind == S3Keys && in.Meta["service"] == "b2" && in.Meta["endpoint"] == "" {
+		if err := m.fillB2(ctx, in); err != nil {
+			return pgstate.Connection{}, err
 		}
 	}
 	c := pgstate.Connection{Name: in.Name, Kind: in.Kind, Meta: in.Meta, Sealed: m.seal(in.Name, in.Secret), CreatedBy: actor}
