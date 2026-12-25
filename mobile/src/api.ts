@@ -45,28 +45,30 @@ export class Unauthorized extends Error {}
 
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
-export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; org?: Org; session_token?: string }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; mail_tell?: string; org?: Org; session_token?: string }
 export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
   health?: "ok" | "reauth" | "error"; health_error?: string; access?: "read" | "write"; root?: string;
+  trash?: boolean; // deleted files can be got back: delete, move and new folder are offered
 }
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
 export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
+export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; mail?: boolean }
 export interface Transfer {
   id: string;
-  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
   state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
   files: number; files_done: number; skipped: number; bytes: number; bytes_done: number;
-  current?: string; errors?: string[]; started: string; finished?: string;
+  current?: string; names?: string[]; errors?: string[]; started: string; finished?: string;
 }
 export interface Pair {
   name: string; source: string; destination: string; source_endpoint?: string; destination_endpoint?: string;
   delete_missing: boolean; max_delete: number; every_seconds: number; cron?: string; next_run_at?: string; enabled: boolean;
   last_synced_at?: string; last_status?: string; last_error?: string;
   source_connection?: string; destination_connection?: string; source_folder?: string; destination_folder?: string;
-  mode?: string; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
+  mode?: string; only?: string[]; progress?: number; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
 }
 
 export const can = {
@@ -171,6 +173,7 @@ export const api = {
   me: () => call<Me>("GET", "/auth/me"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
   async deleteAccount(password: string) {
     const r = await call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password });
@@ -187,10 +190,13 @@ export const api = {
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, ...options }),
+  deleteFiles: (connection: string, paths: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths }),
+  newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
+  thumbURL: (conn: string, path: string) => url(`${c(conn)}/thumb?path=${encodeURIComponent(path)}`),
   downloadURL: (conn: string, path: string) => url(`${c(conn)}/download?path=${encodeURIComponent(path)}`),
   pairs: () => call<Pair[]>("GET", "/pairs"),
   createPair: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
@@ -201,5 +207,5 @@ export const api = {
       source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side });
   },
   removePair: (name: string) => call<void>("DELETE", p(name)),
-  runPair: (name: string) => call<{ queued: boolean }>("POST", `${p(name)}/run`),
+  runPair: (name: string, approveDeletes = false) => call<{ queued: boolean }>("POST", `${p(name)}/run${approveDeletes ? "?allow_deletes=true" : ""}`),
 };

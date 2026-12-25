@@ -1,3 +1,6 @@
+import { tx, useLang } from "./src/i18n";
+import { plain } from "./src/plain";
+import { keepError } from "./src/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -5,6 +8,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
 import { useBack } from "./src/browse";
 import { notify } from "./src/notify";
+import { show } from "./src/nav";
 import Permissions from "./src/screens/Permissions";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
@@ -49,14 +53,9 @@ function Main() {
 
   const onError = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) { api.forget(); setMe(null); return; }
-    setError((e as Error).message);
+    keepError(e);
+    setError(plain((e as Error).message));
   }, []);
-  useEffect(() => {
-    if (!error) return;
-    const t = setTimeout(() => setError(""), 6000);
-    return () => clearTimeout(t);
-  }, [error]);
-
   // Says so when a transfer ends, whichever screen is open.
   const going = useRef(new Set<string>());
   useLive(["transfers"], () => {
@@ -66,10 +65,19 @@ function Main() {
         if (!t.finished) { going.current.add(t.id); continue; }
         if (!going.current.delete(t.id) || t.state === "canceled") continue;
         const ok = t.state === "done";
-        const title = ok ? "Sent ✓" : "Transfer stopped";
-        const body = ok ? `${t.files_done + t.skipped} file(s) are in ${t.request.destination_connection}.` : t.errors?.[0]?.replace(/^: /, "") ?? "Open Files to continue.";
-        Alert.alert(title, body);
-        notify(title, body);
+        const title = ok ? tx("Sent ✓") : tx("Transfer stopped");
+        // 3: which items went where
+        const names = t.request.items.map((i) => i.path.split("/").pop());
+        const what = names.slice(0, 5).join(", ") + (names.length > 5 ? tx(" and {0} more", [names.length - 5]) : "");
+        const where = [t.request.destination_connection, ...t.request.destination_path.split("/")].filter(Boolean).join(" › ");
+        const body = ok ? tx("{0}\n{1} file(s) are in {2}.", [what, t.files_done + t.skipped, where]) : tx("{0} to {1}.\n{2}", [what, where, plain(t.errors?.[0]?.replace(/^: /, "") ?? tx("Open Files to continue."))]);
+        // 19: a short end, with the two places to go from it
+        Alert.alert(title, body, [
+          { text: tx("See records"), onPress: () => { setTab("files"); show({ records: true }); } },
+          { text: tx("Open target"), onPress: () => { setTab("files"); show({ open: { conn: t.request.destination_connection, path: t.request.destination_path } }); } },
+          { text: tx("Close"), style: "cancel" },
+        ], { cancelable: true });
+        notify(title, body, !ok);
       }
     }, () => undefined);
   });
@@ -82,7 +90,8 @@ function Main() {
     <View style={{ flex: 1 }}>
       <Permissions />
       <View style={st.top}><Logo /></View>
-      {error ? <Pressable onPress={() => setError("")}><Text style={st.error}>{error}</Text></Pressable> : null}
+      {error ? <Pressable accessibilityRole="button" accessibilityLabel={tx("{0}. Close", [error])} onPress={() => setError("")}><Text style={st.error}>{error}   ✕</Text></Pressable> : null}
+      {error.includes(tx("Reconnect")) && tab !== "clouds" ? <Pressable accessibilityRole="button" onPress={() => { setError(""); setTab("clouds"); }}><Text style={[st.error, { fontWeight: "700", textDecorationLine: "underline" }]}>{tx("Reconnect")} ›</Text></Pressable> : null}
       <View style={{ flex: 1 }}>
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
         {tab === "phone" && <Phone role={me.role} onError={onError} />}
@@ -94,7 +103,7 @@ function Main() {
         {tabs.map(([t, label, icon]) => (
           <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)} style={[st.tab, tab === t && { borderTopColor: colors.sun }]}>
             <Image source={icon} style={{ width: 24, height: 24, tintColor: tab === t ? colors.sun : colors.muted }} />
-            <Text style={[st.tabLabel, tab === t && { color: colors.sun }]}>{label}</Text>
+            <Text style={[st.tabLabel, tab === t && { color: colors.sun }]}>{tx(label)}</Text>
           </Pressable>
         ))}
       </View>
@@ -102,7 +111,7 @@ function Main() {
   );
 }
 
-export default function App() {
+function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top", "bottom"]}>
@@ -121,3 +130,8 @@ const st = StyleSheet.create({
   tab: { flex: 1, alignItems: "center", paddingTop: 7, paddingBottom: 6, gap: 2, borderTopWidth: 2, borderTopColor: "transparent" },
   tabLabel: { fontSize: 12, color: colors.muted, fontWeight: "600" },
 });
+
+// A new language redraws everything.
+export default function Root() {
+  return <App key={useLang()} />;
+}

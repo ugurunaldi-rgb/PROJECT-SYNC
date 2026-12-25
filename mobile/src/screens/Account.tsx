@@ -1,9 +1,15 @@
-import { askNotifications, notificationsOn } from "../notify";
+import { errorLines } from "../errors";
+import * as ImagePicker from "expo-image-picker";
+import * as MailComposer from "expo-mail-composer";
+import { licences } from "../licences";
+import { appLang, setLang, tx } from "../i18n";
+import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
-import { AppState, Alert, Linking, ScrollView } from "react-native";
+import { AppState, Alert, Linking, Modal, Platform, ScrollView, Text } from "react-native";
 import Constants from "expo-constants";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
-import { Button, Card, ErrorText, Field, H2, Muted, Notice } from "../ui";
+import { Button, Card, ErrorText, Field, colors, H2, Muted, Notice } from "../ui";
 
 const roleLabel = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 
@@ -15,6 +21,10 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [delErr, setDelErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState(false);
+  const [legal, setLegal] = useState(false);
+  const [tell, setTellState] = useState<Tell>("all");
+  useEffect(() => { getTell().then(setTellState); }, []);
+  const [mail, setMailState] = useState(me.mail_tell ?? "never");
   useEffect(() => {
     const read = () => notificationsOn().then(setNotes);
     read();
@@ -22,15 +32,36 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
     return () => s.remove();
   }, []);
 
+  // 43: the version and the phone are filled in; the person writes what happened.
+  const report = () => {
+    const c = Platform.constants as { Model?: string; Release?: string };
+    const body = tx("What happened:\n\n\n---\nFlingSync {0}\n{1} {2}", [Constants.expoConfig?.version ?? "", c.Model ?? Platform.OS, c.Release ?? Platform.Version]) + "\n" + errorLines();
+    const subject = tx("Problem in FlingSync");
+    const link = () => Linking.openURL(`mailto:info@flingsync.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(onError);
+    // a mailto: link cannot carry a picture; the mail app's own window can
+    const write = async (picture: boolean) => {
+      try {
+        if (!(await MailComposer.isAvailableAsync())) return link();
+        let attachments: string[] = [];
+        if (picture) {
+          const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
+          if (r.canceled) return;
+          attachments = [r.assets[0]!.uri];
+        }
+        await MailComposer.composeAsync({ recipients: ["info@flingsync.com"], subject, body, attachments });
+      } catch (e) { onError(e); }
+    };
+    Alert.alert(tx("Report a problem"), tx("Add a screenshot?"), [{ text: tx("Without"), onPress: () => write(false) }, { text: tx("Choose a screenshot"), onPress: () => write(true) }], { cancelable: true });
+  };
   const change = async () => {
     try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); onChanged(); } catch (e) { onError(e); }
   };
   const signOut = async () => { await api.logout(); onSignedOut(); };
-  const del = () => Alert.alert("Delete your account?", me.org?.kind === "company"
-    ? "Your user is deleted. If you are the last user, the company account, its syncs and its cloud connections are deleted too. Files in your clouds are not touched."
-    : "Your account, syncs and cloud connections are deleted. Files in your clouds are not touched. This can't be undone.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Delete", style: "destructive", onPress: async () => {
+  const del = () => Alert.alert(tx("Delete your account?"), me.org?.kind === "company"
+    ? tx("Your user is deleted. If you are the last user, the company account, its syncs and its cloud connections are deleted too. Files in your clouds are not touched.")
+    : tx("Your account, syncs and cloud connections are deleted. Files in your clouds are not touched. This can't be undone."), [
+    { text: tx("Cancel"), style: "cancel" },
+    { text: tx("Delete"), style: "destructive", onPress: async () => {
       setBusy(true);
       setDelErr("");
       try { await api.deleteAccount(delPw); onSignedOut(); } catch (e) { setDelErr((e as Error).message); } finally { setBusy(false); }
@@ -40,34 +71,51 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
       <Card>
-        <H2>{me.org?.name ?? "My account"}</H2>
-        <Muted>{me.email} · {roleLabel[me.role]}</Muted>
-        {getServer() !== DEFAULT_SERVER && <Muted style={{ fontSize: 12 }}>Server: {getServer()}</Muted>}
-        <Button kind="secondary" title="Sign out" onPress={signOut} />
+        <H2>{me.org?.name ?? tx("My account")}</H2>
+        <Muted>{me.email} · {tx(roleLabel[me.role])}</Muted>
+        {getServer() !== DEFAULT_SERVER && <Muted style={{ fontSize: 12 }}>{tx("Server: {0}", [getServer()])}</Muted>}
+        <Button kind="secondary" title={tx("Sign out")} onPress={signOut} />
       </Card>
       <Card>
-        <H2>{me.no_password ? "Set a password" : "Change password"}</H2>
-        {me.no_password ? <Muted>You sign in with Google or Microsoft. With a password you can also sign in with your email.</Muted>
-          : <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />}
-        <Field label="New password (at least 12 characters)" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
-        {saved && <Notice text="Password saved" />}
-        <Button title="Save" onPress={change} disabled={(!me.no_password && !cur) || next.length < 12} />
+        <H2>{me.no_password ? tx("Set a password") : tx("Change password")}</H2>
+        {me.no_password ? <Muted>{tx("You sign in with Google or Microsoft. With a password you can also sign in with your email.")}</Muted>
+          : <Field label={tx("Current password")} value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />}
+        <Field label={tx("New password (at least 12 characters)")} value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
+        {saved && <Notice text={tx("Password saved")} />}
+        <Button title={tx("Save")} onPress={change} disabled={(!me.no_password && !cur) || next.length < 12} />
       </Card>
       <Card>
-        <H2>Notifications</H2>
-        <Muted>{notes ? "On. You are told when a transfer finishes or stops." : "Off."}</Muted>
-        <Button kind="secondary" title={notes ? "Open phone settings" : "Turn on notifications"} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
+        <H2>{tx("Notifications")}</H2>
+        <Muted>{notes ? tx("On. You are told when a transfer finishes or stops.") : tx("Off.")}</Muted>
+        <Button kind="secondary" title={notes ? tx("Open phone settings") : tx("Turn on notifications")} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
+        {notes && ([["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")]] as [Tell, string][]).map(([v, l]) => (
+          <Button key={v} small kind={tell === v ? "primary" : "secondary"} title={l} onPress={() => { setTellState(v); setTell(v).catch(onError); }} />
+        ))}
+        <Muted>{tx("Email, for transfers that run for more than a minute:")}</Muted>
+        {[["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")], ["never", tx("No email")]].map(([v, l]) => (
+          <Button key={"m" + v} small kind={mail === v ? "primary" : "secondary"} title={l} onPress={() => { setMailState(v); api.setMail(v).then(onChanged, onError); }} />
+        ))}
       </Card>
       <Card>
-        <H2>Delete account</H2>
-        <Muted>Permanently delete your FlingSync account. Enter your {me.no_password ? "email address" : "password"} to confirm.</Muted>
-        {me.no_password ? <Field label="Email" value={delPw} onChangeText={setDelPw} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
-          : <Field label="Password" value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />}
+        <H2>{tx("Delete account")}</H2>
+        <Muted>{tx("Permanently delete your FlingSync account. Enter your {0} to confirm.", [me.no_password ? tx("email address") : tx("password")])}</Muted>
+        {me.no_password ? <Field label={tx("Email")} value={delPw} onChangeText={setDelPw} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
+          : <Field label={tx("Password")} value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />}
         <ErrorText text={delErr} />
-        <Button kind="danger" title="Delete my account" onPress={del} disabled={!delPw} busy={busy} />
+        <Button kind="danger" title={tx("Delete my account")} onPress={del} disabled={!delPw} busy={busy} />
       </Card>
-      <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
-      <Muted style={{ textAlign: "center", fontSize: 12 }}>FlingSync {Constants.expoConfig?.version ?? ""}</Muted>
+      <Card>
+        <H2>{tx("About")}</H2>
+        <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? tx(" (build {0})", [Constants.expoConfig.android.versionCode]) : ""}</Muted>
+        <Button kind="secondary" title={tx("Terms of use")} onPress={() => Alert.alert(tx("Terms of use"), tx("FlingSync is a transfer platform; it does not keep the contents of files, only records such as names, paths and sizes. I am responsible for what I move or delete. Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected."))} />
+        <Button kind="secondary" title={tx("Privacy policy")} onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
+        <Button kind="secondary" title={appLang() === "tr" ? "Language: English" : "Dil: Türkçe"} onPress={() => setLang(appLang() === "tr" ? "en" : "tr")} />
+        <Button kind="secondary" title={tx("Open source licences")} onPress={() => setLegal(true)} />
+        {legal && <Modal animationType="slide" onRequestClose={() => setLegal(false)}><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}><Button small kind="secondary" title={tx("Close")} onPress={() => setLegal(false)} /><Text selectable style={{ color: colors.muted, fontSize: 13 }}>{licences}</Text></ScrollView></SafeAreaView></Modal>}
+        <Button kind="secondary" title={tx("Errors")} onPress={() => Alert.alert(tx("Errors"), errorLines() || tx("No errors recorded."))} />
+        <Button kind="secondary" title={tx("Report a problem")} onPress={report} />
+        <Button kind="secondary" title={tx("Contact: info@flingsync.com")} onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />
+      </Card>
     </ScrollView>
   );
 }

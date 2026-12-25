@@ -1,3 +1,4 @@
+import { tx } from "../i18n";
 import * as SecureStore from "expo-secure-store";
 import { Directory } from "expo-file-system";
 import { useEffect, useState } from "react";
@@ -28,19 +29,19 @@ export default function Permissions() {
     <Modal animationType="slide" onRequestClose={done}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-          <H1>Permissions</H1>
-          <Muted>You decide. Each one can also be changed later.</Muted>
+          <H1>{tx("Permissions")}</H1>
+          <Muted>{tx("You decide. Each one can also be changed later.")}</Muted>
           <Card>
-            <H2>Notifications</H2>
-            <Muted>Tells you when a transfer finishes or stops.</Muted>
-            <Button title={notes ? "Allowed ✓" : notes === false ? "Not allowed (phone settings)" : "Allow notifications"} disabled={!!notes} onPress={() => askNotifications(notes === false).then(setNotes)} />
+            <H2>{tx("Notifications")}</H2>
+            <Muted>{tx("Tells you when a transfer finishes or stops.")}</Muted>
+            <Button title={notes ? tx("Allowed ✓") : notes === false ? tx("Not allowed (phone settings)") : tx("Allow notifications")} disabled={!!notes} onPress={() => askNotifications(notes === false).then(setNotes)} />
           </Card>
           <Card>
-            <H2>Files on this phone</H2>
-            <Muted>Choose a folder FlingSync may tidy up and send from. It sees only the folders you choose.</Muted>
-            <Button kind="secondary" title={folder ? `${folder} ✓ Add another` : "Choose a folder"} onPress={pickFolder} />
+            <H2>{tx("Files on this phone")}</H2>
+            <Muted>{tx("Choose a folder FlingSync may tidy up and send from. It sees only the folders you choose.")}</Muted>
+            <Button kind="secondary" title={folder ? tx("{0} ✓ Add another", [folder]) : tx("Choose a folder")} onPress={pickFolder} />
           </Card>
-          <Button title="Continue" onPress={done} />
+          <Button title={tx("Continue")} onPress={done} />
         </ScrollView>
       </SafeAreaView>
     </Modal>
