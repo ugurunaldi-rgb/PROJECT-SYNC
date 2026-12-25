@@ -34,6 +34,13 @@ func TestSearchAndLink(t *testing.T) {
 	if got, err := s.Search(ctx, "Belgeler", "fatura", 10); err != nil || len(got) != 1 {
 		t.Fatalf("in one folder = %+v, %v", got, err)
 	}
+	// Camera names have no spaces: Drive's own search does not find the middle.
+	if _, err := s.Put(ctx, "Foto/IMG_20250101_tatil.jpg", strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Search(ctx, "", "tatil", 10); err != nil || len(got) != 1 || got[0].Path != "Foto/IMG_20250101_tatil.jpg" {
+		t.Fatalf("middle of a name = %+v, %v", got, err)
+	}
 	l, err := s.CreateLink(ctx, "Belgeler", true, time.Now())
 	if err != nil || l.URL == "" || l.ID == "" || len(srv.Public) != 1 {
 		t.Fatalf("link = %+v, %v", l, err)

@@ -30,6 +30,9 @@ type Connection struct {
 	// they are limited to ("" = whole connection).
 	Access string `json:"access,omitempty"`
 	Root   string `json:"root,omitempty"`
+	// Trash: deleted files can be got back, so deleting, moving and new
+	// folders are offered.
+	Trash bool `json:"trash,omitempty"`
 }
 
 func view(c pgstate.Connection, usedBy []string) Connection {
@@ -88,6 +91,7 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		v := view(c, used[c.ID])
 		v.Access = pgstate.AccessWrite
+		v.Trash = connections.Trashes(c.Kind)
 		if !admin {
 			a, ok := rights[c.ID]
 			if !ok {

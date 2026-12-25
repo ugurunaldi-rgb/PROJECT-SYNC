@@ -179,7 +179,7 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "these look like one file seen through two connections, so nothing was deleted")
 		return
 	}
-	synced, err := s.syncsDeletions(r.Context(), in.Remove)
+	synced, err := s.syncsDeletions(r.Context(), in.Remove, false)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -226,7 +226,8 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 // syncsDeletions reports whether deleting at p could make a sync delete
 // elsewhere: p lies in a side of a two-way sync, or in the source of one that
 // mirrors deletions. Paused syncs count, they can be switched on again.
-func (s *Server) syncsDeletions(ctx context.Context, p place) (bool, error) {
+// dir: p is a folder, so a synced folder inside it counts too.
+func (s *Server) syncsDeletions(ctx context.Context, p place, dir bool) (bool, error) {
 	c, err := s.DB.ConnectionByName(ctx, p.Connection)
 	if err != nil {
 		return false, err
@@ -240,7 +241,7 @@ func (s *Server) syncsDeletions(ctx context.Context, p place) (bool, error) {
 			return false
 		}
 		folder, ok := connections.FolderOf(c.Kind, uri)
-		return !ok || within(folder, p.Path) // an address we cannot read: assume it is inside
+		return !ok || within(folder, p.Path) || dir && within(p.Path, folder) // an address we cannot read: assume it is inside
 	}
 	for _, x := range pairs {
 		both := x.Mode == pgstate.ModeBisync

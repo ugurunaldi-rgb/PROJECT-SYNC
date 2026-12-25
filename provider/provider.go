@@ -73,6 +73,11 @@ type ChangeSet struct {
 	Reset   bool // token invalid: caller must do a full rescan
 }
 
+// FolderMaker is a provider with real folders that can make an empty one.
+type FolderMaker interface {
+	MakeFolder(ctx context.Context, path string) error
+}
+
 type Provider interface {
 	Capabilities() Caps
 	// List returns objects recursively under path ("" = everything), one page at a time.

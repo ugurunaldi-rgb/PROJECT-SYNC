@@ -418,6 +418,11 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	return s.rpc(ctx, "/files/create_folder_v2", map[string]any{"path": s.full(p), "autorename": false}, nil)
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	in := map[string]string{"path": s.full(p)}
 	if ifMatch != "" {

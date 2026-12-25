@@ -91,6 +91,9 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Move && !s.mayRemove(w, r, in.SrcConn, in.Items) {
+		return
+	}
 	if !s.fits(w, r, 1) {
 		return
 	}
