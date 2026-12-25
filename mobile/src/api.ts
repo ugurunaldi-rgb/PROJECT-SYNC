@@ -58,7 +58,7 @@ export interface TransferItem { path: string; dir: boolean }
 export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; mail?: boolean }
 export interface Transfer {
   id: string;
-  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
   state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
   files: number; files_done: number; skipped: number; bytes: number; bytes_done: number;
   current?: string; errors?: string[]; started: string; finished?: string;

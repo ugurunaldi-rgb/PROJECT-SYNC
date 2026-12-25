@@ -258,7 +258,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const show = (c: Connection) => setSide((s) => (s.from.conn === c.name ? s : { from: topOf(c), to: s.to?.conn === c.name ? target(conns!, c.name, s.from.conn) : s.to }));
   const toggle = (p: string) => setTicked((x) => { const n = new Map(x), e = f.entries?.find((y) => y.path === p); if (!n.delete(p) && e) n.set(p, e); return n; });
   // What is inside a ticked folder goes with the folder, not a second time.
-  const picked = [...ticked.values()].filter((e) => ![...ticked.values()].some((d) => d.dir && e.path.startsWith(d.path + "/")));
+  const picked = useMemo(() => {
+    const folders = [...ticked.values()].filter((d) => d.dir).map((d) => d.path + "/"); // few, so ticking stays instant
+    return [...ticked.values()].filter((e) => !folders.some((d) => e.path.startsWith(d)));
+  }, [ticked]);
   // Two with one name would be written over each other at the destination.
   const twins = new Set(picked.map((e) => e.name.toLowerCase())).size < picked.length;
   const here = (f.entries ?? []).filter((e) => ticked.has(e.path)).length;
@@ -294,24 +297,35 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const ask = async (options: TransferOptions = {}) => {
     if (!to || busy.current) return;
     if (!conns?.some((c) => c.trash)) return move(options);
+    busy.current = true;
+    setStarting(true);
     let taken: string[] = [];
     try {
-      const there = new Set((await api.browse(to.conn, to.path)).entries.filter((e) => !e.dir).map((e) => e.name));
-      taken = picked.filter((e) => !e.dir && there.has(e.name)).map((e) => e.name);
+      for (const l of targets) { // "Replace" acts on every target, so each is looked at
+        const there = new Set((await api.browse(l.conn, l.path)).entries.filter((e) => !e.dir).map((e) => e.name));
+        taken.push(...picked.filter((e) => !e.dir && there.has(e.name) && !taken.includes(e.name)).map((e) => e.name));
+      }
     } catch { /* cannot look: both are kept */ }
+    busy.current = false;
+    setStarting(false);
     if (!taken.length) return move(options);
-    Alert.alert(`Already there: ${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""}`, "What should happen to these names?", [
+    const forGood = targets.some((l) => !connOf(l.conn)?.trash);
+    Alert.alert(`Already there: ${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""}`, "What should happen to these names?" + (forGood ? " Replaced files cannot be got back in this cloud." : ""), [
       { text: "Keep both", onPress: () => move(options) },
       { text: "Skip", onPress: () => move({ ...options, conflict: "skip" }) },
       { text: "Replace", style: "destructive", onPress: () => move({ ...options, conflict: "overwrite" }) },
     ], { cancelable: true });
   };
-  const moveAway = () => Alert.alert(`Move ${picked.length} item(s)?`, `After each copy arrives, the original goes to the recycle bin of ${from.conn}.`, [
+  const moveAway = () => Alert.alert(`Move ${picked.length} item(s)?`, `After each copy arrives, the original goes to the recycle bin of ${from.conn}. Skipped files, Google documents and empty folders stay where they are.`, [
     { text: "Cancel", style: "cancel" }, { text: "Move", style: "destructive", onPress: () => ask({ move: true }) },
   ]);
   const erase = () => Alert.alert(`Delete ${picked.length} file(s) from ${from.conn}?`, "They go to that cloud's recycle bin.", [
     { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: async () => {
-      try { await api.deleteFiles(from.conn, picked.map((e) => e.path)); setTicked(new Map()); }
+      try {
+        const paths = picked.map((e) => e.path);
+        for (let i = 0; i < paths.length; i += 100) await api.deleteFiles(from.conn, paths.slice(i, i + 100));
+        setTicked(new Map());
+      }
       catch (e) { onError(e); }
       f.load(true);
     } },
@@ -321,7 +335,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // where it stopped.
   const resume = (t: Transfer) => {
     const r = t.request;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: r.conflict, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
   };
 
   // Press and hold a row, then drag it down onto "To here".
@@ -518,7 +532,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               {conns.some((c) => c.trash) && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{mail ? "☑" : "☐"} Email me when it is done</Text></Pressable>}
-              {cur?.trash && cur.access !== "read" && ready && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>Move instead</Text></Pressable>}
+              {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>Move instead</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && picked.every((e) => !e.dir) && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>Delete</Text></Pressable>}
             </View>
           )}
