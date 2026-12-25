@@ -142,7 +142,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
       }),
       (pct, done) => setSending({ done, of: files.length, pct }),
       // inside folders one at a time: two uploads making one new folder could make two of it
-      files.some((x) => x.rel.includes("/")) ? 1 : 3);
+      files.some((x) => x.rel.includes("/")) ? 1 : 3, (x) => x.rel);
     if (failed.length) {
       const why = failed.slice(0, 3).map((x) => `${x.item.rel}: ${plain(x.error.message)}`).join("\n");
       Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent.\n{2}", [done, files.length, why]), [

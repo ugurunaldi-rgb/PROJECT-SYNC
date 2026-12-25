@@ -82,8 +82,8 @@ type Options struct {
 	MaxDeletePercent float64
 	Workers          int          // parallel transfers, at most 4 of big files; <=0 means 4
 	Slots            *slots.Slots // shared with other runs: files copied at one time; nil = no limit
-	// Progress is told how many of the files to copy are done; it may be
-	// called from several copies at once.
+	// Progress is told how many bytes of what is to be copied are done; it
+	// may be called from several copies at once.
 	Progress func(done, total int)
 	OnEvent  func(action, key string)
 	State    State // nil = ManifestState in the destination
@@ -553,7 +553,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	cp := newCheckpoints(state)
 	left := budget{max: opts.MaxBytes}
 	limited := false
-	step := opts.steps(len(plan.Copy))
+	step := opts.steps(plan.Copy)
 	for _, c := range plan.Copy {
 		sem <- struct{}{}
 		mu.Lock()
@@ -566,8 +566,8 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 		}
 		wg.Add(1)
 		go func(c Copy) {
-			defer step()
 			defer wg.Done()
+			defer step(c.Object.Size)
 			defer func() { <-sem }()
 			out, sum, err := copyOne(ctx, share, src, dst, c.Object)
 			mu.Lock()
@@ -653,11 +653,17 @@ func (c *checkpoints) add(ctx context.Context, key string, r Record) {
 }
 
 // steps starts the count of a run and returns what one finished file calls.
-func (o Options) steps(total int) func() {
+// Progress is in bytes, so one large file counts for what it is.
+func (o Options) steps(copies []Copy) func(size int64) {
 	if o.Progress == nil {
-		return func() {}
+		return func(int64) {}
 	}
-	o.Progress(0, total)
+	weight := func(size int64) int64 { return max(size, 1) }
+	var total int64
+	for _, c := range copies {
+		total += weight(c.Object.Size)
+	}
+	o.Progress(0, int(total))
 	var done atomic.Int64
-	return func() { o.Progress(int(done.Add(1)), total) }
+	return func(size int64) { o.Progress(int(done.Add(weight(size))), int(total)) }
 }

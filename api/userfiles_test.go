@@ -128,3 +128,22 @@ func TestPairOnly(t *testing.T) {
 		t.Fatalf("outside the folder: %d %v", code, out)
 	}
 }
+
+// A form that does not know the choice (the website's) keeps it on saving, and
+// changing it makes the next run look at everything again.
+func TestPairOnlyKeptAndCursorDropped(t *testing.T) {
+	srv := setup(t)
+	boss, _ := newAccount(t, srv, "company")
+	upload(t, boss, "files/a", "x.txt")
+	pair := map[string]any{"name": "p", "source_folder": "files/a", "source_connection": "drive",
+		"destination_folder": "files/b", "destination_connection": "drive", "enabled": true, "only": []string{"x.txt"}}
+	_, made := boss.do("POST", "/api/v1/pairs", pair)
+	delete(pair, "only")
+	if code, out := boss.do("PUT", "/api/v1/pairs/p", pair); code != 200 || fmt.Sprint(out["only"]) != "[x.txt]" {
+		t.Fatalf("saved without the choice: %d %v (made %v)", code, out, made)
+	}
+	pair["only"] = []string{}
+	if code, out := boss.do("PUT", "/api/v1/pairs/p", pair); code != 200 || out["only"] != nil {
+		t.Fatalf("everything chosen: %d %v", code, out)
+	}
+}

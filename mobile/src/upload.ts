@@ -53,7 +53,9 @@ async function serverBack() {
 // dropped is sent again when the server is back; what still fails is handed back.
 export async function sendMany<T>(items: T[], size: (t: T) => number,
   one: (t: T, progress: (bytes: number) => void) => Promise<{ status: number; body: string }>,
-  onProgress: (pct: number, done: number) => void, lanes = 3) {
+  onProgress: (pct: number, done: number) => void, lanes = 3, name?: (t: T) => string) {
+  // two files of one name would be written over each other if sent together
+  if (name && new Set(items.map((t) => name(t).toLowerCase())).size < items.length) lanes = 1;
   const total = items.reduce((n, t) => n + size(t), 0);
   const sent = items.map(() => 0);
   let done = 0;

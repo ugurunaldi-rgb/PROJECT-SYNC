@@ -14,7 +14,7 @@ const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hou
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
 const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? tx("Manual only")
-  : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString()])
+  : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString(locale())])
   : p.cron
   ? tx(every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? tx("schedule: {0}", [stripTZ(p.cron!)]))
   : tx(every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? tx("every {0} min", [Math.round(p.every_seconds! / 60)]));
@@ -163,7 +163,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               </View>
               <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {tx(p.mode === "bisync" ? "two-way" : "one-way")} · {p.enabled ? everyLabel(p) : tx("paused")}{p.enabled && p.next_run_at ? tx(" · next: {0}", [new Date(p.next_run_at).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })]) : ""}</Muted>
               {p.active === "running" && p.progress !== undefined && <View style={{ gap: 4 }}><Progress pct={p.progress} /><Muted style={{ fontSize: 12 }}>{p.progress}%</Muted></View>}
-              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString("en-US")])}</Muted>}
+              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString(locale())])}</Muted>}
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>

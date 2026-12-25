@@ -130,7 +130,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	sem := make(chan struct{}, workers)
 	left := budget{max: opts.MaxBytes}
 	limited := false
-	step := opts.steps(len(res.Plan.Copy))
+	step := opts.steps(res.Plan.Copy)
 	for _, c := range res.Plan.Copy {
 		sem <- struct{}{}
 		mu.Lock()
@@ -143,8 +143,8 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 		}
 		wg.Add(1)
 		go func(c Copy) {
-			defer step()
 			defer wg.Done()
+			defer step(c.Object.Size)
 			defer func() { <-sem }()
 			from, to := src, dst
 			if c.Reverse {

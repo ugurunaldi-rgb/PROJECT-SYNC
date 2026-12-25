@@ -405,7 +405,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
         onProgress: ({ bytesSent }) => progress(bytesSent),
       }),
-      (pct) => setUpload({ name, pct }));
+      (pct) => setUpload({ name, pct }), 3, (a) => a.name);
     if (failed.length) {
       // Which and why, and only those are sent again.
       const why = failed.slice(0, 3).map((x) => `${x.item.name}: ${plain(x.error.message)}`).join("\n");
@@ -441,7 +441,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       }
       await file.copy(folder);
       Alert.alert(tx("Saved ✓"), tx("{0} is in the folder you chose.", [file.name]));
-    } catch (err) { onError(err); }
+    } catch (err) {
+      onError(/already exists/i.test((err as Error).message) ? new Error(tx("A file with this name is already in that folder.")) : err);
+    }
   };
   const fetching = useRef(false); // Android refuses a second share while one is open
   const download = async (e: Entry) => {

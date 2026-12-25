@@ -186,3 +186,10 @@ func (db *DB) SetProgress(ctx context.Context, id int64, percent *int) error {
 	_, err := db.pool.Exec(ctx, "UPDATE sync_pairs SET progress = $2 WHERE id = $1", id, percent)
 	return err
 }
+
+// DropCursors forgets where a pair's change feeds were, so the next run lists
+// everything.
+func (db *DB) DropCursors(ctx context.Context, id int64) error {
+	_, err := db.pool.Exec(ctx, "DELETE FROM cursors WHERE pair_id = $1", id)
+	return err
+}

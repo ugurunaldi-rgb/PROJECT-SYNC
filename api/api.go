@@ -37,6 +37,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -492,7 +493,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) update(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.pair(w, r); !ok {
+	old, ok := s.pair(w, r)
+	if !ok {
 		return
 	}
 	p, ok := decode(w, r)
@@ -509,12 +511,21 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	if !s.pairFolders(w, r, &p) {
 		return
 	}
+	if p.Only == nil { // a form that does not know the choice leaves it as it was
+		p.Only = old.Only
+	}
 	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.audit1(r, "pair.update", p.Name)
+	if !slices.Equal(old.Only, c.Only) { // newly chosen files are not in the change feed
+		if err := s.DB.DropCursors(r.Context(), old.ID); err != nil {
+			s.internal(w, err)
+			return
+		}
+	}
 	s.save(w, r, c, http.StatusOK)
 }
 

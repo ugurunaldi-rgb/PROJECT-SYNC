@@ -688,7 +688,7 @@ func removeOriginal(ctx context.Context, dst statter, key string, f file, before
 	}
 	if err == nil {
 		var now provider.Object
-		if now, err = f.src.Stat(ctx, f.srcKey); err == nil && (now.ETag != before.ETag || now.Size != before.Size) {
+		if now, err = f.src.Stat(ctx, f.srcKey); err == nil && changed(before, now) {
 			err = errors.New("it was changed while it was being copied")
 		}
 		if err == nil {
@@ -699,6 +699,21 @@ func removeOriginal(ctx context.Context, dst statter, key string, f file, before
 		return fmt.Errorf("copied, but the original was not removed: %w", err)
 	}
 	return nil
+}
+
+// changed reports whether a file's content may have changed between two looks.
+// A content hash or the time of change says so where there is one; a version
+// number (Google Drive) also moves when nothing in the file did.
+func changed(a, b provider.Object) bool {
+	if a.Size != b.Size || !a.ModTime.Equal(b.ModTime) {
+		return true
+	}
+	for t, h := range a.Hashes {
+		if other := b.Hashes[t]; h != "" && other != "" {
+			return h != other
+		}
+	}
+	return a.ModTime.IsZero() && a.ETag != b.ETag
 }
 
 // sameFile reports whether two looks, through two connections, saw one file.
