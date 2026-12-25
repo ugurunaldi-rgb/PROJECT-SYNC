@@ -368,6 +368,9 @@ export const api = {
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  nextcloudStart: (name: string, address: string) =>
+    call<{ url: string; handle: string }>("POST", "/connections/nextcloud/start", { name, address }),
+  nextcloudPoll: (handle: string) => call<{ done: boolean }>("POST", "/connections/nextcloud/poll", { handle }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
   startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),

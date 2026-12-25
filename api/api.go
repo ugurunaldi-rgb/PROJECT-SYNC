@@ -292,6 +292,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
+	api.Handle("POST /api/v1/connections/nextcloud/start", s.need(auth.Manage, s.nextcloudStart))
+	api.Handle("POST /api/v1/connections/nextcloud/poll", s.need(auth.Manage, s.nextcloudPoll))
 	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Operate, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
