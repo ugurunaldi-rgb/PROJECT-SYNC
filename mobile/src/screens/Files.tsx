@@ -1,3 +1,4 @@
+import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
@@ -136,7 +137,7 @@ function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synce
           <Line t={t} conns={conns} size={28} />
           {ended[t.state] && (
             <>
-              <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => x.replace(/^: /, "")).join("\n") || (t.state === "canceled" ? "Stopped by you." : "It stopped before all files were copied.")}</Muted>
+              <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => plain(x.replace(/^: /, ""))).join("\n") || (t.state === "canceled" ? "Stopped by you." : "It stopped before all files were copied.")}</Muted>
               {onContinue && !synced.has(t.id) && <Button small kind="secondary" title="Continue where it stopped" onPress={() => onContinue(t)} />}
             </>
           )}
@@ -182,7 +183,7 @@ const Row = memo(function Row({ item, on, operate, on_ }: { item: Entry; on: boo
       </View>
     </View>
   );
-});
+}, (a, b) => a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -227,9 +228,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useLive(["connections"], loadConns);
   // 29: what syncs copied belongs in the same list.
   const [synced, setSynced] = useState<Transfer[]>([]);
-  const loadSynced = useCallback(() => api.record("").then((r) => setSynced(r.transfers.filter((t) => t.kind === "sync")), () => undefined), []);
+  const loadSynced = useCallback(() => api.record("").then((r) => setSynced(r.transfers.filter((t) => t.kind === "sync" && t.finished)), () => undefined), []);
   useEffect(() => { loadSynced(); }, [loadSynced]);
-  useLive(["pairs", "transfers"], loadSynced);
+  useLive(["pairs"], loadSynced);
   useLive(["transfers"], () => { poll(); f.load(true); });
   const running = transfers.filter((t) => !t.finished);
   const active = running.length > 0;
@@ -246,19 +247,22 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const open = (path: string) => setSide((s) => ({ ...s, from: { conn: s.from.conn, path } }));
   // Back: clear the ticks, then up a folder, then the screen before.
   useBack(() => {
-    if (ticked.size) setTicked(new Map());
-    else if (from.path !== root) open(parent(from.path));
+    if (from.path !== root) open(parent(from.path));
+    else if (ticked.size) setTicked(new Map());
     else return false;
     return true;
   }, [ticked, from.path, root]);
   // Picking the target cloud as the source swaps the two sides.
   const show = (c: Connection) => setSide((s) => (s.from.conn === c.name ? s : { from: topOf(c), to: s.to?.conn === c.name ? target(conns!, c.name, s.from.conn) : s.to }));
   const toggle = (p: string) => setTicked((x) => { const n = new Map(x), e = f.entries?.find((y) => y.path === p); if (!n.delete(p) && e) n.set(p, e); return n; });
-  const picked = [...ticked.values()];
+  // What is inside a ticked folder goes with the folder, not a second time.
+  const picked = [...ticked.values()].filter((e) => ![...ticked.values()].some((d) => d.dir && e.path.startsWith(d.path + "/")));
+  // Two with one name would be written over each other at the destination.
+  const twins = new Set(picked.map((e) => e.name.toLowerCase())).size < picked.length;
   const here = (f.entries ?? []).filter((e) => ticked.has(e.path)).length;
   const targets = [to, also].filter((l): l is Loc => !!l);
   const same = !!also && !!to && also.conn === to.conn && also.path === to.path;
-  const ready = picked.length > 0 && !!to && !same && targets.every((l) => canLand(l, connOf(l.conn)) && isMove(picked, from, l));
+  const ready = picked.length > 0 && !twins && !!to && !same && targets.every((l) => canLand(l, connOf(l.conn)) && isMove(picked, from, l));
   // A second place goes away when its cloud does, or becomes the source's.
   useEffect(() => { if (also && conns && (also.conn === from.conn || !conns.some((c) => c.name === also.conn))) setAlso(null); }, [also, conns, from.conn]);
 
@@ -338,10 +342,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         done++;
       } catch (e) {
         // The reason stays up until answered; "Continue" starts at the file that stopped.
-        Alert.alert("Upload stopped", `${done} of ${files.length} sent. ${a.name}: ${(e as Error).message}`, [
+        Alert.alert("Upload stopped", `${done} of ${files.length} sent. ${a.name}: ${plain((e as Error).message)}`, [
           { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => sendFiles(conn, folder, files.slice(done)) },
         ]);
-        notify("Upload stopped", `${a.name}: ${(e as Error).message}`);
+        notify("Upload stopped", `${a.name}: ${plain((e as Error).message)}`, true);
         break;
       }
     }
@@ -472,7 +476,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </Pressable>
           ) : <Button kind="secondary" title="Choose a cloud" onPress={onConnect} />}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>Connect a second cloud to copy files there.</Text></Pressable>
-            : <Text style={st.small}>{drag ? "Drop them here." : !count ? "Tick a folder or file above." : ready ? "The originals stay where they are." : "Choose another folder to put them in."}</Text>}
+            : <Text style={st.small}>{twins ? "Two of the ticked items have the same name. Copy them one at a time." : drag ? "Drop them here." : !count ? "Tick a folder or file above." : ready ? "The originals stay where they are." : "Choose another folder to put them in."}</Text>}
           {also ? (
             <View style={ui.row}>
               <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setChoosing("also")}><Text style={st.small} numberOfLines={1}>Also to {[also.conn, ...also.path.split("/")].filter(Boolean).join(" › ")}</Text></Pressable>

@@ -1,3 +1,4 @@
+import { plain } from "./src/plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -21,13 +22,6 @@ const tabs: [Tab, string, number][] = [
   ["clouds", "Clouds", require("./assets/tab-clouds.png")],
   ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["account", "Account", require("./assets/tab-account.png")],
 ];
-
-// The person never sees the machine's own words.
-function plain(m: string) {
-  if (/invalid_grant|token.*expired|expired.*token|sign-in failed|unauthorized_client/i.test(m)) return "The sign-in to this cloud has ended. Open Clouds and tap Reconnect.";
-  if (/dial tcp|i\/o timeout|deadline exceeded|connection (reset|refused)|EOF|retryable|\bHTTP 5\d\d\b|Get "http|Post "http/i.test(m)) return "The cloud did not answer. Try again in a moment.";
-  return m;
-}
 
 function Main() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = starting

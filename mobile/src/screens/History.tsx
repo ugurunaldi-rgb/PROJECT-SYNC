@@ -1,3 +1,4 @@
+import { plain } from "../plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Sharing from "expo-sharing";
@@ -23,7 +24,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
   const [openId, setOpenId] = useState("");
   const latest = useRef(0); // answers to older questions are dropped
   // Errors show here: the app's own line is behind this window.
-  const failed = useCallback((e: unknown) => { setError((e as Error).message); onError(e); }, [onError]);
+  const failed = useCallback((e: unknown) => { setError(plain((e as Error).message)); onError(e); }, [onError]);
   useEffect(() => {
     const n = ++latest.current;
     setPage(null);

@@ -1,3 +1,4 @@
+import { plain } from "../plain";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
@@ -149,7 +150,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               </View>
               <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? "two-way" : "one-way"} · {p.enabled ? everyLabel(p) : "paused"}</Muted>
               {p.last_synced_at && <Muted style={{ fontSize: 12 }}>Last run {new Date(p.last_synced_at).toLocaleString("en-US")}</Muted>}
-              {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{p.last_error}</Text> : null}
+              {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <Button small kind="secondary" title="Run now" onPress={() => act(() => api.runPair(p.name), "Sync queued")} />

@@ -1,3 +1,4 @@
+import { plain } from "../plain";
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,7 +17,7 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
     if (q.trim().length < 2 || busy) return;
     setBusy(true);
     setError("");
-    try { setFound(await api.search(q.trim())); } catch (e) { setError((e as Error).message); }
+    try { setFound(await api.search(q.trim())); } catch (e) { setError(plain((e as Error).message)); }
     setBusy(false);
   };
   return (

@@ -1,3 +1,4 @@
+import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
@@ -137,10 +138,10 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
       } catch (e) {
         // The reason stays up until answered; "Continue" starts at the file that stopped.
         const rest = files.slice(done);
-        Alert.alert("Sending stopped", `${done} of ${files.length} sent. ${name}: ${(e as Error).message}`, [
+        Alert.alert("Sending stopped", `${done} of ${files.length} sent. ${name}: ${plain((e as Error).message)}`, [
           { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => send(to, rest) },
         ]);
-        notify("Sending stopped", `${name}: ${(e as Error).message}`);
+        notify("Sending stopped", `${name}: ${plain((e as Error).message)}`, true);
         break;
       }
     }

@@ -1,3 +1,4 @@
+import { plain } from "./plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { api, services, type Connection, type Entry } from "./api";
@@ -29,7 +30,7 @@ export function useFolder({ conn, path }: Loc, onError: (e: unknown) => void) {
       if (id !== last.current) return;
       onError(e);
       setEntries((x) => (quiet && x ? x : [])); // a failed reload keeps what is there
-      setError((e as Error).message);
+      setError(plain((e as Error).message));
     }
   }, [conn, path, onError]);
   useEffect(() => { load(); }, [load]);
