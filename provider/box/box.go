@@ -553,6 +553,12 @@ func (s *Store) chunked(ctx context.Context, pid, name, fileID string, r io.Read
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.folderID(ctx, s.full(p), true)
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	it, _, err := s.lookup(ctx, p)
 	if err != nil {

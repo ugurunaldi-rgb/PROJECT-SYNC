@@ -446,6 +446,12 @@ func (s *Store) cancel(uploadURL string) {
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.ensureFolder(ctx, s.full(p))
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return s.call(ctx, http.MethodDelete, s.itemURL(s.full(p)), nil, map[string]string{"If-Match": ifMatch}, nil)
 }
