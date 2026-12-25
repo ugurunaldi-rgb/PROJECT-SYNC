@@ -1,8 +1,8 @@
-import { Looks, useLook, type Look } from "../view";
+import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
@@ -174,7 +174,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string }) {
   return (
     <View style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
@@ -185,7 +185,9 @@ const Row = memo(function Row({ item, on, operate, on_, look }: { item: Entry; o
         )}
         <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
-          <Glyph dir={item.dir} />
+          {!item.dir && look !== "small" && /\.(jpe?g|png|gif)$/i.test(item.name) && item.size <= 12 * 1024 * 1024
+            ? <Image source={{ uri: api.thumbURL(conn, item.path), headers: authHeaders() }} style={{ width: thumb[look], height: thumb[look], borderRadius: 6 }} />
+            : <Glyph dir={item.dir} />}
           <View style={{ flex: 1, paddingVertical: look === "large" ? 18 : 0 }}>
             <Text style={[bs.itemName, look === "large" && { fontSize: 18 }]} numberOfLines={look === "small" ? 1 : 2}>{item.name}</Text>
             {look === "detail" && !!item.modified && <Text style={st.size}>{new Date(item.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</Text>}
@@ -196,7 +198,7 @@ const Row = memo(function Row({ item, on, operate, on_, look }: { item: Entry; o
       </View>
     </View>
   );
-}, (a, b) => a.look === b.look && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -535,7 +537,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row look={look} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>

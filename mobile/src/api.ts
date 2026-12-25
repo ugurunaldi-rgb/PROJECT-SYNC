@@ -196,6 +196,7 @@ export const api = {
   newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
+  thumbURL: (conn: string, path: string) => url(`${c(conn)}/thumb?path=${encodeURIComponent(path)}`),
   downloadURL: (conn: string, path: string) => url(`${c(conn)}/download?path=${encodeURIComponent(path)}`),
   pairs: () => call<Pair[]>("GET", "/pairs"),
   createPair: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
