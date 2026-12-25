@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -62,5 +63,46 @@ func TestSameName(t *testing.T) {
 		if has := exists(t, m, "b", "d/f (2).txt"); has != (want.second != "") {
 			t.Errorf("%q: second file exists = %v", conflict, has)
 		}
+	}
+}
+
+// Two connections to one account show the same file: replacing it with itself
+// and then removing "the original" would leave nothing.
+func TestMoveOntoItself(t *testing.T) {
+	m, c, _ := setup()
+	c["b"] = c["a"]
+	put(t, c["a"], "x/f.txt", "only copy")
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "x", Move: true, Conflict: "overwrite",
+		Items: []Item{{Path: "x/f.txt"}}}, "u@example.com")
+	if err == nil {
+		wait(t, m, st.ID)
+	}
+	if !exists(t, m, "a", "x/f.txt") {
+		t.Fatal("the only copy is gone")
+	}
+}
+
+// One original already gone (an interrupted move started again): the rest goes on.
+func TestMoveGoesOnWithoutAMissingFile(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "here.txt", "h")
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "d", Move: true,
+		Items: []Item{{Path: "gone.txt"}, {Path: "here.txt"}}}, "u@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, m, st.ID)
+	if !exists(t, m, "b", "d/here.txt") || exists(t, m, "a", "here.txt") {
+		t.Fatal("the file that was there did not move")
+	}
+}
+
+func TestSameNamedItemsAreRefused(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "1/f.txt", "one")
+	put(t, c["a"], "2/F.txt", "two")
+	if _, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b",
+		Items: []Item{{Path: "1/f.txt"}, {Path: "2/F.txt"}}}, "u@example.com"); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -82,7 +82,7 @@ func (m *Mailer) TransferEnded(st transfer.Status) error {
 
 // movedText is the body after a move: the originals are not where they were.
 func movedText(st transfer.Status) string {
-	n := st.FilesDone + st.Skipped
+	n := st.FilesDone // skipped files stay where they were
 	switch st.Request.Lang {
 	case "tr":
 		return fmt.Sprintf("%d / %d dosya taşındı. Taşınanların asılları kaynak bulutun çöp kutusunda.", n, st.Files)

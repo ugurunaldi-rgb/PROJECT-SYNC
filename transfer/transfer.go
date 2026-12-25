@@ -180,8 +180,14 @@ func validate(r Request) error {
 		return bad("conflict: skip, overwrite or nothing")
 	}
 	dst := strings.Trim(r.DstPath, "/")
+	names := map[string]bool{} // two items of one name would land on each other
 	for _, it := range r.Items {
 		p := strings.Trim(it.Path, "/")
+		if n := strings.ToLower(path.Base(p)); names[n] {
+			return bad("two of the items are named %q; transfer them one at a time", path.Base(p))
+		} else {
+			names[n] = true
+		}
 		if p == "" {
 			return bad("cannot transfer a whole connection; open it and select items")
 		}
@@ -456,6 +462,9 @@ func (m *Manager) plan(ctx context.Context, j *job, dstRel string) ([]file, erro
 		target := strings.Trim(path.Join(dstRel, name), "/")
 		if !it.Dir {
 			o, err := src.Stat(ctx, rel)
+			if r.Move && errors.Is(err, provider.ErrNotFound) {
+				continue // moved before the transfer was interrupted
+			}
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", it.Path, err)
 			}
@@ -571,9 +580,22 @@ func (c *counter) Read(p []byte) (int, error) {
 func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f file, s *slots.Slots) (skipped bool, err error) {
 	var key string
 	var same bool
+	var before provider.Object // the original as it is before the copy
+	if j.st.Request.Move || j.st.Request.Conflict == "overwrite" {
+		if before, err = f.src.Stat(ctx, f.srcKey); err != nil {
+			return false, err
+		}
+	}
 	switch j.st.Request.Conflict {
 	case "overwrite":
 		key = f.dstKey
+		there, serr := dst.Stat(ctx, key)
+		if serr != nil && !isNotFound(serr) {
+			return false, serr
+		}
+		if serr == nil && sameFile(before, there) {
+			return true, nil // one account connected twice: nothing to do, and nothing to remove
+		}
 	case "skip":
 		if _, serr := dst.Stat(ctx, f.dstKey); serr == nil {
 			return true, nil
@@ -626,7 +648,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		if err == nil {
 			j.copied.Add(moved)
 			if j.st.Request.Move {
-				if err = removeOriginal(ctx, dst, key, f); err != nil {
+				if err = removeOriginal(ctx, dst, key, f, before); err != nil {
 					return false, err
 				}
 			}
@@ -656,7 +678,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 // removeOriginal is the second half of a move. The original goes only when the
 // copy is at the destination with the same size; files whose size is not known
 // (Google Docs, exported as another format) stay.
-func removeOriginal(ctx context.Context, dst statter, key string, f file) error {
+func removeOriginal(ctx context.Context, dst statter, key string, f file, before provider.Object) error {
 	if f.size < 0 {
 		return nil
 	}
@@ -665,12 +687,26 @@ func removeOriginal(ctx context.Context, dst statter, key string, f file) error 
 		err = fmt.Errorf("the copy has %d bytes, the original %d", o.Size, f.size)
 	}
 	if err == nil {
-		err = f.src.Delete(ctx, f.srcKey, "")
+		var now provider.Object
+		if now, err = f.src.Stat(ctx, f.srcKey); err == nil && (now.ETag != before.ETag || now.Size != before.Size) {
+			err = errors.New("it was changed while it was being copied")
+		}
+		if err == nil {
+			err = f.src.Delete(ctx, f.srcKey, now.ETag)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("copied, but the original was not removed: %w", err)
 	}
 	return nil
+}
+
+// sameFile reports whether two looks, through two connections, saw one file.
+func sameFile(a, b provider.Object) bool {
+	if a.ID != "" && a.ID == b.ID {
+		return true
+	}
+	return a.ETag != "" && a.ETag == b.ETag && a.Size == b.Size && a.ModTime.Equal(b.ModTime)
 }
 
 type statter interface {

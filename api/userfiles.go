@@ -31,7 +31,7 @@ func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, 
 		return false
 	}
 	for _, it := range items {
-		synced, err := s.syncsDeletions(r.Context(), place{name, strings.Trim(it.Path, "/")})
+		synced, err := s.syncsDeletions(r.Context(), place{name, strings.Trim(it.Path, "/")}, it.Dir)
 		if err != nil {
 			s.internal(w, err)
 			return false

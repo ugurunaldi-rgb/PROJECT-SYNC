@@ -85,3 +85,30 @@ func TestDeleteAndNewFolder(t *testing.T) {
 		}
 	}
 }
+
+// Moving a folder that holds a two-way synced folder would delete on the other
+// side too.
+func TestMoveRefusesAFolderAroundASync(t *testing.T) {
+	srv := setup(t)
+	ctx := context.Background()
+	stamp := fmt.Sprint(time.Now().UnixNano())
+	drive := "odm-" + stamp
+	if _, err := testDB.CreateConnection(ctx, pgstate.Connection{Name: drive, Kind: "onedrive_oauth", Meta: map[string]string{"tenant_id": "common"},
+		Sealed: testConns.Box.SealAD(`{"refresh_token":"r"}`, "connection:"+drive), CreatedBy: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	pair := "p" + stamp
+	t.Cleanup(func() {
+		call(t, srv, "DELETE", "/api/v1/pairs/"+pair, token, nil)
+		call(t, srv, "DELETE", "/api/v1/connections/"+drive, token, nil)
+	})
+	if code, body := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": pair, "mode": "bisync", "enabled": true, "max_delete": -1,
+		"source_connection": drive, "source_folder": "A/Photos", "destination_connection": drive, "destination_folder": "B"}); code != 201 {
+		t.Fatalf("pair: %d %s", code, body)
+	}
+	code, body := call(t, srv, "POST", "/api/v1/transfers", token, map[string]any{"source_connection": drive, "destination_connection": drive,
+		"destination_path": "C", "move": true, "items": []map[string]any{{"path": "A", "dir": true}}})
+	if code != 409 {
+		t.Fatalf("move of the folder around the sync: %d %s", code, body)
+	}
+}
