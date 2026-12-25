@@ -23,6 +23,15 @@ export function pickFiles(): Promise<Picked[]> {
   ], { cancelable: true, onDismiss: () => resolve([]) }));
 }
 
+// A connection that drops for a moment should not stop the sending: two more
+// tries, a little apart. An answer from the server is not retried here.
+export async function steadily<T>(send: () => Promise<T>): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return await send(); }
+    catch (e) { if (i === 3) throw e; await new Promise((r) => setTimeout(r, i * 5000)); }
+  }
+}
+
 export function uploadError(r: { status: number; body: string }) {
   try { return (JSON.parse(r.body) as { error?: string }).error ?? `Upload failed (HTTP ${r.status})`; } catch { return `Upload failed (HTTP ${r.status})`; }
 }

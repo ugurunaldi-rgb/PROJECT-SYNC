@@ -1,6 +1,6 @@
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { Directory, File } from "expo-file-system";
 import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Role } from "../api";
@@ -8,7 +8,7 @@ import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from 
 import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
 import { Target } from "./Files";
 import { notify } from "../notify";
-import { uploadError } from "../upload";
+import { steadily, uploadError } from "../upload";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
 // only see those; nothing is deleted or sent without a tap that says so.
@@ -46,7 +46,9 @@ const Row = memo(function Row({ item, on, onTick, onOpen }: { item: Entry; on: b
         {on && <Text style={st.mark}>✓</Text>}
       </Pressable>
       <Pressable accessibilityRole="button" style={st.entry} onPress={() => (item.dir ? onOpen(item.at as Directory) : onTick(item.uri))}>
-        <Glyph dir={item.dir} />
+        {!item.dir && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(item.name)
+          ? <Image source={{ uri: item.uri }} resizeMethod="resize" style={{ width: 40, height: 40, borderRadius: 6 }} />
+          : <Glyph dir={item.dir} />}
         <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
         {!item.dir && <Text style={st.size}>{fmtBytes(size)}</Text>}
       </Pressable>
@@ -129,10 +131,10 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
       const size = f.size ?? 0;
       setSending({ name, done, of: files.length, pct: 0 });
       try {
-        const r = await f.upload(api.uploadURL(to.conn, to.path, name), {
+        const r = await steadily(() => f.upload(api.uploadURL(to.conn, to.path, name), {
           httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
           onProgress: ({ bytesSent }) => setSending({ name, done, of: files.length, pct: size ? (bytesSent / size) * 100 : 50 }),
-        });
+        }));
         if (r.status >= 300) throw new Error(uploadError(r));
         done++;
       } catch (e) {

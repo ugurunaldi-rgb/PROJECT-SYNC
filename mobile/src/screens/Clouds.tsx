@@ -1,3 +1,4 @@
+import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
@@ -24,6 +25,9 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const [refreshing, setRefreshing] = useState(false);
   const operate = can.operate(role);
   const [adding, setAdding] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  useEffect(() => { SecureStore.getItemAsync("terms").then((v) => setAgreed(v === "1")); }, []);
+  const agree = () => { setAgreed(!agreed); SecureStore.setItemAsync("terms", agreed ? "" : "1").catch(onError); };
 
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => c.kind !== "encryption_key"));
@@ -79,17 +83,21 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
         <Card>
           <H2>Connect a cloud</H2>
           <Muted>Sign in with your account and grant access. We never see your password, and you can revoke access at any time.</Muted>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={agree} style={{ flexDirection: "row", gap: 10 }}>
+            <Text style={st.name}>{agreed ? "☑" : "☐"}</Text>
+            <Muted style={{ flex: 1 }}>I accept: FlingSync is a transfer platform; it does not keep the contents of files, only records such as names, paths and sizes. I am responsible for what I move or delete. Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected.</Muted>
+          </Pressable>
           {providers.map((p) => {
             const have = !!list?.some((c) => c.kind === p.kind); // no second "Connect" for it
             return (
-              <Pressable key={p.id} accessibilityRole="button" disabled={have || !enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !have && !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
+              <Pressable key={p.id} accessibilityRole="button" disabled={have || !enabled[p.key] || !agreed} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !have && !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
                 <Tile conn={{ kind: p.kind, meta: {} }} size={36} />
                 <Text style={st.name}>{p.label}</Text>
                 <Text style={[st.soon, have && { color: colors.ok }]}>{have ? "Connected ✓" : enabled[p.key] ? "Connect ›" : "Not available"}</Text>
               </Pressable>
             );
           })}
-          {can.manage(role) && <Button kind="secondary" title="Other services (Nextcloud, S3, FTP…)" onPress={() => setAdding(true)} />}
+          {can.manage(role) && <Button kind="secondary" title="Other services (Nextcloud, S3, FTP…)" onPress={() => setAdding(true)} disabled={!agreed} />}
         </Card>
       )}
       {adding && <AddCloud taken={(list ?? []).map((c) => c.name)} onClose={() => setAdding(false)} onAdded={(n) => { setAdding(false); setNotice(`"${n}" is connected.`); load(); }} />}

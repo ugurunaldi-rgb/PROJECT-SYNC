@@ -81,6 +81,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <H2>About</H2>
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? ` (build ${Constants.expoConfig.android.versionCode})` : ""}</Muted>
         <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
+        <Button kind="secondary" title="Open source licences" onPress={() => Alert.alert("Open source", "FlingSync is built with React, React Native, Expo and its modules, react-native-safe-area-context, react-native-sse and the Android date and time picker. All are under the MIT licence.")} />
         <Button kind="secondary" title="Report a problem" onPress={report} />
         <Button kind="secondary" title="Contact: info@flingsync.com" onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />
       </Card>

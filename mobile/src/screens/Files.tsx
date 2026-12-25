@@ -10,7 +10,7 @@ import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf
 import { useLive } from "../live";
 import Search from "./Search";
 import { notify } from "../notify";
-import { pickFiles, uploadError, type Picked } from "../upload";
+import { pickFiles, steadily, uploadError, type Picked } from "../upload";
 import History from "./History";
 import NewFolder from "../NewFolder";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -365,10 +365,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     for (const a of files) {
       setUpload({ name: a.name, pct: 0 });
       try {
-        const r = await new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
+        const r = await steadily(() => new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
           httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
           onProgress: ({ bytesSent }) => setUpload({ name: a.name, pct: a.size ? (bytesSent / a.size) * 100 : 50 }),
-        });
+        }));
         if (r.status >= 300) throw new Error(uploadError(r));
         done++;
       } catch (e) {
