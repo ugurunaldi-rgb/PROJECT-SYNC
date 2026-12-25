@@ -80,6 +80,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: into,
         source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode,
+        conflict_policy: mode === "bisync" ? "keep_both" : undefined, // changed on both sides: keep both
       });
       onDone(true);
     } catch (e) { onError(e); } finally { setBusy(false); }
