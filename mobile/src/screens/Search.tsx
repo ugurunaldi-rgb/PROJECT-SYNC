@@ -29,16 +29,19 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
           {found?.failed.length ? <Muted style={{ color: colors.warn }}>Not searched: {found.failed.join(", ")}</Muted> : null}
         </View>
         {busy ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : (
-          <FlatList removeClippedSubviews={false} data={found?.results ?? []} keyExtractor={(e) => `${e.connection}\n${e.path}`} keyboardShouldPersistTaps="handled"
+          <FlatList removeClippedSubviews={false} data={[...(found?.results ?? [])].sort((a, b) => a.connection.localeCompare(b.connection))} keyExtractor={(e) => `${e.connection}\n${e.path}`} keyboardShouldPersistTaps="handled"
             ListEmptyComponent={found ? <Muted style={{ padding: 16 }}>Nothing found.</Muted> : undefined}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
+              <View>
+              {(index === 0 || found!.results.filter((x) => x.connection < item.connection).length === index) && <Text style={st.cloud}>{item.connection}</Text>}
               <Pressable accessibilityRole="button" onPress={() => onOpen(item)} style={[bs.item, { paddingVertical: 6 }]}>
                 <Glyph dir={item.dir} />
                 <View style={{ flex: 1 }}>
                   <Text style={st.name} numberOfLines={1}>{item.name}</Text>
-                  <Muted style={{ fontSize: 12 }}>{[item.connection, ...item.path.split("/").slice(0, -1)].join(" › ")}</Muted>
+                  <Muted style={{ fontSize: 12 }}>{item.path.split("/").slice(0, -1).join(" › ") || "Home"}</Muted>
                 </View>
               </Pressable>
+              </View>
             )} />
         )}
       </SafeAreaView>
@@ -49,5 +52,6 @@ export default function Search({ onClose, onOpen }: { onClose: () => void; onOpe
 const st = StyleSheet.create({
   head: { padding: 16, gap: 10 },
   link: { color: colors.link, fontSize: 16, fontWeight: "600" },
+  cloud: { color: colors.sun, fontSize: 14, fontWeight: "700", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
   name: { color: colors.ink, fontSize: 16, fontWeight: "500" },
 });

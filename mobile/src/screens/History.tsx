@@ -18,6 +18,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [openId, setOpenId] = useState("");
   const latest = useRef(0); // answers to older questions are dropped
   // Errors show here: the app's own line is behind this window.
   const failed = useCallback((e: unknown) => { setError((e as Error).message); onError(e); }, [onError]);
@@ -57,17 +58,21 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
           renderItem={({ item: x }) => {
             const names = x.request.items.map((i) => i.path.split("/").pop() || i.path);
             const total = Math.max(x.kind === "sync" ? x.files_done : 0, names.length);
+            const open = openId === x.id;
             return (
-              <View style={{ gap: 3 }}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpenId(open ? "" : x.id)} style={{ gap: 3 }}>
                 <Text style={st.names}>{names.slice(0, 3).join(", ")}{total > 3 ? ` and ${total - 3} more` : ""}</Text>
                 <Muted style={st.small}>{kind[x.kind]}: {fromOf(x)} → {toOf(x)}</Muted>
                 <View style={ui.row}>
                   <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {fmtBytes(x.bytes_done)}</Muted>
                   <Badge text={state[x.state][0]} tone={state[x.state][1]} />
                 </View>
-              </View>
+                {open && x.request.items.map((i) => <Muted key={i.path} style={st.small}>{i.dir ? "Folder: " : ""}{i.path}</Muted>)}
+                {open && x.files_done > x.request.items.length && <Muted style={st.small}>{x.files_done} files were copied.</Muted>}
+              </Pressable>
             );
           }}
+          extraData={openId}
           ListFooterComponent={page?.more ? <Button kind="secondary" title="Show older ones" onPress={more} busy={busy} /> : undefined}
         />
       </SafeAreaView>
