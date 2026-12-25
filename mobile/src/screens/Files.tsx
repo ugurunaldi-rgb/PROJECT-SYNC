@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
@@ -13,7 +13,7 @@ import History from "./History";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
 // The Files screen has two sides, as on the website: the cloud files come from
-// on top, the cloud they go to in blue below, and the "Move" button where the
+// on top, the cloud they go to in blue below, and the "Copy" button where the
 // two meet. Files are copied: the originals stay where they are.
 
 // On S3, Azure and Google Cloud Storage the top level lists buckets; files cannot land there.
@@ -99,7 +99,7 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
     <View style={st.runs}>
       {groups(list).map((g) => (
         <View key={g[0].id} style={{ gap: 8 }}>
-          <Text style={st.runTitle} numberOfLines={2}>{g.every((t) => t.state === "listing") ? "Preparing" : "Moving"} {names(g[0])}</Text>
+          <Text style={st.runTitle} numberOfLines={2}>{g.every((t) => t.state === "listing") ? "Preparing" : "Copying"} {names(g[0])}</Text>
           {g.map((t) => (
             <View key={t.id} style={{ gap: 8 }}>
               <Line t={t} conns={conns} size={44} />
@@ -143,6 +143,31 @@ function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connec
     </View>
   );
 }
+
+// ---- one file or folder ----
+
+interface RowActions { open: (p: string) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
+
+const Row = memo(function Row({ item, on, ticking, operate, on_ }: { item: Entry; on: boolean; ticking: boolean; operate: boolean; on_: RowActions }) {
+  return (
+    <View style={st.fill}>
+      <View style={[bs.item, on && bs.itemOn]}>
+        {operate && (
+          <Pressable accessibilityRole="checkbox" accessibilityLabel={`Tick ${item.name}`} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
+            {on && <Text style={st.checkMark}>✓</Text>}
+          </Pressable>
+        )}
+        <Pressable accessibilityRole="button" onPress={() => (item.dir && !ticking ? on_.open(item.path) : operate ? on_.toggle(item.path) : undefined)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
+          style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
+          <Glyph dir={item.dir} />
+          <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
+          {!item.dir && item.size > 0 && <Text style={st.size}>{fmtBytes(item.size)}</Text>}
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Download ${item.name}`} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
+      </View>
+    </View>
+  );
+});
 
 // ---- the screen ----
 
@@ -318,6 +343,15 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } catch (err) { onError(err); }
   };
 
+  // The rows are redrawn only when they change, so what they call is kept in
+  // one place that stays the same between drawings.
+  const act = useRef({ open, toggle, startDrag, endDrag, download });
+  act.current = { open, toggle, startDrag, endDrag, download };
+  const rows = useRef<RowActions>({
+    open: (p) => act.current.open(p), toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
+    hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
+  }).current;
+
   if (conns === null) return <ActivityIndicator color={colors.sun} style={{ marginTop: 48 }} />;
   if (!conns.length) {
     return operate ? (
@@ -356,27 +390,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || "Empty folder"}</Muted>}</View>}
-        renderItem={({ item }) => {
-          const on = sel.has(item.path);
-          return (
-            <View style={st.fill}>
-              <View style={[bs.item, on && bs.itemOn]}>
-                {operate && (
-                  <Pressable accessibilityRole="checkbox" accessibilityLabel={`Tick ${item.name}`} accessibilityState={{ checked: on }} hitSlop={12} onPress={() => toggle(item.path)} style={[st.check, on && st.checkOn]}>
-                    {on && <Text style={st.checkMark}>✓</Text>}
-                  </Pressable>
-                )}
-                <Pressable accessibilityRole="button" onPress={() => (item.dir && !count ? open(item.path) : operate ? toggle(item.path) : undefined)} onLongPress={(e) => startDrag(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={() => { if (held.current && !taken.current) endDrag(); }}
-                  style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
-                  <Glyph dir={item.dir} />
-                  <Text style={bs.itemName} numberOfLines={1}>{item.name}</Text>
-                  {!item.dir && item.size > 0 && <Text style={st.size}>{fmtBytes(item.size)}</Text>}
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Download ${item.name}`} hitSlop={10} onPress={() => download(item)}><Text style={st.down}>↓</Text></Pressable>
-              </View>
-            </View>
-          );
-        }}
+        renderItem={({ item }) => <Row item={item} on={sel.has(item.path)} ticking={picked.length > 0} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -393,7 +407,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={1} style={st.move} title={(count === 1 ? `Move ${picked[0].name}` : `Move ${count} items`) + (also ? " to both" : "")} onPress={move} disabled={!ready} busy={starting} />
+          <Button lines={1} style={st.move} title={(count === 1 ? `Copy ${picked[0].name}` : `Copy ${count} items`) + (also ? " to both" : "")} onPress={move} disabled={!ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel="Clear the selection" onPress={() => setSel(new Set())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -410,7 +424,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <Text style={st.link}>Change</Text>
             </Pressable>
           ) : <Button kind="secondary" title="Choose a cloud" onPress={onConnect} />}
-          {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>Connect a second cloud to move files there.</Text></Pressable>
+          {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>Connect a second cloud to copy files there.</Text></Pressable>
             : <Text style={st.small}>{drag ? "Drop them here." : !count ? "Tick a folder or file above, or hold it and drag it here." : ready ? "The originals stay where they are." : "Choose another folder to put them in."}</Text>}
           {also ? (
             <View style={ui.row}>

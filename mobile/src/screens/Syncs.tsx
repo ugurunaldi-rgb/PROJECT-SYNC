@@ -64,13 +64,20 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const dstWritable = conns.find((c) => c.name === dst.conn)?.access !== "read";
+  // A folder is copied as a folder: its own name is made at the destination,
+  // so its files are not poured into what is already there.
+  const cloud = conns.find((c) => c.name === src.conn);
+  const folder = src.path === (cloud?.root ?? "") ? "" : src.path.split("/").pop() ?? "";
+  const into = [dst.path, folder].filter(Boolean).join("/");
+  // S3, Azure and Google Cloud Storage: files cannot land beside the buckets.
+  const noBucket = !dst.path && ["s3_keys", "s3_role", "azblob_connstr", "gcs_service_account"].includes(conns.find((c) => c.name === dst.conn)?.kind ?? "");
   const create = async () => {
     setBusy(true);
     try {
       const base = name.trim() || `${src.path.split("/").pop() || src.conn} → ${dst.conn}`;
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
-        source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: dst.path,
+        source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: into,
         source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode,
       });
       onDone(true);
@@ -84,13 +91,14 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
         <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
         <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
       </View>
+      <Muted>{noBucket ? "Open a bucket or folder at the destination first." : `Files will be in ${[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")}`}</Muted>
       <Text style={st.label}>How often?</Text>
       <WhenPicker value={when} onChange={setWhen} />
       <Text style={st.label}>Direction</Text>
       <Chips options={[["mirror", "One-way (backup)"], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
       <Field label="Name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>You have view-only access to the destination. Choose another one.</Text>}
-      <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || (src.conn === dst.conn && src.path === dst.path)} />
+      <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
       <Button kind="secondary" title="Cancel" onPress={() => onDone(false)} />
     </Card>
   );
