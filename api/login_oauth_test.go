@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -344,6 +345,175 @@ func TestLoginLinksExistingAccount(t *testing.T) {
 		}
 		if to := google(newBrowser(t, srv), "g:"+mine, mine, ""); to != exists {
 			t.Fatalf("next sign-in: %s", to)
+		}
+	})
+}
+
+// The mobile app opens the sign-in in the phone's browser, which only brings
+// back the provider's answer. The app finishes with the secret it kept.
+func TestLoginWithProviderInApp(t *testing.T) {
+	srv := setup(t)
+	idp := newOIDC(t)
+	m := testConns
+	m.Google = connections.GoogleApp{ClientID: "g-app", ClientSecret: "g-secret", RedirectURL: "https://panel.example/cb"}
+	m.GoogleTokenURL, m.Authority = idp.srv.URL, idp.srv.URL
+	ctx := context.Background()
+	const pw = "a long enough password"
+	hash, _ := auth.HashPassword(pw)
+	n := 0
+	unique := func() string { n++; return fmt.Sprintf("a%d-%d@gmail.com", n, time.Now().UnixNano()) }
+	signUp := func() string {
+		t.Helper()
+		email := unique()
+		if _, _, err := testDB.SignUp(ctx, email, pgstate.OrgPersonal, email, hash); err != nil {
+			t.Fatal(err)
+		}
+		return email
+	}
+
+	// The app has no cookies: its session is a bearer token.
+	app := func(method, path, token string, in map[string]any) (int, map[string]any) {
+		t.Helper()
+		body, _ := json.Marshal(in)
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(body))
+		req.Header.Set("X-CloudSync-Client", "app")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if c := resp.Header.Values("Set-Cookie"); len(c) > 0 {
+			t.Errorf("%s: sets cookies: %v", path, c)
+		}
+		out := map[string]any{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	start := func() (u *url.URL, secret any) {
+		t.Helper()
+		code, out := app("POST", "/api/v1/auth/oauth/start", "", map[string]any{"provider": "google"})
+		if code != 200 || out["browser"] == nil {
+			t.Fatalf("start: %d %v", code, out)
+		}
+		u, _ = url.Parse(out["url"].(string))
+		return u, out["browser"]
+	}
+	// signIn goes through the phone's browser and returns what the app finishes with.
+	signIn := func(email string) map[string]any {
+		t.Helper()
+		u, secret := start()
+		idp.claims = googleClaims("g:"+email, email, u.Query().Get("nonce"))
+		to, _ := url.Parse(finishLogin(newBrowser(t, srv), u.Query().Get("state")))
+		if to.Scheme != "flingsync" || to.Host != "login" {
+			t.Fatalf("the browser goes to %s", to)
+		}
+		return map[string]any{"state": to.Query().Get("state"), "code": to.Query().Get("code"), "browser": secret}
+	}
+	finish := func(in map[string]any) (int, map[string]any) {
+		t.Helper()
+		return app("POST", "/api/v1/auth/oauth/finish", "", in)
+	}
+	signedInAs := func(out map[string]any, email string) {
+		t.Helper()
+		token, _ := out["session_token"].(string)
+		if _, me := app("GET", "/api/v1/auth/me", token, nil); token == "" || me["email"] != email {
+			t.Fatalf("signed in as %v, want %s", me, email)
+		}
+	}
+
+	t.Run("new account", func(t *testing.T) {
+		email := unique()
+		in := signIn(email)
+		code, out := finish(in)
+		if code != 200 || out["no_password"] != true {
+			t.Fatalf("finish: %d %v", code, out)
+		}
+		signedInAs(out, email)
+		if code, out := finish(in); code != 403 || out["session_token"] != nil {
+			t.Fatalf("finished twice: %d %v", code, out)
+		}
+	})
+
+	t.Run("useless without the app's secret", func(t *testing.T) {
+		in := signIn(unique())
+		in["browser"] = "someone else's"
+		if code, out := finish(in); code != 403 || out["session_token"] != nil {
+			t.Fatalf("finish: %d %v", code, out)
+		}
+	})
+
+	// A page that could finish a sign-in in its visitor's browser would put the
+	// visitor in an account of its own choice.
+	t.Run("not for browsers", func(t *testing.T) {
+		b := newBrowser(t, srv)
+		if code, _ := b.do("POST", "/api/v1/auth/oauth/finish", signIn(unique())); code != 403 {
+			t.Errorf("finish: %d", code)
+		}
+		if code, _ := b.do("GET", "/api/v1/auth/me", nil); code != 401 {
+			t.Errorf("signed in: %d", code)
+		}
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		u, _ := start()
+		c := *newBrowser(t, srv).c
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := c.Get(srv.URL + "/api/v1/connections/oauth/callback?error=access_denied&state=" + url.QueryEscape(u.Query().Get("state")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if to := resp.Header.Get("Location"); to != "flingsync://login?error=cancelled" {
+			t.Fatalf("the browser goes to %s", to)
+		}
+	})
+
+	t.Run("existing account opens after its password", func(t *testing.T) {
+		email, other := signUp(), signUp()
+		held := func() any {
+			t.Helper()
+			code, out := finish(signIn(email))
+			if code != 403 || out["session_token"] != nil || out["link"] == nil {
+				t.Fatalf("finish: %d %v", code, out)
+			}
+			return out["link"]
+		}
+		login := func(email, password string, link any) int {
+			t.Helper()
+			code, _ := app("POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": password, "link": link})
+			return code
+		}
+		if code := login(email, "not the password", held()); code != 401 {
+			t.Fatalf("wrong password: %d", code)
+		}
+		if code := login(other, pw, held()); code != 200 {
+			t.Fatalf("another account: %d", code)
+		}
+		if code := login(email, pw, held()); code != 200 { // still held: neither of the above linked it
+			t.Fatalf("password: %d", code)
+		}
+		code, out := finish(signIn(email))
+		if code != 200 {
+			t.Fatalf("next time: %d %v", code, out)
+		}
+		signedInAs(out, email)
+	})
+
+	t.Run("two-factor authentication is still asked", func(t *testing.T) {
+		email := unique()
+		if _, err := testDB.CreateUser(ctx, email, hash, "viewer"); err != nil {
+			t.Fatal(err)
+		}
+		loginWithMFA(t, newBrowser(t, srv), email, pw)
+		code, out := finish(signIn(email))
+		if code != 200 || out["mfa_ok"] != false {
+			t.Fatalf("finish: %d %v", code, out)
+		}
+		if code, _ := app("GET", "/api/v1/pairs", out["session_token"].(string), nil); code != 401 {
+			t.Fatalf("pairs before the code: %d", code)
 		}
 	})
 }

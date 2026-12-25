@@ -5,10 +5,10 @@ import PrivacyNote from "./PrivacyNote";
 import { formatBytes } from "./Usage";
 import { locale, t, tServer, type Key } from "./i18n";
 
-const stateLabel: Record<Transfer["state"], Key> = {
+export const stateLabel: Record<Transfer["state"], Key> = {
   listing: "preparing", copying: "copying", done: "done", partial: "partially done", failed: "failed", canceled: "stopped",
 };
-const stateClass: Record<Transfer["state"], string> = {
+export const stateClass: Record<Transfer["state"], string> = {
   listing: "queued", copying: "running", done: "ok", partial: "reauth", failed: "error", canceled: "",
 };
 const namesOf = (x: Transfer) => x.request.items.map((i) => i.path.split("/").pop()).join(", ");
@@ -53,17 +53,29 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
   if (shown.length === 0) return null;
   const files = (x: Transfer) => t("{done} of {n} files", { done: (x.files_done + x.skipped).toLocaleString(locale()), n: x.files.toLocaleString(locale()) });
   if (running) {
+    // The same files going to two places stand under one heading.
+    const groups = new Map<string, Transfer[]>();
+    for (const x of shown) {
+      const k = JSON.stringify([x.request.source_connection, x.request.items]);
+      groups.set(k, [...(groups.get(k) ?? []), x]);
+    }
+    const place = (x: Transfer) => [x.request.destination_connection, ...x.request.destination_path.split("/")].filter(Boolean).join(" / ");
     return (
       <section className="runs" aria-label={t("Transfers")}>
-        {shown.map((x) => (
-          <div key={x.id} className="run">
-            <h2>{x.state === "listing" ? t("Preparing {files}", { files: namesOf(x) }) : t("Moving {files}", { files: namesOf(x) })}</h2>
-            <Line x={x} brandOf={brandOf} size={64} />
-            <div className="run-foot">
-              <strong>{t("{n}%", { n: Math.floor(percent(x)) })}</strong>
-              <span className="muted">{files(x)} · {formatBytes(x.bytes_done)}{x.bytes > 0 && ` / ${formatBytes(x.bytes)}`}</span>
-              {operate && <button type="button" className="secondary" onClick={() => api.cancelTransfer(x.id).catch(onError)}>{t("Stop")}</button>}
-            </div>
+        {[...groups].map(([k, group]) => (
+          <div key={k} className="run">
+            <h2>{group.every((x) => x.state === "listing") ? t("Preparing {files}", { files: namesOf(group[0]) }) : t("Moving {files}", { files: namesOf(group[0]) })}</h2>
+            {group.map((x) => (
+              <div key={x.id} className="run-one">
+                <Line x={x} brandOf={brandOf} size={group.length > 1 ? 48 : 64} />
+                <div className="run-foot">
+                  <strong>{t("{n}%", { n: Math.floor(percent(x)) })}</strong>
+                  {group.length > 1 && <span>{place(x)}</span>}
+                  <span className="muted">{files(x)} · {formatBytes(x.bytes_done)}{x.bytes > 0 && ` / ${formatBytes(x.bytes)}`}</span>
+                  {operate && <button type="button" className="secondary" onClick={() => api.cancelTransfer(x.id).catch(onError)}>{t("Stop")}</button>}
+                </div>
+              </div>
+            ))}
           </div>
         ))}
         <p className="muted">{t("You can close this page, it goes on.")} {!asked && <button type="button" className="link" onClick={() => { Notification.requestPermission().then(() => setAsked(true), () => setAsked(true)); }}>{t("Tell me when it is done")}</button>}</p>

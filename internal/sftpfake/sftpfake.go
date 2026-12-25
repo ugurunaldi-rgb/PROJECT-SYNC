@@ -1,11 +1,15 @@
 // Package sftpfake runs an in-process SSH server with the SFTP subsystem on a
-// temporary folder, for adapter tests.
+// temporary folder, for adapter tests. With SFTP_SERVER set to the path of
+// OpenSSH's sftp-server, that program answers instead of the Go one.
 package sftpfake
 
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"io"
 	"net"
+	"os"
+	"os/exec"
 	"strconv"
 	"testing"
 
@@ -52,7 +56,7 @@ func Start(t *testing.T) *Server {
 			if err != nil {
 				return
 			}
-			go serve(c, cfg)
+			go serve(t, c, cfg)
 		}
 	}()
 	return s
@@ -64,7 +68,27 @@ func (denied) Error() string { return "denied" }
 
 var errDenied = denied{}
 
-func serve(c net.Conn, cfg *ssh.ServerConfig) {
+// external pipes the session to an sftp-server process.
+func external(t *testing.T, bin string, ch ssh.Channel) {
+	cmd := exec.Command(bin)
+	cmd.Stdout, cmd.Stderr = ch, os.Stderr
+	in, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		t.Errorf("sftpfake: %s: %v", bin, err)
+		return
+	}
+	go func() {
+		io.Copy(in, ch)
+		in.Close()
+	}()
+	cmd.Wait()
+	ch.SendRequest("exit-status", false, make([]byte, 4))
+}
+
+func serve(t *testing.T, c net.Conn, cfg *ssh.ServerConfig) {
 	_, chans, reqs, err := ssh.NewServerConn(c, cfg)
 	if err != nil {
 		c.Close()
@@ -86,8 +110,9 @@ func serve(c net.Conn, cfg *ssh.ServerConfig) {
 				req.Reply(ok, nil)
 				if ok {
 					go func() {
-						srv, err := sftp.NewServer(ch)
-						if err == nil {
+						if bin := os.Getenv("SFTP_SERVER"); bin != "" {
+							external(t, bin, ch)
+						} else if srv, err := sftp.NewServer(ch); err == nil {
 							srv.Serve()
 						}
 						ch.Close()

@@ -9,6 +9,35 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
+// The syncs of an account stop while the site's team keeps its users out.
+func TestBlockedAccountsDoNotSync(t *testing.T) {
+	ctx := context.Background()
+	db := open(t)
+	name := pairName(t)
+	org, u, err := db.SignUp(ctx, name, pgstate.OrgPersonal, name+"@example.com", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.SavePair(pgstate.WithOrg(ctx, org.ID), pgstate.PairConfig{Name: name, Src: "file:///a", Dst: "file:///b", MaxDelete: -1,
+		Enabled: true, Interval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.DeleteAccount(ctx, u.ID) })
+	for _, blocked := range []bool{true, false} {
+		if err := db.SetBlocked(ctx, u.ID, blocked); err != nil {
+			t.Fatal(err)
+		}
+		ids, err := db.ClaimDue(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if due := slices.Contains(ids, id); due == blocked {
+			t.Errorf("blocked %v: due %v", blocked, due)
+		}
+	}
+}
+
 func TestCronClaim(t *testing.T) {
 	ctx := context.Background()
 	db := open(t)

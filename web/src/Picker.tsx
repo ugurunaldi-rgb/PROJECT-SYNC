@@ -37,6 +37,7 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
   return (
     <div className="picker-home">
       <h1>{t.h1}</h1>
+      <p className="picker-sub">{t.sub}</p>
       <div className="shores">{half("from")}{half("to")}</div>
       <div className="picker-go">
         <a className="btn sun move" href={start.href} onClick={(e) => { savePicked(pick); start.onClick(e); }}>{t.move}</a>

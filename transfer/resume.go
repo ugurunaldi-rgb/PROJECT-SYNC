@@ -213,7 +213,7 @@ func (m *Manager) pause() {
 }
 
 func (m *Manager) runner() string {
-	m.idOnce.Do(func() { m.id = newID() })
+	m.idOnce.Do(func() { m.id = NewID() })
 	return m.id
 }
 

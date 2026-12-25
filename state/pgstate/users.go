@@ -19,20 +19,25 @@ type User struct {
 	TOTPSealed   string    `json:"-"`
 	TOTPPending  string    `json:"-"`
 	TOTPLastStep int64     `json:"-"`
-	Disabled     bool      `json:"disabled"`
+	Disabled     bool      `json:"disabled"`          // blocked users count as disabled
+	Blocked      bool      `json:"blocked,omitempty"` // by the site's own team, see SetBlocked
+	Staff        string    `json:"-"`                 // rank in that team, "" = none
 	CreatedAt    time.Time `json:"created_at"`
 	MFAEnrolled  bool      `json:"mfa_enrolled"`
 	OrgID        int64     `json:"-"`
 }
 
-const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id"
+const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id, blocked, staff"
 
-func scanUser(row pgx.Row) (User, error) {
+// scanUser reads userCols, and into extra the columns in front of them.
+func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt, &u.OrgID)
+	err := row.Scan(append(extra, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep,
+		&u.Disabled, &u.CreatedAt, &u.OrgID, &u.Blocked, &u.Staff)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
+	u.Disabled = u.Disabled || u.Blocked
 	u.MFAEnrolled = u.TOTPSealed != ""
 	return u, err
 }
@@ -71,7 +76,7 @@ func (db *DB) Users(ctx context.Context) ([]User, error) {
 
 func (db *DB) CountAdmins(ctx context.Context) (int, error) {
 	var n int
-	err := db.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled AND org_id = $1", OrgOf(ctx)).Scan(&n)
+	err := db.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled AND NOT blocked AND org_id = $1", OrgOf(ctx)).Scan(&n)
 	return n, err
 }
 
@@ -147,13 +152,8 @@ func (db *DB) Session(ctx context.Context, tokenHash string) (Session, User, err
 	var s Session
 	row := db.pool.QueryRow(ctx, `SELECT s.mfa_ok, `+prefixed("u", userCols)+`
 		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`, tokenHash)
-	var u User
-	err := row.Scan(&s.MFAOK, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep, &u.Disabled, &u.CreatedAt, &u.OrgID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s, u, ErrUserNotFound
-	}
-	u.MFAEnrolled = u.TOTPSealed != ""
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled AND NOT u.blocked`, tokenHash)
+	u, err := scanUser(row, &s.MFAOK)
 	s.UserID = u.ID
 	return s, u, err
 }

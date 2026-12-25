@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Figtree; src: url(/figtree-latin-wght-normal.woff2); font-weight: 300 900; }
+body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #0a1440; font-family: Figtree, sans-serif; }
+div, img { position: absolute; }
+.layer { inset: 0; overflow: hidden; }
+.layer > img.bg { width: 1280px; height: 720px; }
+.dim { inset: 0; background: rgb(10 20 64 / .55); }
+.win { left: 210px; top: 108px; width: 860px; height: 591px; border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px rgb(0 0 0 / .55); border: 3px solid rgb(255 255 255 / .18); }
+.win img { width: 860px; height: 591px; }
+.title { left: 0; right: 0; top: 28px; text-align: center; }
+.title span, .chip { display: inline-block; background: #ffd02e; color: #0a1440; font-weight: 800; border-radius: 40px; padding: 8px 28px; font-size: 32px; box-shadow: 0 8px 24px rgb(0 0 0 / .35); white-space: nowrap; }
+.chip { position: absolute; background: #fff; font-size: 28px; }
+.paper { width: 46px; height: 58px; border-radius: 4px; box-shadow: 0 6px 12px rgb(0 0 0 / .3); }
+.end { inset: 0; background: #1d4dff; color: #fff; text-align: center; }
+.end div { left: 0; right: 0; }
+</style>
+<body>
+<script>
+// Everything is a function of t, so frames can be drawn one by one.
+let plan, layers;
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => (1 - Math.cos(Math.PI * clamp(x))) / 2;
+const pop = (x) => { x = clamp(x); return x === 0 ? 0 : 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2; };
+const rand = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+const colors = ["#fff", "#ffd02e", "#7ea2ff", "#f4efe2"];
+const el = (parent, html) => { parent.insertAdjacentHTML("beforeend", html); return parent.lastElementChild; };
+const art = { storm: "storm.jpg", search: "search.jpg", ribbon: "ribbon.jpg", calm: "calm.jpg" };
+const chips = {
+  search: [["Which account?", 150, 130, 2.6], ["Which folder?", 880, 150, 3.7], ["contract.pdf ?", 90, 470, 4.8], ["holiday.jpg ?", 950, 500, 5.8]],
+  calm: [["Gather photos", 110, 270, 1.4], ["Find duplicates", 930, 300, 3], ["Search by name", 120, 560, 4.4]],
+};
+// Where each loose paper is at time s of its scene: [x, y, angle, opacity].
+const paths = {
+  storm: (i, s) => { const a = rand(i, 1) * 6.283 + s * (0.35 + rand(i, 2) * 0.5), r = 330 + rand(i, 3) * 330; return [640 + Math.cos(a) * r, 350 + Math.sin(a) * r * 0.55, a * 90 + s * 60 * (rand(i, 4) - 0.5), 0.95]; },
+  search: (i, s) => { const y = ((rand(i, 1) + s * (0.08 + rand(i, 2) * 0.08)) % 1); return [rand(i, 3) * 1280 + Math.sin(s * 2 + i) * 30, y * 800 - 60, s * 40 * (rand(i, 4) - 0.5) + i * 20, 0.8]; },
+  ribbon: (i, s) => { const p = (rand(i, 1) + s * 0.16) % 1, a = p * 12.566; return [640 + Math.cos(a) * (520 - p * 330), 600 - p * 430 + Math.sin(a) * 90, Math.sin(a) * 25, Math.min(1, (1 - p) * 4, p * 8)]; },
+};
+const amount = { storm: 34, search: 14, ribbon: 26 };
+
+window.setup = async (p) => {
+  plan = p;
+  layers = plan.map((c, i) => {
+    const root = el(document.body, `<div class="layer" style="z-index:${i}"></div>`);
+    const l = { root, papers: [], chips: [] };
+    if (art[c.scene]) l.bg = el(root, `<img class="bg" src="/${art[c.scene]}">`);
+    else if (c.frames) {
+      el(root, `<img class="bg" src="/calm.jpg" style="filter:blur(14px);transform:scale(1.06)">`);
+      el(root, `<div class="dim"></div>`);
+      l.win = el(root, `<div class="win"><img src="/${c.frames[0][0]}"></div>`);
+    } else {
+      const end = el(root, `<div class="end"></div>`);
+      l.name = el(end, `<div style="top:190px;font-size:130px;font-weight:800">FlingSync</div>`);
+      el(end, `<div style="top:370px;font-size:48px">Your files, cloud to cloud.</div>`);
+      l.cta = el(end, `<div style="top:480px"><span class="chip" style="position:static;background:#ffd02e;font-size:40px">Start free at flingsync.com</span></div>`);
+    }
+    for (let k = 0; k < (amount[c.scene] ?? 0); k++) l.papers.push(el(root, `<div class="paper" style="background:${colors[k % 4]}"></div>`));
+    for (const [text, x, y, at] of chips[c.scene] ?? []) l.chips.push([el(root, `<div class="chip" style="left:${x}px;top:${y}px">${text}</div>`), at]);
+    if (c.title) l.title = el(root, `<div class="title"><span style="${c.scene === "ribbon" ? "font-size:56px" : ""}">${c.title}</span></div>`);
+    return l;
+  });
+  await document.fonts.ready;
+  await Promise.all([...document.images].map((i) => i.decode()));
+};
+
+window.render = async (t) => {
+  for (const [i, c] of plan.entries()) {
+    const l = layers[i], s = t - c.at;
+    const on = s >= 0 && s < c.len + 0.6;
+    l.root.style.display = on ? "" : "none";
+    if (!on) continue;
+    l.root.style.opacity = i ? ease(s / 0.6) : 1; // fades in over the one before
+    const k = clamp(s / (c.len + 0.6));
+    if (l.bg) {
+      const zoom = c.scene === "search" ? 1.02 + 0.2 * ease(k) : c.scene === "calm" ? 1.16 - 0.14 * ease(k) : 1.03 + 0.11 * k;
+      const shake = c.scene === "storm" ? Math.sin(t * 9) * 2.5 * k : 0;
+      l.bg.style.transform = `translate(${shake}px,0) scale(${zoom})`;
+    }
+    if (l.win) {
+      // The clip is stretched to the length of the narration.
+      const len = c.frames.reduce((a, [, d]) => a + d, 0);
+      let at = clamp((s - 0.2) / (c.len - 0.4)) * len, f = 0;
+      while (f < c.frames.length - 1 && at >= c.frames[f][1]) at -= c.frames[f++][1];
+      const img = l.win.firstElementChild;
+      if (!img.src.endsWith("/" + c.frames[f][0])) { img.src = "/" + c.frames[f][0]; await img.decode(); }
+      l.win.style.transform = `translateY(${(1 - ease(s / 0.7)) * 60}px) scale(${1 + 0.02 * k})`;
+    }
+    for (const [n, p] of l.papers.entries()) {
+      const [x, y, a, o] = paths[c.scene](n, s);
+      p.style.transform = `translate(${x}px,${y}px) rotate(${a}deg) scale(${0.6 + rand(n, 5) * 0.7})`;
+      p.style.opacity = o;
+    }
+    for (const [chip, at] of l.chips) chip.style.transform = `translateY(${Math.sin(t * 2 + at) * 6}px) scale(${pop((s - at) * 2.5)})`;
+    if (l.title) l.title.style.transform = `translateY(${(pop((s - 0.3) * 2) - 1) * 130}px)`;
+    if (l.name) {
+      l.name.style.transform = `scale(${0.6 + 0.4 * pop(s * 1.6)})`;
+      l.cta.style.transform = `scale(${pop((s - 2.2) * 2)})`;
+    }
+  }
+};
+</script>

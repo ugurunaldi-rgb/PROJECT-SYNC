@@ -19,6 +19,8 @@ type serviceAccount struct {
 	ProjectID   string `json:"project_id"`
 	ClientEmail string `json:"client_email"`
 	PrivateKey  string `json:"private_key"`
+	TokenURI    string `json:"token_uri"`
+	Universe    string `json:"universe_domain"`
 }
 
 // parseServiceAccount accepts only a Google service account key file, so a
@@ -35,11 +37,35 @@ func parseServiceAccount(s string) (serviceAccount, error) {
 	return sa, nil
 }
 
+// checkKeyHosts refuses a key file that would send the platform anywhere but
+// Google: token_uri and universe_domain are fetched by the client library.
+func (m *Manager) checkKeyHosts(key string) error {
+	if key == "" || m.AllowPrivateHosts { // local emulators
+		return nil
+	}
+	sa, err := parseServiceAccount(key)
+	if err != nil {
+		return err
+	}
+	switch sa.TokenURI {
+	case "", "https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token":
+	default:
+		return errors.New("token_uri in the key file is not Google's; download the key file again from IAM")
+	}
+	if sa.Universe != "" && sa.Universe != "googleapis.com" {
+		return errors.New("universe_domain in the key file is not supported")
+	}
+	return nil
+}
+
 // gcsClient builds a Cloud Storage client for connection c. With "impersonate"
 // set, the key (or, without one, the platform's own credentials) only mints
 // short-lived tokens for the customer's service account.
 func (m *Manager) gcsClient(ctx context.Context, c pgstate.Connection, sec Secret, endpoint string) (*storage.Client, error) {
 	var base []option.ClientOption
+	if err := m.checkKeyHosts(sec.ServiceAccountJSON); err != nil { // keys stored before the check
+		return nil, err
+	}
 	if sec.ServiceAccountJSON != "" {
 		base = append(base, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(sec.ServiceAccountJSON)))
 	}

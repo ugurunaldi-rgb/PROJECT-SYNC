@@ -7,6 +7,7 @@ import Brand from "./Brand";
 import { BrandLogo, brandById, readPicked } from "./brands";
 import LangSwitch from "./LangSwitch";
 import { appLang, t, type Key } from "./i18n";
+import { privacyOf } from "./landingText";
 
 const signInErrors: Record<string, Key> = {
   failed: "The sign-in did not complete. Please try again.",
@@ -16,6 +17,7 @@ const signInErrors: Record<string, Key> = {
   closed: "Sign-up is closed.",
   busy: "Too many sign-ups from this address. Try again later.",
   disabled: "This user is disabled. Ask your admin.",
+  blocked: "This account is blocked. Write to info@flingsync.com.",
 };
 
 const RouteArrow = () => (
@@ -107,7 +109,7 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
         <p className="switch">
           {signup ? <>{t("Already have an account?")} <a {...link("/login")}>{t("Sign in")}</a></> : <>{t("Don't have an account?")} <a {...link("/signup")}>{t("Sign up free")}</a></>}
         </p>
-        {signup && <p className="switch">{t("How we handle your data:")} <a {...link(appLang() === "tr" ? "/tr/privacy" : "/privacy")}>{t("Privacy policy")}</a></p>}
+        {signup && <p className="switch">{t("How we handle your data:")} <a {...link(privacyOf(appLang()))}>{t("Privacy policy")}</a></p>}
       </form>
     </AuthShell>
   );
@@ -126,7 +128,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
 }
 
 // MFA asks for a TOTP code; on first login it shows the QR code to enroll.
-export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void; onCancel: () => void }) {
+export function MFA({ me, onDone, onCancel, intro, cancelLabel }: { me: Me; onDone: (me: Me) => void; onCancel: () => void; intro?: string; cancelLabel?: string }) {
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -160,7 +162,7 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
       {!me.mfa_enrolled && (
         <>
           <p className="muted">
-            {t("Two-factor authentication is required for your account. Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:")}
+            {intro ?? t("Two-factor authentication is required for your account. Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:")}
           </p>
           {setup ? (
             <>
@@ -180,7 +182,7 @@ export function MFA({ me, onDone, onCancel }: { me: Me; onDone: (me: Me) => void
       </label>
       {error && <p className="error">{error}</p>}
       <button type="submit" className="btn sun" disabled={busy}>{t("Verify")}</button>
-      <button type="button" className="link" onClick={onCancel}>{t("Sign in with a different account")}</button>
+      <button type="button" className="link" onClick={onCancel}>{cancelLabel ?? t("Sign in with a different account")}</button>
     </form>
     </AuthShell>
   );

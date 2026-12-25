@@ -250,6 +250,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
 	api.HandleFunc("GET /api/v1/auth/providers", s.loginProviders)
 	api.HandleFunc("POST /api/v1/auth/oauth/start", s.loginStart)
+	api.HandleFunc("POST /api/v1/auth/oauth/finish", s.loginFinish)
 	api.Handle("GET /api/v1/org", s.need(auth.Read, s.getOrg))
 	api.Handle("PUT /api/v1/org", s.need(auth.Manage, s.putOrg))
 	// password-authenticated session, MFA pending allowed
@@ -269,7 +270,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/pairs/{name}/runs", s.need(auth.Read, s.runs))
 	api.Handle("GET /api/v1/pairs/{name}/history", s.need(auth.Read, s.history))
 	api.Handle("POST /api/v1/pairs/{name}/preview", s.need(auth.Operate, s.preview))
-	api.Handle("GET /api/v1/usage", s.need(auth.Read, s.usage))
+	api.Handle("GET /api/v1/usage", s.need(auth.Manage, s.usage)) // names every sync of the account
 	api.Handle("GET /api/v1/connections", s.need(auth.Read, s.listConns))
 	api.Handle("POST /api/v1/connections", s.need(auth.Manage, s.createConn))
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
@@ -281,12 +282,18 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/connections/{name}/space", s.need(auth.Read, s.space))
 	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
 	api.Handle("GET /api/v1/search", s.need(auth.Read, s.search))
+	api.Handle("GET /api/v1/duplicates", s.need(auth.Read, s.duplicates))
+	api.Handle("GET /api/v1/photos", s.need(auth.Operate, s.photos))
+	api.Handle("POST /api/v1/duplicates/delete", s.need(auth.Operate, s.deleteDuplicate))
 	api.Handle("GET /api/v1/shares", s.need(auth.Read, s.listShares))
 	api.Handle("POST /api/v1/shares", s.need(auth.Operate, s.createShare))
 	api.Handle("DELETE /api/v1/shares/{id}", s.need(auth.Operate, s.closeShare))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
+	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
+	api.Handle("POST /api/v1/connections/nextcloud/start", s.need(auth.Manage, s.nextcloudStart))
+	api.Handle("POST /api/v1/connections/nextcloud/poll", s.need(auth.Manage, s.nextcloudPoll))
 	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Operate, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
@@ -297,6 +304,15 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/users/{id}/access", s.need(auth.Manage, s.getAccess))
 	api.Handle("PUT /api/v1/users/{id}/access", s.need(auth.Manage, s.putAccess))
 	api.Handle("GET /api/v1/audit", s.need(auth.Manage, s.audit))
+	// the site's own team, across accounts (site.go)
+	api.Handle("GET /api/v1/site/users", s.site(pgstate.StaffOperator, s.siteUsers))
+	api.Handle("GET /api/v1/site/transfers", s.site(pgstate.StaffOperator, s.siteTransfers))
+	api.Handle("PUT /api/v1/site/users/{id}/blocked", s.site(pgstate.StaffOperator, s.siteBlock))
+	api.Handle("POST /api/v1/site/users/{id}/reset-mfa", s.site(pgstate.StaffAdmin, s.siteResetMFA))
+	api.Handle("DELETE /api/v1/site/users/{id}", s.site(pgstate.StaffAdmin, s.siteDelete))
+	api.Handle("PUT /api/v1/site/users/{id}/team", s.site(pgstate.StaffOwner, s.siteTeam))
+	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))
+	api.Handle("GET /api/v1/site/log", s.site(pgstate.StaffOwner, s.siteLog))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
@@ -353,8 +369,17 @@ func spa(files fs.FS) http.Handler {
 	})
 }
 
+// ownPair reports whether the caller may see c: their own, or as an admin all
+// of the account's.
+func ownPair(r *http.Request, c pgstate.PairConfig) bool {
+	return isAdmin(r) || c.CreatedBy == actorOf(r)
+}
+
 func (s *Server) pair(w http.ResponseWriter, r *http.Request) (pgstate.PairConfig, bool) {
 	c, err := s.DB.PairByName(r.Context(), r.PathValue("name"))
+	if err == nil && !ownPair(r, c) {
+		err = pgstate.ErrPairNotFound
+	}
 	if errors.Is(err, pgstate.ErrPairNotFound) {
 		fail(w, http.StatusNotFound, "pair not found")
 		return c, false
@@ -403,6 +428,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]Pair, 0, len(cs))
 	for _, c := range cs {
+		if !ownPair(r, c) {
+			continue
+		}
 		p := fromConfig(c, names)
 		if t, ok := last[c.ID]; ok {
 			p.LastTransfer = &t
@@ -442,6 +470,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "a pair with this name exists")
 		return
 	}
+	c.CreatedBy = actorOf(r)
 	s.audit1(r, "pair.create", p.Name)
 	s.save(w, r, c, http.StatusCreated)
 }

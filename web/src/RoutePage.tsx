@@ -1,6 +1,6 @@
 import { Cloud, Doc } from "./Drawings";
 import { Footer, Header, useHead } from "./Landing";
-import { langOf, texts } from "./landingText";
+import { langOf, texts, baseOf } from "./landingText";
 import { link } from "./nav";
 import { routes, routeText, type Route } from "./routesText";
 
@@ -19,7 +19,7 @@ export default function RoutePage({ route, path, signedIn }: { route: Route; pat
   const lang = langOf(path);
   const t = routeText(route, lang);
   const site = texts[lang];
-  const base = lang === "tr" ? "/tr" : "";
+  const base = baseOf(lang);
   const start = link(signedIn ? "/app" : "/signup");
   useHead(lang, t.title, t.description);
   return (

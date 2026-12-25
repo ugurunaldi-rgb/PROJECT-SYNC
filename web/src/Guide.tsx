@@ -14,8 +14,9 @@ export default function Guide({ onTab }: { onTab: (t: "files" | "clouds") => voi
   const [s, setS] = useState<{ clouds: number; moved: boolean; started: boolean } | null>(null);
   const load = useCallback(() => {
     if (closed()) return;
-    Promise.all([api.connections(), api.transfers(), api.usage()]).then(([c, t, u]) => {
-      const moved = u.total.bytes > 0 || t.transfers.some((x) => x.files_done > 0);
+    Promise.all([api.connections(), api.transfers(), api.usage().then((u) => u.total.bytes, () => 0)]).then(([c, t, bytes]) => {
+      // Only admins may ask for the usage; the others go by the running list.
+      const moved = bytes > 0 || t.transfers.some((x) => x.files_done > 0);
       if (moved) close(); // seen through (or never needed): not shown on the next visit
       setS((was) => ({ clouds: c.connections.filter((x) => browsable(x.kind)).length, moved, started: was?.started ?? !moved }));
     }, () => undefined); // the screen below reports errors

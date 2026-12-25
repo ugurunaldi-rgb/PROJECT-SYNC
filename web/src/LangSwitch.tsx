@@ -1,14 +1,10 @@
 import { useEffect } from "react";
-import { appLang, switchAppLang } from "./i18n";
+import { appLang, switchAppLang, t } from "./i18n";
+import LangSelect from "./LangSelect";
 
-// Switches the app between English and Turkish; the choice also applies to the public pages.
+// Switches the app's language; the choice also applies to the public pages.
 export default function LangSwitch() {
-  const other = appLang() === "tr" ? "en" : "tr";
   // For screen readers and hyphenation; the public pages set their own language.
   useEffect(() => { document.documentElement.lang = appLang(); }, []);
-  return (
-    <button type="button" className="link lang-switch" lang={other} onClick={() => switchAppLang(other)}>
-      {other === "tr" ? "Türkçe" : "English"}
-    </button>
-  );
+  return <LangSelect className="lang-switch" label={t("Language")} value={appLang()} onPick={switchAppLang} />;
 }

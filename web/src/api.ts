@@ -128,7 +128,28 @@ export interface Me {
   mfa_enrolled: boolean;
   mfa_ok: boolean;
   no_password?: boolean; // signs in with Google or Microsoft only
+  staff?: Staff;
   org?: Org;
+}
+
+// Rank in the site's own team, which looks across all accounts (Site.tsx).
+export type Staff = "operator" | "admin" | "owner";
+
+// A user as that team sees them; transfers and bytes are of the last 30 days.
+export interface SiteUser {
+  id: number;
+  email: string;
+  role: Role;
+  staff: Staff | "";
+  disabled: boolean;
+  blocked: boolean;
+  mfa_enrolled: boolean;
+  created_at: string;
+  account: string;
+  kind: Org["kind"];
+  last_seen?: string;
+  transfers: number;
+  bytes: number;
 }
 
 export interface User {
@@ -136,6 +157,7 @@ export interface User {
   email: string;
   role: Role;
   disabled: boolean;
+  blocked?: boolean; // by the site's team; the account's admin cannot lift it
   mfa_enrolled: boolean;
   created_at: string;
 }
@@ -199,6 +221,10 @@ export interface Transfer {
   finished?: string;
 }
 
+// One line of the record of what was moved (History.tsx).
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+export interface LogPage { transfers: LogEntry[]; more: boolean }
+
 // Connection kinds the file browser can open.
 export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
 
@@ -226,9 +252,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+export type Copies = { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] };
+export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] };
+export type DuplicateScan = { groups: Copies[]; total: number; more: string[]; failed: string[] };
+
 // Friendly wording for the server's error messages (unknown ones are shown as is).
 const messages: Record<string, Key> = {
   "password is wrong": "Password is incorrect",
+  "the two files are not the same, so nothing was deleted": "These two files are not the same, so nothing was deleted.",
+  "these look like one file seen through two connections, so nothing was deleted": "These look like one file seen through two connections, so nothing was deleted.",
+  "this file is too big to check, so nothing was deleted": "This file is too big to check, so nothing was deleted.",
+  "a sync carries deletions from this folder to another, so nothing was deleted": "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.",
+  "the file changed, so nothing was deleted": "The file changed, so nothing was deleted.",
   "type your email address to confirm": "Type your email address to confirm",
   "too many sign-ins from this address, try again later": "Too many sign-ins from this address. Please try again later.",
   "connection is used by a pair; change or delete the pair first": "This connection is used by a sync. Change or delete the sync first.",
@@ -262,15 +297,28 @@ const messages: Record<string, Key> = {
   "invalid file name": "Invalid file name",
   "connection test failed: the service refused the user name, password or key": "The service refused the username, password or key",
   "connection test failed: no such bucket or folder": "There is no such bucket or folder",
-  "connection test failed: this key may not list buckets: enter the bucket name": "This key can't list buckets. Enter the bucket name as well.",
+  "connection test failed: the key was refused or may not list buckets: check the key, or enter the bucket name": "The key was refused or can't list buckets. Check the key, or enter the bucket name.",
+  "connection test failed: the service refused: check the key and its access to this bucket": "The service refused. Check the key and its access to this bucket.",
   "connection test failed: this server address is on a private network and is not allowed": "This address is on a private network. The server must be reachable from the internet.",
   "the server address must start with https://": "The address must start with https://",
   "choose a file or folder to download": "Choose a file or folder to download",
   "choose a bucket or folder first": "Open a bucket or folder first",
   "bad transfer request: nothing to transfer": "Nothing to transfer",
+  "this page is for the team of this site": "This page is for the team of this site",
+  "turn on two-step verification to use this page": "Turn on two-step verification to use this page",
+  "only the owner can change members of the team": "Only the owner can change members of the team.",
+  "the owner cannot be changed here": "The owner can't be changed here",
+  "This account is blocked. Write to info@flingsync.com.": "This account is blocked. Write to info@flingsync.com.",
+  "this is the last admin of an account that has other users": "This is the last admin of an account that has other users. Delete those first.",
   "bad transfer request: cannot transfer a whole connection; open it and select items": "You can't transfer an entire connection. Open it and select items.",
 };
 const translate = (e?: string) => (e ? (messages[e] ? t(messages[e]) : tServer(e)) : undefined);
+
+// query builds "?a=1&b=2" from the values that are set.
+const query = (v: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams(Object.entries(v).flatMap(([k, x]) => (x ? [[k, String(x)]] : []))).toString();
+  return q && "?" + q;
+};
 
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
@@ -320,6 +368,9 @@ export const api = {
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  nextcloudStart: (name: string, address: string) =>
+    call<{ url: string; handle: string }>("POST", "/connections/nextcloud/start", { name, address }),
+  nextcloudPoll: (handle: string) => call<{ done: boolean }>("POST", "/connections/nextcloud/poll", { handle }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
   startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
@@ -331,6 +382,7 @@ export const api = {
   size: (conn: string, path: string) =>
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  record: (q: string, before?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before })),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang() }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
@@ -354,10 +406,25 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
-  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
+  duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
+  deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
+    call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
   shares: () => call<{ shares: Share[] }>("GET", "/shares"),
   share: (connection: string, path: string, dir: boolean, days: number) => call<ShareLink>("POST", "/shares", { connection, path, dir, days }),
   closeShare: (id: number) => call<void>("DELETE", `/shares/${id}`),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
+
+  siteUsers: (v: { q?: string; before?: number; team?: boolean }) =>
+    call<{ users: SiteUser[]; more: boolean; total: number }>("GET", "/site/users" + query({ q: v.q, before: v.before, team: v.team ? 1 : undefined })),
+  siteTransfers: (q: string, user: string, before?: string) => call<LogPage>("GET", "/site/transfers" + query({ q, user, before })),
+  siteBlock: (id: number, blocked: boolean) => call<void>("PUT", `/site/users/${id}/blocked`, { blocked }),
+  siteResetMFA: (id: number) => call<void>("POST", `/site/users/${id}/reset-mfa`),
+  siteDelete: (id: number) => call<void>("DELETE", `/site/users/${id}`),
+  siteTeam: (id: number, role: "" | "operator" | "admin") => call<void>("PUT", `/site/users/${id}/team`, { role }),
+  siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
+  siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),
+
   usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),
 };

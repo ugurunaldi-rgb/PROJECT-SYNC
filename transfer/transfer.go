@@ -39,7 +39,7 @@ type Request struct {
 	Items   []Item `json:"items"`
 	DstConn string `json:"destination_connection"`
 	DstPath string `json:"destination_path"` // folder to drop into
-	Lang    string `json:"lang,omitempty"`   // of the mail sent at the end: "tr" or "en"
+	Lang    string `json:"lang,omitempty"`   // of the mail sent at the end: en (default), tr, es, it, de
 	Org     int64  `json:"-"`                // tenant that started it (set by the API)
 }
 
@@ -186,7 +186,8 @@ func validate(r Request) error {
 	return nil
 }
 
-func newID() string {
+// NewID returns a fresh transfer id.
+func NewID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
@@ -202,7 +203,7 @@ func (m *Manager) Start(ctx context.Context, r Request, by string) (Status, erro
 		return Status{}, fmt.Errorf("destination: %w", err)
 	}
 	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	j := &job{st: Status{ID: newID(), Request: r, By: by, State: Listing, Started: time.Now().UTC()}, cancel: cancel}
+	j := &job{st: Status{ID: NewID(), Request: r, By: by, State: Listing, Started: time.Now().UTC()}, cancel: cancel}
 	m.mu.Lock()
 	if m.stopping {
 		m.mu.Unlock()

@@ -1,24 +1,30 @@
 import type { ReactNode } from "react";
+import de from "./de";
+import es from "./es";
+import it from "./it";
 import tr from "./tr";
-import { saveLang, type Lang } from "./landingText";
+import { isLang, saveLang, type Lang } from "./landingText";
 
 // Language of the app (sign-in, customer app, admin panel). The English text is
-// the key; tr.ts holds the Turkish. A key missing there fails the type check.
+// the key; tr.ts, es.ts, it.ts and de.ts hold the others. A key missing in one
+// of them fails the type check.
 export type Key = keyof typeof tr;
 type Vars = Record<string, string | number>;
 
 const KEY = "ps-lang"; // shared with the public pages' EN/TR switch
 
+// English unless the visitor picked another language.
 export function appLang(): Lang {
   let saved: string | null = null;
-  try { saved = localStorage.getItem(KEY); } catch { /* storage blocked: the browser's language */ }
-  if (saved === "tr" || saved === "en") return saved;
-  return navigator.language?.toLowerCase().startsWith("tr") ? "tr" : "en";
+  try { saved = localStorage.getItem(KEY); } catch { /* storage blocked: English */ }
+  return isLang(saved) ? saved : "en";
 }
 
-export const locale = () => (appLang() === "tr" ? "tr-TR" : "en-US");
+const locales: Record<Lang, string> = { en: "en-US", tr: "tr-TR", es: "es-ES", it: "it-IT", de: "de-DE" };
+export const locale = () => locales[appLang()];
 
-const text = (key: string) => (appLang() === "tr" ? (tr as Record<string, string>)[key] ?? key : key);
+const dicts: Partial<Record<Lang, Record<string, string>>> = { tr, es, it, de };
+const text = (key: string) => dicts[appLang()]?.[key] ?? key;
 
 // t returns the text in the app's language; {name} is replaced by vars.name.
 export function t(key: Key, vars?: Vars): string {
