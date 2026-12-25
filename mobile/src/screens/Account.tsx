@@ -1,11 +1,15 @@
 import { errorLines } from "../errors";
+import * as ImagePicker from "expo-image-picker";
+import * as MailComposer from "expo-mail-composer";
+import { licences } from "../licences";
 import { appLang, setLang, tx } from "../i18n";
 import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
-import { AppState, Alert, Linking, Platform, ScrollView } from "react-native";
+import { AppState, Alert, Linking, Modal, Platform, ScrollView, Text } from "react-native";
 import Constants from "expo-constants";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
-import { Button, Card, ErrorText, Field, H2, Muted, Notice } from "../ui";
+import { Button, Card, ErrorText, Field, colors, H2, Muted, Notice } from "../ui";
 
 const roleLabel = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 
@@ -17,6 +21,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [delErr, setDelErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState(false);
+  const [legal, setLegal] = useState(false);
   const [tell, setTellState] = useState<Tell>("all");
   useEffect(() => { getTell().then(setTellState); }, []);
   useEffect(() => {
@@ -30,7 +35,22 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const report = () => {
     const c = Platform.constants as { Model?: string; Release?: string };
     const body = tx("What happened:\n\n\n---\nFlingSync {0}\n{1} {2}", [Constants.expoConfig?.version ?? "", c.Model ?? Platform.OS, c.Release ?? Platform.Version]) + "\n" + errorLines();
-    Linking.openURL(`mailto:info@flingsync.com?subject=${encodeURIComponent(tx("Problem in FlingSync"))}&body=${encodeURIComponent(body)}`).catch(onError);
+    const subject = tx("Problem in FlingSync");
+    const link = () => Linking.openURL(`mailto:info@flingsync.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(onError);
+    // a mailto: link cannot carry a picture; the mail app's own window can
+    const write = async (picture: boolean) => {
+      try {
+        if (!(await MailComposer.isAvailableAsync())) return link();
+        let attachments: string[] = [];
+        if (picture) {
+          const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.8 });
+          if (r.canceled) return;
+          attachments = [r.assets[0]!.uri];
+        }
+        await MailComposer.composeAsync({ recipients: ["info@flingsync.com"], subject, body, attachments });
+      } catch (e) { onError(e); }
+    };
+    Alert.alert(tx("Report a problem"), tx("Add a screenshot?"), [{ text: tx("Without"), onPress: () => write(false) }, { text: tx("Choose a screenshot"), onPress: () => write(true) }], { cancelable: true });
   };
   const change = async () => {
     try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); onChanged(); } catch (e) { onError(e); }
@@ -84,7 +104,8 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? tx(" (build {0})", [Constants.expoConfig.android.versionCode]) : ""}</Muted>
         <Button kind="secondary" title={tx("Privacy policy")} onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
         <Button kind="secondary" title={appLang() === "tr" ? "Language: English" : "Dil: Türkçe"} onPress={() => setLang(appLang() === "tr" ? "en" : "tr")} />
-        <Button kind="secondary" title={tx("Open source licences")} onPress={() => Alert.alert(tx("Open source"), tx("FlingSync is built with React, React Native, Expo and its modules, react-native-safe-area-context, react-native-sse and the Android date and time picker. All are under the MIT licence."))} />
+        <Button kind="secondary" title={tx("Open source licences")} onPress={() => setLegal(true)} />
+        {legal && <Modal animationType="slide" onRequestClose={() => setLegal(false)}><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}><Button small kind="secondary" title={tx("Close")} onPress={() => setLegal(false)} /><Text selectable style={{ color: colors.muted, fontSize: 13 }}>{licences}</Text></ScrollView></SafeAreaView></Modal>}
         <Button kind="secondary" title={tx("Errors")} onPress={() => Alert.alert(tx("Errors"), errorLines() || tx("No errors recorded."))} />
         <Button kind="secondary" title={tx("Report a problem")} onPress={report} />
         <Button kind="secondary" title={tx("Contact: info@flingsync.com")} onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />

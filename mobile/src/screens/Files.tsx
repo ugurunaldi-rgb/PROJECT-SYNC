@@ -424,6 +424,20 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } catch (e) { onError(e); }
   };
 
+  // The folder is asked for once: Android gives no right to Downloads itself,
+  // so the person picks or makes one inside it.
+  const save = async (file: File) => {
+    try {
+      const kept = await SecureStore.getItemAsync("saveTo");
+      let folder = kept ? new Directory(kept) : null;
+      if (!folder?.exists) {
+        folder = await Directory.pickDirectoryAsync();
+        await SecureStore.setItemAsync("saveTo", folder.uri);
+      }
+      await file.copy(folder);
+      Alert.alert(tx("Saved ✓"), tx("{0} is in the folder you chose.", [file.name]));
+    } catch (err) { onError(err); }
+  };
   const fetching = useRef(false); // Android refuses a second share while one is open
   const download = async (e: Entry) => {
     if (!cur || fetching.current) return;
@@ -434,7 +448,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       const out = new File(dir, e.dir ? `${e.name}.zip` : e.name);
       if (out.exists) out.delete();
       const file = await File.downloadFileAsync(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() });
-      await Sharing.shareAsync(file.uri, { dialogTitle: e.name });
+      Alert.alert(e.name, tx("Downloaded."), [
+        { text: tx("Save to phone"), onPress: () => save(file) },
+        { text: tx("Share"), onPress: () => Sharing.shareAsync(file.uri, { dialogTitle: e.name }).catch(onError) },
+        { text: tx("Close"), style: "cancel" },
+      ], { cancelable: true });
     } catch (err) { onError(err); } finally { fetching.current = false; }
   };
 
