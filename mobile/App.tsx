@@ -8,6 +8,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
 import { useBack } from "./src/browse";
 import { notify } from "./src/notify";
+import { show } from "./src/nav";
 import Permissions from "./src/screens/Permissions";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
@@ -70,7 +71,12 @@ function Main() {
         const what = names.slice(0, 5).join(", ") + (names.length > 5 ? tx(" and {0} more", [names.length - 5]) : "");
         const where = [t.request.destination_connection, ...t.request.destination_path.split("/")].filter(Boolean).join(" › ");
         const body = ok ? tx("{0}\n{1} file(s) are in {2}.", [what, t.files_done + t.skipped, where]) : tx("{0} to {1}.\n{2}", [what, where, plain(t.errors?.[0]?.replace(/^: /, "") ?? tx("Open Files to continue."))]);
-        Alert.alert(title, body);
+        // 19: a short end, with the two places to go from it
+        Alert.alert(title, body, [
+          { text: tx("See records"), onPress: () => { setTab("files"); show({ records: true }); } },
+          { text: tx("Open target"), onPress: () => { setTab("files"); show({ open: { conn: t.request.destination_connection, path: t.request.destination_path } }); } },
+          { text: tx("Close"), style: "cancel" },
+        ], { cancelable: true });
         notify(title, body, !ok);
       }
     }, () => undefined);

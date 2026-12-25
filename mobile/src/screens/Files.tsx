@@ -13,6 +13,7 @@ import Search from "./Search";
 import { notify } from "../notify";
 import { pickFiles, sendMany, type Picked } from "../upload";
 import History from "./History";
+import { useShow } from "../nav";
 import NewFolder from "../NewFolder";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
@@ -125,11 +126,12 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
 }
 
 function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer) => void }) {
+  const [most, setMost] = useState(10);
   if (!list.length) return null;
   return (
     <View style={{ gap: 16 }}>
       <H2>{tx("Finished")}</H2>
-      {list.slice(0, 10).map((t) => (
+      {list.slice(0, most).map((t) => (
         <View key={t.id} style={{ gap: 4 }}>
           <View style={ui.row}>
             <Text style={st.finName} numberOfLines={1}>{names(t)}</Text>
@@ -141,25 +143,28 @@ function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synce
           {ended[t.state] && (
             <>
               <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => plain(x.replace(/^: /, ""))).join("\n") || (t.state === "canceled" ? tx("Stopped by you.") : tx("It stopped before all files were copied."))}</Muted>
+              <Muted style={{ fontSize: 13 }}>{tx("Your files are safe: nothing leaves the source before its copy has arrived.")}</Muted>
               {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Continue where it stopped")} onPress={() => onContinue(t)} />}
             </>
           )}
         </View>
       ))}
+      {list.length > most && <Button small kind="secondary" title={tx("Show more")} onPress={() => setMost(most + 20)} />}
     </View>
   );
 }
 
 // ---- order (39) ----
 
-type Order = "name" | "new" | "big" | "type";
-const orders: [Order, string][] = [["name", "Name"], ["new", "Newest"], ["big", "Largest"], ["type", "Type"]];
+type Order = "name" | "new" | "big" | "type" | "sent";
+const orders: [Order, string][] = [["name", "Name"], ["new", "Newest"], ["big", "Largest"], ["type", "Type"], ["sent", "Last sent"]];
 const ext = (e: Entry) => (e.dir ? "" : e.name.slice(e.name.lastIndexOf(".") + 1).toLowerCase());
 // Folders stay on top.
-function sorted(list: Entry[], by: Order) {
+function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
   const name = (a: Entry, b: Entry) => a.name.localeCompare(b.name);
   const rest = { name, new: (a: Entry, b: Entry) => (b.modified ?? "").localeCompare(a.modified ?? "") || name(a, b),
-    big: (a: Entry, b: Entry) => b.size - a.size || name(a, b), type: (a: Entry, b: Entry) => ext(a).localeCompare(ext(b)) || name(a, b) }[by];
+    big: (a: Entry, b: Entry) => b.size - a.size || name(a, b), type: (a: Entry, b: Entry) => ext(a).localeCompare(ext(b)) || name(a, b),
+    sent: (a: Entry, b: Entry) => sent(b).localeCompare(sent(a)) || name(a, b) }[by];
   return [...list].sort((a, b) => Number(b.dir) - Number(a.dir) || rest(a, b));
 }
 
@@ -232,10 +237,20 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useLive(["connections"], loadConns);
   // 29: what syncs copied belongs in the same list.
   const [synced, setSynced] = useState<Transfer[]>([]);
-  const loadSynced = useCallback(() => api.record("").then((r) => setSynced(r.transfers.filter((t) => t.kind === "sync" && t.finished)), () => undefined), []);
+  const [sentAt, setSentAt] = useState(new Map<string, string>()); // 39: when each item was last moved
+  const loadSynced = useCallback(() => api.record("").then((r) => {
+    setSynced(r.transfers.filter((t) => t.kind === "sync" && t.finished));
+    const at = new Map<string, string>(); // newest first, so the first one seen wins
+    for (const t of r.transfers) for (const i of t.request.items) { const k = `${t.request.source_connection}/${i.path}`; if (!at.has(k)) at.set(k, t.started); }
+    setSentAt(at);
+  }, () => undefined), []);
   useEffect(() => { loadSynced(); }, [loadSynced]);
   useLive(["pairs"], loadSynced);
-  useLive(["transfers"], () => { poll(); f.load(true); });
+  useLive(["transfers"], () => { poll(); f.load(true); loadSynced(); });
+  useShow((a) => {
+    if ("records" in a) setHistory(true);
+    else setSide((s) => ({ ...s, from: a.open }));
+  });
   const running = transfers.filter((t) => !t.finished);
   const active = running.length > 0;
   useEffect(() => {
@@ -244,7 +259,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setTicked(new Map()), [from.conn]);
-  const shown = useMemo(() => { const l = sorted(f.entries ?? [], order); return back ? [...l.filter((e) => e.dir).reverse(), ...l.filter((e) => !e.dir).reverse()] : l; }, [f.entries, order, back]);
+  const shown = useMemo(() => { const l = sorted(f.entries ?? [], order, (e) => sentAt.get(`${from.conn}/${e.path}`) ?? ""); return back ? [...l.filter((e) => e.dir).reverse(), ...l.filter((e) => !e.dir).reverse()] : l; }, [f.entries, order, back, sentAt, from.conn]);
   // Each folder starts at its top, not where the one before was scrolled to.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
