@@ -1,7 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
+import * as WebBrowser from "expo-web-browser";
 
-// Client for the PROJECT SYNC REST API. The app is its own client, separate
+// Client for the FlingSync REST API. The app is its own client, separate
 // from the website: it signs in with a session token (no cookies) and sends
 // it as a bearer token. The token lives in the device's secure storage.
 
@@ -36,17 +37,22 @@ async function saveToken(t: string | null) {
   else await SecureStore.deleteItemAsync(TOKEN);
 }
 
+// One line of the record of what was moved (screens/History.tsx).
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+export interface LogPage { transfers: LogEntry[]; more: boolean }
+
 export class Unauthorized extends Error {}
 
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
-export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; org?: Org; session_token?: string }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; org?: Org; session_token?: string }
 export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
   health?: "ok" | "reauth" | "error"; health_error?: string; access?: "read" | "write"; root?: string;
 }
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
+export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
 export interface Transfer {
   id: string;
@@ -76,13 +82,18 @@ export const kindLabel: Record<string, string> = {
   s3_keys: "Amazon S3", s3_role: "Amazon S3", gcs_service_account: "Google Cloud Storage", azblob_connstr: "Azure Blob Storage",
   ftp_login: "FTP server", sftp_login: "SFTP server", webdav_login: "WebDAV server", encryption_key: "Encryption key",
 };
-// Services added on the website by key or app password (web/src/services.ts).
-const serviceName: Record<string, string> = {
-  nextcloud: "Nextcloud", owncloud: "ownCloud", pcloud: "pCloud", yandex: "Yandex Disk", koofr: "Koofr", kdrive: "Infomaniak kDrive", webdav: "NAS / WebDAV",
-  r2: "Cloudflare R2", b2: "Backblaze B2", wasabi: "Wasabi", spaces: "DigitalOcean Spaces", hetzner: "Hetzner Object Storage", ovh: "OVHcloud", scaleway: "Scaleway",
-  ionos: "IONOS", idrive: "IDrive e2", mega: "MEGA S4", storj: "Storj", synology_c2: "Synology C2", oracle: "Oracle Cloud", alibaba: "Alibaba Cloud OSS", s3_other: "MinIO / S3",
+// Services added on the website by key or app password (web/src/services.ts),
+// with the colour and initials of their badge.
+const service = (name: string, color: string, short: string) => ({ name, color, short });
+export const services: Partial<Record<string, ReturnType<typeof service>>> = {
+  nextcloud: service("Nextcloud", "#0082c9", "Nc"), owncloud: service("ownCloud", "#1d2d44", "oC"), pcloud: service("pCloud", "#17a2b0", "pC"), yandex: service("Yandex Disk", "#e03e2f", "Y"),
+  koofr: service("Koofr", "#2f9e44", "K"), kdrive: service("Infomaniak kDrive", "#5c5cff", "kD"), webdav: service("NAS / WebDAV", "#57606a", "DAV"),
+  r2: service("Cloudflare R2", "#f38020", "R2"), b2: service("Backblaze B2", "#d2232a", "B2"), wasabi: service("Wasabi", "#00a94f", "W"), spaces: service("DigitalOcean Spaces", "#0069ff", "DO"),
+  hetzner: service("Hetzner Object Storage", "#d50c2d", "H"), ovh: service("OVHcloud", "#000e9c", "OVH"), scaleway: service("Scaleway", "#4f0599", "Sc"), ionos: service("IONOS", "#003d8f", "IO"),
+  idrive: service("IDrive e2", "#1c6fb8", "e2"), mega: service("MEGA S4", "#d9272e", "M"), storj: service("Storj", "#0149ff", "St"), synology_c2: service("Synology C2", "#0c5adb", "C2"),
+  oracle: service("Oracle Cloud", "#c74634", "O"), alibaba: service("Alibaba Cloud OSS", "#ff6a00", "OSS"), s3_other: service("MinIO / S3", "#c72c48", "S3"),
 };
-export const connLabel = (c: Pick<Connection, "kind" | "meta">) => serviceName[c.meta?.service] ?? kindLabel[c.kind] ?? c.kind;
+export const connLabel = (c: Pick<Connection, "kind" | "meta">) => services[c.meta?.service]?.name ?? kindLabel[c.kind] ?? c.kind;
 export const signInKind: Record<string, "microsoft" | "google" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
 
 export function fmtBytes(n: number) {
@@ -103,6 +114,10 @@ const headers = (json: boolean): Record<string, string> => {
 export const url = (path: string) => `${server}/api/v1${path}`;
 export const authHeaders = () => headers(false);
 
+// A Google or Microsoft sign-in whose account needs its password once: the
+// server links the two when the password comes with this.
+let heldLink: string | undefined;
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -114,7 +129,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   let data: unknown = undefined;
   try { data = text ? JSON.parse(text) : undefined; } catch { /* not JSON */ }
   if (res.status === 401) throw new Unauthorized((data as { error?: string })?.error ?? "Please sign in again");
-  if (!res.ok) throw new Error((data as { error?: string })?.error ?? `Request failed (HTTP ${res.status})`);
+  if (!res.ok) {
+    heldLink = (data as { link?: string })?.link ?? heldLink;
+    throw new Error((data as { error?: string })?.error ?? `Request failed (HTTP ${res.status})`);
+  }
   return data as T;
 }
 
@@ -123,7 +141,20 @@ const c = (name: string) => `/connections/${encodeURIComponent(name)}`;
 
 export const api = {
   async login(email: string, password: string) {
-    const me = await call<Me>("POST", "/auth/login", { email, password });
+    const me = await call<Me>("POST", "/auth/login", { email, password, link: heldLink });
+    heldLink = undefined;
+    await saveToken(me.session_token ?? null);
+    return me;
+  },
+  // Signs in on the provider's page in the phone's browser; null if the person closed it.
+  async loginWith(provider: "google" | "microsoft", account_type: "personal" | "company", company: string) {
+    const { url: page, browser } = await call<{ url: string; browser?: string }>("POST", "/auth/oauth/start", { provider, account_type, company });
+    if (!browser) throw new Error("This server can't do this in the app yet. Sign in with your email and password.");
+    const r = await WebBrowser.openAuthSessionAsync(page, "flingsync://login");
+    if (r.type !== "success") return null;
+    const q = new URL(r.url).searchParams;
+    if (!q.get("code")) throw new Error("The sign-in was cancelled.");
+    const me = await call<Me>("POST", "/auth/oauth/finish", { state: q.get("state"), code: q.get("code"), browser });
     await saveToken(me.session_token ?? null);
     return me;
   },
@@ -147,11 +178,15 @@ export const api = {
     return r;
   },
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
+  createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: Record<string, string>) =>
+    call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
   startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),

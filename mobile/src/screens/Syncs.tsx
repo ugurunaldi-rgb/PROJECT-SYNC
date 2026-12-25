@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { api, browsable, can, type Connection, type Entry, type Pair, type Role } from "../api";
+import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
+import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
-import { Badge, Button, Card, colors, Field, H2, Muted, Notice } from "../ui";
+import { pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
+import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors } from "../ui";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
-const everyLabel = (p: Pair) => p.cron
+const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? "Manual only"
+  : p.cron?.startsWith("@once ") ? `Once, ${new Date(p.cron.slice(6)).toLocaleString()}`
+  : p.cron
   ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `schedule: ${stripTZ(p.cron)}`
   : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `every ${Math.round(p.every_seconds / 60)} min`;
 
@@ -24,41 +28,38 @@ function Chips<T extends string>({ options, value, onChange }: { options: [T, st
   return (
     <View style={st.chips}>
       {options.map(([v, l]) => (
-        <Pressable key={v} onPress={() => onChange(v)} style={[st.chip, value === v && st.chipOn]}><Text style={[st.chipText, value === v && { color: "#fff" }]}>{l}</Text></Pressable>
+        <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: value === v }} onPress={() => onChange(v)} style={[st.chip, value === v && st.chipOn]}><Text style={[st.chipText, value === v && { color: colors.bg }]}>{l}</Text></Pressable>
       ))}
     </View>
   );
 }
 
-function FolderPicker({ label, conns, conn, folder, onChange, onError }: {
-  label: string; conns: Connection[]; conn: string; folder: string; onChange: (conn: string, folder: string) => void; onError: (e: unknown) => void;
-}) {
-  const [entries, setEntries] = useState<Entry[] | null>(null);
-  useEffect(() => {
-    if (!conn) return;
-    setEntries(null);
-    api.browse(conn, folder).then((r) => setEntries(r.entries.filter((e) => e.dir)), (e) => { onError(e); setEntries([]); });
-  }, [conn, folder, onError]);
-  const root = conns.find((c) => c.name === conn)?.root ?? "";
+// One side of a sync: its cloud and folder. Blue is the side files go to, as in Files.
+function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conns: Connection[]; at: Loc; onChange: (l: Loc) => void; onError: (e: unknown) => void }) {
+  const { entries, error } = useFolder(at, onError);
+  const root = conns.find((c) => c.name === at.conn)?.root ?? "";
+  const dirs = (entries ?? []).filter((e) => e.dir);
+  const open = (path: string) => onChange({ conn: at.conn, path });
+  useBack(() => { if (at.path === root) return false; open(parent(at.path)); return true; }, [at.conn, at.path, root]);
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={st.label}>{label}</Text>
-      <Chips options={conns.map((c) => [c.name, c.name] as [string, string])} value={conn} onChange={(c) => onChange(c, conns.find((x) => x.name === c)?.root ?? "")} />
-      <Text style={st.path}>📂 {folder || "Home"}</Text>
-      <View style={st.list}>
-        {folder !== root && <Pressable style={st.row} onPress={() => onChange(conn, folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "")}><Text>⬆  Parent folder</Text></Pressable>}
-        {entries === null ? <ActivityIndicator style={{ margin: 12 }} /> : entries.length === 0 ? <Muted style={{ padding: 12 }}>No subfolders</Muted>
-          : entries.slice(0, 50).map((e) => <Pressable key={e.path} style={st.row} onPress={() => onChange(conn, e.path)}><Text numberOfLines={1}>📁  {e.name}</Text></Pressable>)}
+    <View style={[st.side, { backgroundColor: to ? colors.blue : colors.soft }]}>
+      <Text style={[st.label, st.pad]}>{to ? "To here" : "From here"}</Text>
+      <Tiles conns={conns} value={at.conn} onChange={(c) => onChange(topOf(c))} />
+      <Text style={[st.name, st.pad]}>{at.conn}</Text>
+      <Crumbs path={at.path} root={root} onOpen={open} />
+      <View>
+        {at.path !== root && <FolderRow up name="Parent folder" onPress={() => open(parent(at.path))} />}
+        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || (entries.length ? `No folders in here, only files (${entries.length}). They are all included.` : "Empty folder")}</Text>
+          : dirs.slice(0, 50).map((e) => <FolderRow key={e.path} name={e.name} color={to ? "#fff" : undefined} onPress={() => open(e.path)} />)}
       </View>
     </View>
   );
 }
 
 function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (created: boolean) => void; onError: (e: unknown) => void }) {
-  const first = conns[0], second = conns[Math.min(1, conns.length - 1)];
-  const [src, setSrc] = useState({ conn: first.name, folder: first.root ?? "" });
-  const [dst, setDst] = useState({ conn: second.name, folder: second.root ?? "" });
-  const [when, setWhen] = useState("c:0 2 * * *");
+  const [src, setSrc] = useState(topOf(conns[0]));
+  const [dst, setDst] = useState(topOf(conns[Math.min(1, conns.length - 1)]));
+  const [when, setWhen] = useState(tomorrow2am);
   const [mode, setMode] = useState<"mirror" | "bisync">("mirror");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,12 +67,11 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   const create = async () => {
     setBusy(true);
     try {
-      const base = name.trim() || `${src.folder.split("/").pop() || src.conn} → ${dst.conn}`;
+      const base = name.trim() || `${src.path.split("/").pop() || src.conn} → ${dst.conn}`;
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
-        source_connection: src.conn, source_folder: src.folder, destination_connection: dst.conn, destination_folder: dst.folder,
-        source: "", destination: "", every_seconds: when.startsWith("e:") ? Number(when.slice(2)) : 0,
-        cron: when.startsWith("c:") ? `CRON_TZ=${tz} ${when.slice(2)}` : undefined, enabled: true, max_delete: -1, delete_missing: false, mode,
+        source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: dst.path,
+        source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode,
       });
       onDone(true);
     } catch (e) { onError(e); } finally { setBusy(false); }
@@ -80,15 +80,17 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
     <Card>
       <H2>New sync</H2>
       <Muted>New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination.</Muted>
-      <FolderPicker label="From" conns={conns} conn={src.conn} folder={src.folder} onChange={(c, f) => setSrc({ conn: c, folder: f })} onError={onError} />
-      <FolderPicker label="To" conns={conns} conn={dst.conn} folder={dst.folder} onChange={(c, f) => setDst({ conn: c, folder: f })} onError={onError} />
+      <View style={{ marginHorizontal: -16 }}>
+        <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
+        <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
+      </View>
       <Text style={st.label}>How often?</Text>
-      <Chips options={every} value={when} onChange={setWhen} />
+      <WhenPicker value={when} onChange={setWhen} />
       <Text style={st.label}>Direction</Text>
       <Chips options={[["mirror", "One-way (backup)"], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
       <Field label="Name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>You have view-only access to the destination. Choose another one.</Text>}
-      <Button title="Create sync" onPress={create} busy={busy} disabled={!dstWritable || (src.conn === dst.conn && src.folder === dst.folder)} />
+      <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || (src.conn === dst.conn && src.path === dst.path)} />
       <Button kind="secondary" title="Cancel" onPress={() => onDone(false)} />
     </Card>
   );
@@ -100,6 +102,8 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  // Added before the folder pickers go anywhere, so their steps back come first.
+  useBack(() => { if (!adding) return false; setAdding(false); return true; }, [adding]);
   const operate = can.operate(role);
   const load = useCallback(() => api.pairs().then(setPairs, onError), [onError]);
   const loadConns = useCallback(() => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError), [onError]);
@@ -114,12 +118,12 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   ]);
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} {...refreshColors} />}>
       <Notice text={notice} />
       {adding ? <NewSync conns={conns} onDone={(c) => { setAdding(false); if (c) { setNotice("Sync created"); load(); } }} onError={onError} /> : (
         <Card>
           <H2>Syncs</H2>
-          {pairs === null && <ActivityIndicator />}
+          {pairs === null && <ActivityIndicator color={colors.sun} />}
           {pairs?.length === 0 && <Muted>No syncs yet. A sync keeps a folder copied to another cloud automatically.</Muted>}
           {pairs?.map((p) => (
             <View key={p.name} style={[st.pair, !p.enabled && { opacity: 0.6 }]}>
@@ -133,28 +137,30 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <Button small kind="secondary" title="Run now" onPress={() => act(() => api.runPair(p.name), "Sync queued")} />
+                  {(!!p.cron || p.every_seconds > 0) && <Button small kind="secondary" title="Cancel schedule" onPress={() => act(() => api.updatePair({ ...p, cron: "", every_seconds: 0 }), "Schedule cancelled")} />}
                   <Button small kind="secondary" title={p.enabled ? "Pause" : "Resume"} onPress={() => act(() => api.updatePair({ ...p, enabled: !p.enabled }), p.enabled ? "Paused" : "Resumed")} />
                   {can.manage(role) && <Button small kind="danger" title="Delete" onPress={() => del(p)} />}
                 </View>
               )}
             </View>
           ))}
-          {operate && (conns.length ? <Button title="+  New sync" onPress={() => setAdding(true)} /> : <Muted>Connect a cloud first to create a sync.</Muted>)}
+          {operate && (conns.length ? <Button title="New sync" onPress={() => setAdding(true)} /> : <Muted>Connect a cloud first to create a sync.</Muted>)}
         </Card>
       )}
+      <PrivacyNote style={{ textAlign: "center" }} />
     </ScrollView>
   );
 }
 
 const st = StyleSheet.create({
   pair: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, gap: 6 },
-  name: { fontSize: 16, fontWeight: "700", color: colors.ink, flexShrink: 1 },
-  label: { fontSize: 13, color: colors.muted, fontWeight: "700" },
+  name: { fontSize: 17, fontWeight: "700", color: colors.ink, flexShrink: 1 },
+  label: { fontSize: 14, color: colors.ink, fontWeight: "600" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderColor: colors.line, backgroundColor: "#fff" },
-  chipOn: { backgroundColor: colors.brand, borderColor: colors.brand },
-  chipText: { color: colors.ink, fontWeight: "600", fontSize: 13 },
-  path: { fontSize: 13, color: colors.muted },
-  list: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, overflow: "hidden" },
-  row: { paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: "#eef1f5", backgroundColor: "#fff" },
+  chip: { paddingHorizontal: 14, minHeight: 40, justifyContent: "center", borderRadius: 20, borderWidth: 1, borderColor: colors.edge },
+  chipOn: { backgroundColor: "#fff", borderColor: "#fff" },
+  chipText: { color: colors.ink, fontWeight: "600", fontSize: 14 },
+  side: { paddingVertical: 14, gap: 8 },
+  pad: { paddingHorizontal: 16 },
+  none: { color: colors.ink, fontSize: 14, paddingVertical: 12 },
 });

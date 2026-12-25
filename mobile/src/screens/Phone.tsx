@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useState } from "react";
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { Directory, File } from "expo-file-system";
+import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Role } from "../api";
+import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from "../browse";
+import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
+import { Target } from "./Files";
+import { notify } from "../notify";
+import { uploadError } from "../upload";
+
+// Phone shows the folders the person has opened to the app, one by one. It can
+// only see those; nothing is deleted or sent without a tap that says so.
+
+const key = "phone-folders";
+
+// Remembers a folder the person opened to FlingSync.
+export async function addPhoneFolder(uri: string) {
+  const list: string[] = JSON.parse((await SecureStore.getItemAsync(key)) || "[]");
+  if (!list.includes(uri)) await SecureStore.setItemAsync(key, JSON.stringify([...list, uri]));
+}
+// A picked folder's files have names like "primary%3ADCIM%2Fa.jpg".
+const label = (d: Directory | File) => {
+  let n = d.name;
+  try { n = decodeURIComponent(n); } catch { /* a "%" in a real name */ }
+  return n.split(/[/:]/).filter(Boolean).pop() ?? n;
+};
+type Entry = Directory | File;
+
+export default function Phone({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
+  const [roots, setRoots] = useState<string[]>([]);
+  const [path, setPath] = useState<Directory[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [conns, setConns] = useState<Connection[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  const [sending, setSending] = useState<{ name: string; done: number; of: number; pct: number } | null>(null);
+  const [news, setNews] = useState("");
+  const here = path[path.length - 1];
+
+  useEffect(() => {
+    SecureStore.getItemAsync(key).then((v) => v && setRoots(JSON.parse(v)), onError);
+    if (can.operate(role)) api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind) && c.access !== "read")), onError);
+  }, [role, onError]);
+  const keep = (list: string[]) => { setRoots(list); SecureStore.setItemAsync(key, JSON.stringify(list)).catch(onError); };
+
+  const load = useCallback((d: Directory) => {
+    try {
+      setEntries(d.list().filter((e) => !label(e).startsWith("."))
+        .sort((a, b) => Number(b instanceof Directory) - Number(a instanceof Directory) || label(a).localeCompare(label(b))));
+    } catch {
+      setEntries([]);
+      onError(new Error("This folder can no longer be opened. Remove it and add it again."));
+    }
+  }, [onError]);
+  useEffect(() => { setSel(new Set()); setNews(""); if (here) load(here); }, [here, load]);
+  useBack(() => {
+    if (sel.size) setSel(new Set()); else if (path.length) setPath(path.slice(0, -1)); else return false;
+    return true;
+  }, [sel, path]);
+
+  const add = async () => {
+    try {
+      const d = await Directory.pickDirectoryAsync();
+      if (!roots.includes(d.uri)) keep([...roots, d.uri]);
+      setPath([d]);
+    } catch { /* the person closed the picker */ }
+  };
+
+  const picked = entries.filter((e): e is File => e instanceof File && sel.has(e.uri));
+  const toggle = (u: string) => setSel((x) => { const n = new Set(x); if (n.has(u)) n.delete(u); else n.add(u); return n; });
+  const what = picked.length === 1 ? label(picked[0]) : `${picked.length} files`;
+
+  const remove = () => Alert.alert(`Delete ${what} from this phone?`, "This cannot be undone.", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Delete", style: "destructive", onPress: () => {
+      try { for (const f of picked) f.delete(); setNews(`Deleted ${what}.`); }
+      catch (e) { onError(e); }
+      setSel(new Set());
+      if (here) load(here);
+    } },
+  ]);
+
+  const send = async (to: Loc, files = picked) => {
+    setChoosing(false);
+    setNews("");
+    let done = 0;
+    for (const f of files) {
+      const name = label(f), size = f.size ?? 0;
+      setSending({ name, done, of: files.length, pct: 0 });
+      try {
+        const r = await f.upload(api.uploadURL(to.conn, to.path, name), {
+          httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+          onProgress: ({ bytesSent }) => setSending({ name, done, of: files.length, pct: size ? (bytesSent / size) * 100 : 50 }),
+        });
+        if (r.status >= 300) throw new Error(uploadError(r));
+        done++;
+      } catch (e) {
+        // The reason stays up until answered; "Continue" starts at the file that stopped.
+        const rest = files.slice(done);
+        Alert.alert("Sending stopped", `${done} of ${files.length} sent. ${name}: ${(e as Error).message}`, [
+          { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => send(to, rest) },
+        ]);
+        notify("Sending stopped", `${name}: ${(e as Error).message}`);
+        break;
+      }
+    }
+    setSending(null);
+    setSel(new Set());
+    if (done === files.length) {
+      Alert.alert("Sent ✓", `${done} file(s) sent to ${to.conn}. They are still on this phone.`);
+      notify("Sent", `${done} file(s) sent to ${to.conn}.`);
+    }
+    if (done) setNews(`Sent ${done} of ${files.length} to ${to.conn}. The files are still on this phone.`);
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <FlatList removeClippedSubviews={false}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
+        data={here ? entries : []}
+        extraData={sel}
+        keyExtractor={(e) => e.uri}
+        ListHeaderComponent={
+          <View style={st.head}>
+            <View style={ui.row}>
+              {here && <BackArrow onPress={() => setPath(path.slice(0, -1))} />}
+              <H1>{here ? label(here) : "This phone"}</H1>
+            </View>
+            {here ? <FolderRow up name={path.length > 1 ? "Parent folder" : "All folders"} onPress={() => setPath(path.slice(0, -1))} /> : (
+              <>
+                <Muted>Add the folders you want to tidy up. FlingSync sees only those.</Muted>
+                <Muted>For WhatsApp files, choose Android › media › com.whatsapp.</Muted>
+                {roots.map((u) => (
+                  <View key={u} style={ui.row}>
+                    <View style={{ flex: 1 }}><FolderRow name={label(new Directory(u))} onPress={() => setPath([new Directory(u)])} /></View>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Remove this folder from the list" hitSlop={10} onPress={() => keep(roots.filter((x) => x !== u))}><Text style={st.x}>✕</Text></Pressable>
+                  </View>
+                ))}
+                <Button title="Add a folder" onPress={add} />
+              </>
+            )}
+            {news ? <Muted style={{ color: colors.ok }}>{news}</Muted> : null}
+            {sending && <View style={{ gap: 8 }}><Muted>Sending {sending.name} ({sending.done + 1} of {sending.of}). Keep the app open.</Muted><Progress pct={sending.pct} /></View>}
+          </View>
+        }
+        ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>Empty folder</Muted> : undefined}
+        renderItem={({ item }) => {
+          if (item instanceof Directory) return <FolderRow name={label(item)} onPress={() => setPath([...path, item])} />;
+          const on = sel.has(item.uri);
+          return (
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => !sending && toggle(item.uri)} style={[bs.item, on && bs.itemOn, st.file]}>
+              <View style={[st.check, on && st.checkOn]}>{on && <Text style={st.mark}>✓</Text>}</View>
+              <Glyph dir={false} />
+              <Text style={bs.itemName} numberOfLines={1}>{label(item)}</Text>
+              <Text style={st.size}>{fmtBytes(item.size ?? 0)}</Text>
+            </Pressable>
+          );
+        }}
+      />
+      {picked.length > 0 && !sending && (
+        <View style={st.bar}>
+          {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={`Send ${what}`} onPress={() => setChoosing(true)} />}
+          <Button kind="danger" title="Delete" onPress={remove} />
+        </View>
+      )}
+      {choosing && conns.length > 0 && <Target conns={conns} at={topOf(conns[0])} onClose={() => setChoosing(false)} onPick={(l) => send(l)} onError={onError} />}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  head: { paddingHorizontal: 16, gap: 10, paddingBottom: 8 },
+  x: { color: colors.muted, fontSize: 18 },
+  file: { paddingHorizontal: 16, gap: 10 },
+  check: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: colors.field, alignItems: "center", justifyContent: "center" },
+  checkOn: { backgroundColor: colors.sun, borderColor: colors.sun },
+  mark: { color: colors.bg, fontWeight: "800" },
+  size: { color: colors.muted, fontSize: 12 },
+  bar: { flexDirection: "row", gap: 10, padding: 12, backgroundColor: colors.card },
+});

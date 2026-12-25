@@ -2,17 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { api, can, connLabel, signInKind, type Connection, type Role } from "../api";
+import { Tile } from "../browse";
+import AddCloud from "./AddCloud";
 import { useLive } from "../live";
-import { Badge, Button, Card, colors, H2, Muted, Notice } from "../ui";
+import { Badge, Button, Card, colors, H2, Muted, Notice, refreshColors } from "../ui";
 
 const providers = [
-  { id: "microsoft", label: "Microsoft OneDrive", color: "#0078d4", base: "OneDrive", key: "microsoft_sign_in" },
-  { id: "google", label: "Google Drive", color: "#1fa463", base: "Google Drive", key: "google_sign_in" },
-  { id: "dropbox", label: "Dropbox", color: "#0061ff", base: "Dropbox", key: "dropbox_sign_in" },
-  { id: "box", label: "Box", color: "#0061d5", base: "Box", key: "box_sign_in" },
+  { id: "microsoft", label: "Microsoft OneDrive", kind: "onedrive_oauth", base: "OneDrive", key: "microsoft_sign_in" },
+  { id: "google", label: "Google Drive", kind: "gdrive_oauth", base: "Google Drive", key: "google_sign_in" },
+  { id: "dropbox", label: "Dropbox", kind: "dropbox_oauth", base: "Dropbox", key: "dropbox_sign_in" },
+  { id: "box", label: "Box", kind: "box_oauth", base: "Box", key: "box_sign_in" },
 ] as const;
 
-// "Clouds": the accounts connected to PROJECT SYNC. Signing in to a cloud
+// "Clouds": the accounts connected to FlingSync. Signing in to a cloud
 // happens in the system browser (providers refuse sign-in inside apps); the
 // new connection appears here as soon as the server has it.
 export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
@@ -21,6 +23,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const operate = can.operate(role);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => c.kind !== "encryption_key"));
@@ -49,47 +52,54 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   ]);
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} {...refreshColors} />}>
       <Notice text={notice} />
       <Card>
         <H2>My clouds</H2>
         {list?.length === 0 && <Muted>No clouds connected yet.</Muted>}
-        {list?.map((c) => (
-          <View key={c.name} style={st.cloud}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={st.name}>{c.name}</Text>
-              <Muted style={{ fontSize: 12 }}>{connLabel(c)}{c.access === "read" ? " · view only" : ""}</Muted>
-              <Badge text={c.health === "reauth" ? "sign in again" : c.health === "error" ? "error" : "connected"} tone={c.health === "reauth" ? "warn" : c.health === "error" ? "error" : "ok"} />
+        {list?.map((c) => {
+          const about = [!c.name.startsWith(connLabel(c)) && connLabel(c), c.access === "read" && "view only"].filter(Boolean).join(" · ");
+          return (
+            <View key={c.name} style={st.cloud}>
+              <Tile conn={c} size={44} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={st.name}>{c.name}</Text>
+                {about ? <Muted style={{ fontSize: 13 }}>{about}</Muted> : null}
+                <Badge text={c.health === "reauth" ? "sign in again" : c.health === "error" ? "error" : "connected"} tone={c.health === "reauth" ? "warn" : c.health === "error" ? "error" : "ok"} />
+              </View>
+              <View style={{ gap: 6 }}>
+                {operate && c.kind in signInKind && <Button small kind="secondary" title="Reconnect" onPress={() => api.reconnect(c.name).then((r) => open(r.url), onError)} />}
+                {can.manage(role) && <Button small kind="danger" title="Remove" onPress={() => remove(c)} />}
+              </View>
             </View>
-            <View style={{ gap: 6 }}>
-              {operate && c.kind in signInKind && <Button small kind="secondary" title="Reconnect" onPress={() => api.reconnect(c.name).then((r) => open(r.url), onError)} />}
-              {can.manage(role) && <Button small kind="danger" title="Remove" onPress={() => remove(c)} />}
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </Card>
       {operate && (
         <Card>
           <H2>Connect a cloud</H2>
           <Muted>Sign in with your account and grant access. We never see your password, and you can revoke access at any time.</Muted>
-          {providers.map((p) => (
-            <Pressable key={p.id} disabled={!enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.brand }]}>
-              <View style={[st.dot, { backgroundColor: p.color }]} />
-              <Text style={st.name}>{p.label}</Text>
-              <Text style={st.soon}>{enabled[p.key] ? "Connect ›" : "Not available"}</Text>
-            </Pressable>
-          ))}
-          <Muted style={{ fontSize: 12 }}>Nextcloud, pCloud, Cloudflare R2, Backblaze B2, Amazon S3, FTP servers and 20 more can be added on the website.</Muted>
+          {providers.map((p) => {
+            const have = !!list?.some((c) => c.kind === p.kind); // no second "Connect" for it
+            return (
+              <Pressable key={p.id} accessibilityRole="button" disabled={have || !enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !have && !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
+                <Tile conn={{ kind: p.kind, meta: {} }} size={36} />
+                <Text style={st.name}>{p.label}</Text>
+                <Text style={[st.soon, have && { color: colors.ok }]}>{have ? "Connected ✓" : enabled[p.key] ? "Connect ›" : "Not available"}</Text>
+              </Pressable>
+            );
+          })}
+          {can.manage(role) && <Button kind="secondary" title="Other services (Nextcloud, S3, FTP…)" onPress={() => setAdding(true)} />}
         </Card>
       )}
+      {adding && <AddCloud taken={(list ?? []).map((c) => c.name)} onClose={() => setAdding(false)} onAdded={(n) => { setAdding(false); setNotice(`"${n}" is connected.`); load(); }} />}
     </ScrollView>
   );
 }
 
 const st = StyleSheet.create({
-  cloud: { flexDirection: "row", gap: 12, alignItems: "center", borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
+  cloud: { flexDirection: "row", gap: 10, alignItems: "center", borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
   name: { fontSize: 16, fontWeight: "700", color: colors.ink, flexShrink: 1 },
-  provider: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 14, padding: 14 },
-  dot: { width: 14, height: 14, borderRadius: 7 },
-  soon: { marginLeft: "auto", color: colors.muted, fontSize: 13 },
+  provider: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 9, paddingRight: 14 },
+  soon: { marginLeft: "auto", color: colors.muted, fontSize: 14 },
 });

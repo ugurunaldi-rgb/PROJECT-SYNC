@@ -1,21 +1,29 @@
-import { useState } from "react";
-import { Alert, Linking, ScrollView } from "react-native";
+import { askNotifications, notificationsOn } from "../notify";
+import { useEffect, useState } from "react";
+import { AppState, Alert, Linking, ScrollView } from "react-native";
 import Constants from "expo-constants";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
 import { Button, Card, ErrorText, Field, H2, Muted, Notice } from "../ui";
 
 const roleLabel = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 
-export default function Account({ me, onSignedOut, onError }: { me: Me; onSignedOut: () => void; onError: (e: unknown) => void }) {
+export default function Account({ me, onChanged, onSignedOut, onError }: { me: Me; onChanged: () => void; onSignedOut: () => void; onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState(false);
   const [delPw, setDelPw] = useState("");
   const [delErr, setDelErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState(false);
+  useEffect(() => {
+    const read = () => notificationsOn().then(setNotes);
+    read();
+    const s = AppState.addEventListener("change", read); // back from the phone's settings
+    return () => s.remove();
+  }, []);
 
   const change = async () => {
-    try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); } catch (e) { onError(e); }
+    try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); onChanged(); } catch (e) { onError(e); }
   };
   const signOut = async () => { await api.logout(); onSignedOut(); };
   const del = () => Alert.alert("Delete your account?", me.org?.kind === "company"
@@ -38,21 +46,28 @@ export default function Account({ me, onSignedOut, onError }: { me: Me; onSigned
         <Button kind="secondary" title="Sign out" onPress={signOut} />
       </Card>
       <Card>
-        <H2>Change password</H2>
-        <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />
+        <H2>{me.no_password ? "Set a password" : "Change password"}</H2>
+        {me.no_password ? <Muted>You sign in with Google or Microsoft. With a password you can also sign in with your email.</Muted>
+          : <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />}
         <Field label="New password (at least 12 characters)" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
-        {saved && <Notice text="Password changed" />}
-        <Button title="Save" onPress={change} disabled={!cur || next.length < 12} />
+        {saved && <Notice text="Password saved" />}
+        <Button title="Save" onPress={change} disabled={(!me.no_password && !cur) || next.length < 12} />
+      </Card>
+      <Card>
+        <H2>Notifications</H2>
+        <Muted>{notes ? "On. You are told when a transfer finishes or stops." : "Off."}</Muted>
+        <Button kind="secondary" title={notes ? "Open phone settings" : "Turn on notifications"} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
       </Card>
       <Card>
         <H2>Delete account</H2>
-        <Muted>Permanently delete your PROJECT SYNC account. Enter your password to confirm.</Muted>
-        <Field label="Password" value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />
+        <Muted>Permanently delete your FlingSync account. Enter your {me.no_password ? "email address" : "password"} to confirm.</Muted>
+        {me.no_password ? <Field label="Email" value={delPw} onChangeText={setDelPw} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
+          : <Field label="Password" value={delPw} onChangeText={setDelPw} secureTextEntry autoComplete="current-password" />}
         <ErrorText text={delErr} />
         <Button kind="danger" title="Delete my account" onPress={del} disabled={!delPw} busy={busy} />
       </Card>
       <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
-      <Muted style={{ textAlign: "center", fontSize: 12 }}>PROJECT SYNC {Constants.expoConfig?.version ?? ""}</Muted>
+      <Muted style={{ textAlign: "center", fontSize: 12 }}>FlingSync {Constants.expoConfig?.version ?? ""}</Muted>
     </ScrollView>
   );
 }

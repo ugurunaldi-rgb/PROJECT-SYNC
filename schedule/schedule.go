@@ -21,11 +21,34 @@ const MinGap = 5 * time.Minute
 
 var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
+// "@once 2026-12-31T21:00:00Z" runs a single time.
+const oncePrefix = "@once "
+
+// IsOnce tells whether expr is a single run.
+func IsOnce(expr string) bool { return strings.HasPrefix(strings.TrimSpace(expr), oncePrefix) }
+
+type once time.Time
+
+// Next is the zero time once the run is over.
+func (o once) Next(t time.Time) time.Time {
+	if t.Before(time.Time(o)) {
+		return time.Time(o)
+	}
+	return time.Time{}
+}
+
 // Parse validates expr and returns its schedule.
 func Parse(expr string) (cron.Schedule, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return nil, errors.New("empty cron expression")
+	}
+	if at, ok := strings.CutPrefix(expr, oncePrefix); ok {
+		t, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			return nil, fmt.Errorf("cron: %w", err)
+		}
+		return once(t), nil
 	}
 	if strings.HasPrefix(expr, "@every") {
 		return nil, errors.New("use every_seconds instead of @every")
