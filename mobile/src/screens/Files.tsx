@@ -5,13 +5,14 @@ import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Role, type Transfer } from "../api";
+import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Role, type Transfer, type TransferOptions } from "../api";
 import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
 import Search from "./Search";
 import { notify } from "../notify";
 import { pickFiles, uploadError, type Picked } from "../upload";
 import History from "./History";
+import NewFolder from "../NewFolder";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
 // The Files screen has two sides, as on the website: the cloud files come from
@@ -49,6 +50,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
         <Tiles conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
         <View style={st.head}><H1>{loc.conn}</H1></View>
         <Crumbs path={loc.path} root={root} onOpen={open} />
+        {cur?.trash && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}><NewFolder conn={loc.conn} path={loc.path} onDone={() => f.load(true)} /></View>}
         <FlatList removeClippedSubviews={false} style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 10 }}
           data={(f.entries ?? []).filter((e) => e.dir)}
           keyExtractor={(e) => e.path}
@@ -267,14 +269,17 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useEffect(() => { if (also && conns && (also.conn === from.conn || !conns.some((c) => c.name === also.conn))) setAlso(null); }, [also, conns, from.conn]);
 
   const busy = useRef(false); // a second tap can come before the button is drawn as busy
-  const move = async () => {
+  const [mail, setMail] = useState(false); // 20: off until asked for
+  // 38: names already taken at the destination are asked about, when the
+  // server can do what is chosen.
+  const move = async (options: TransferOptions = {}) => {
     if (!to || busy.current) return;
     busy.current = true;
     setStarting(true);
     let started = 0;
     try {
       for (const l of targets) {
-        await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path);
+        await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path, { mail, ...options });
         started++;
       }
       setTicked(new Map());
@@ -285,6 +290,32 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       onError(started ? new Error(`The copy to ${targets[0].conn} is running. The second one did not start: ${(e as Error).message}`) : e);
     } finally { busy.current = false; setStarting(false); }
   };
+
+  const ask = async (options: TransferOptions = {}) => {
+    if (!to || busy.current) return;
+    if (!conns?.some((c) => c.trash)) return move(options);
+    let taken: string[] = [];
+    try {
+      const there = new Set((await api.browse(to.conn, to.path)).entries.filter((e) => !e.dir).map((e) => e.name));
+      taken = picked.filter((e) => !e.dir && there.has(e.name)).map((e) => e.name);
+    } catch { /* cannot look: both are kept */ }
+    if (!taken.length) return move(options);
+    Alert.alert(`Already there: ${taken.slice(0, 3).join(", ")}${taken.length > 3 ? ` and ${taken.length - 3} more` : ""}`, "What should happen to these names?", [
+      { text: "Keep both", onPress: () => move(options) },
+      { text: "Skip", onPress: () => move({ ...options, conflict: "skip" }) },
+      { text: "Replace", style: "destructive", onPress: () => move({ ...options, conflict: "overwrite" }) },
+    ], { cancelable: true });
+  };
+  const moveAway = () => Alert.alert(`Move ${picked.length} item(s)?`, `After each copy arrives, the original goes to the recycle bin of ${from.conn}.`, [
+    { text: "Cancel", style: "cancel" }, { text: "Move", style: "destructive", onPress: () => ask({ move: true }) },
+  ]);
+  const erase = () => Alert.alert(`Delete ${picked.length} file(s) from ${from.conn}?`, "They go to that cloud's recycle bin.", [
+    { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: async () => {
+      try { await api.deleteFiles(from.conn, picked.map((e) => e.path)); setTicked(new Map()); }
+      catch (e) { onError(e); }
+      f.load(true);
+    } },
+  ]);
 
   // The same copy again: files already there are skipped, so it goes on from
   // where it stopped.
@@ -300,7 +331,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const held = useRef(false), taken = useRef(false);
   const release = useRef(() => undefined as void);
   release.current = () => {
-    if (ready) move();
+    if (ready) ask();
     else onError(new Error("Choose another folder to put them in."));
   };
   const endDrag = () => { held.current = false; taken.current = false; setDrag(false); setOver(false); };
@@ -421,6 +452,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 <View style={st.head}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text="view only" /></View>}</View>
                 <Crumbs path={from.path} root={root} onOpen={open} />
               </View>
+              {operate && cur?.trash && cur.access !== "read" && <View style={{ paddingHorizontal: 16 }}><NewFolder key={`${from.conn}/${from.path}`} conn={from.conn} path={from.path} onDone={() => f.load(true)} /></View>}
               {operate && !!f.entries?.length && (
                 <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
                   onPress={() => setTicked((x) => { const n = new Map(x); for (const e of f.entries!) if (here === f.entries!.length) n.delete(e.path); else n.set(e.path, e); return n; })}>
@@ -458,7 +490,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={1} style={st.move} title={(count === 1 ? `Copy ${picked[0].name}` : `Copy ${count} items`) + (also ? " to both" : "")} onPress={move} disabled={!ready} busy={starting} />
+          <Button lines={1} style={st.move} title={(count === 1 ? `Copy ${picked[0].name}` : `Copy ${count} items`) + (also ? " to both" : "")} onPress={() => ask()} disabled={!ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel="Clear the selection" onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -483,6 +515,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <Pressable accessibilityRole="button" accessibilityLabel="Remove the second place" hitSlop={10} onPress={() => setAlso(null)}><Text style={st.link}>✕</Text></Pressable>
             </View>
           ) : to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>+ Send to a second place too</Text></Pressable> : null}
+          {count > 0 && (
+            <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+              {conns.some((c) => c.trash) && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{mail ? "☑" : "☐"} Email me when it is done</Text></Pressable>}
+              {cur?.trash && cur.access !== "read" && ready && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>Move instead</Text></Pressable>}
+              {cur?.trash && cur.access !== "read" && picked.every((e) => !e.dir) && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>Delete</Text></Pressable>}
+            </View>
+          )}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </View>
       )}

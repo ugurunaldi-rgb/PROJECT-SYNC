@@ -50,10 +50,12 @@ export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
   health?: "ok" | "reauth" | "error"; health_error?: string; access?: "read" | "write"; root?: string;
+  trash?: boolean; // deleted files can be got back: delete, move and new folder are offered
 }
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
 export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
+export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; mail?: boolean }
 export interface Transfer {
   id: string;
   request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
@@ -187,8 +189,10 @@ export const api = {
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
-  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path }),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, ...options }),
+  deleteFiles: (connection: string, paths: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths }),
+  newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
   downloadURL: (conn: string, path: string) => url(`${c(conn)}/download?path=${encodeURIComponent(path)}`),
