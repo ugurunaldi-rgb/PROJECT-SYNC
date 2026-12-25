@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,10 @@ func TestCopyFolderAndFile(t *testing.T) {
 	st = wait(t, m, st.ID)
 	if st.State != Done || st.Files != 3 || st.FilesDone != 2 || st.Skipped != 1 || st.BytesDone != 5 || st.Bytes != 10 {
 		t.Fatalf("status = %+v", st)
+	}
+	slices.Sort(st.Names)
+	if !slices.Equal(st.Names, []string{"Docs/sub/y.txt", "Docs/x.txt"}) { // what was copied, not what was skipped
+		t.Fatalf("names = %v", st.Names)
 	}
 	if got := read(t, c["b"], "Backup/Docs/sub/y.txt"); got != "yyy" {
 		t.Fatalf("y = %q", got)

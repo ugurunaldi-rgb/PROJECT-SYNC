@@ -1,0 +1,41 @@
+package mailer
+
+import (
+	"mime"
+	"net/mail"
+	"strings"
+	"time"
+)
+
+var resetTexts = map[string][2]string{
+	"en": {"Set a new password", "Open this link to set a new FlingSync password. It works once, for one hour.\r\n\r\n%s\r\n\r\nIf you did not ask for it, ignore this mail: your password stays as it is."},
+	"tr": {"Yeni şifre belirleyin", "Yeni FlingSync şifrenizi belirlemek için bu bağlantıyı açın. Bir saat içinde, bir kez kullanılabilir.\r\n\r\n%s\r\n\r\nBunu siz istemediyseniz bu postayı yok sayın: şifreniz değişmez."},
+	"es": {"Crea una contraseña nueva", "Abre este enlace para crear una contraseña nueva de FlingSync. Sirve una vez, durante una hora.\r\n\r\n%s\r\n\r\nSi no lo pediste, ignora este correo: tu contraseña no cambia."},
+	"it": {"Imposta una nuova password", "Apri questo link per impostare una nuova password FlingSync. Vale una volta, per un'ora.\r\n\r\n%s\r\n\r\nSe non l'hai chiesto tu, ignora questa mail: la password resta invariata."},
+	"de": {"Neues Passwort festlegen", "Öffne diesen Link, um ein neues FlingSync-Passwort festzulegen. Er gilt einmal, eine Stunde lang.\r\n\r\n%s\r\n\r\nWenn du das nicht warst, ignoriere diese Mail: dein Passwort bleibt."},
+}
+
+// Reset mails the link that sets a new password. The address is one that
+// already has a user.
+func (m *Mailer) Reset(to, link, lang string) error {
+	a, err := mail.ParseAddress(to)
+	if err != nil || a.Address != to {
+		return nil
+	}
+	text, ok := resetTexts[lang]
+	if !ok {
+		text = resetTexts["en"]
+	}
+	msg := strings.Join([]string{
+		"From: FlingSync <" + m.from + ">",
+		"To: " + a.Address,
+		"Subject: " + mime.QEncoding.Encode("utf-8", text[0]),
+		"Date: " + time.Now().Format(time.RFC1123Z),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: 8bit",
+		"Auto-Submitted: auto-generated",
+		"", strings.Replace(text[1], "%s", link, 1), "",
+	}, "\r\n")
+	return m.send(m.addr, m.auth, m.from, []string{a.Address}, []byte(msg))
+}

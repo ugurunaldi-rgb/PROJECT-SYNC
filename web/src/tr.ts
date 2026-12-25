@@ -772,4 +772,11 @@ export default {
   "Use an app password instead": "Bunun yerine uygulama parolası kullan",
   "Open {name} to get it": "Bilgileri almak için {name} sayfasını aç",
   "More options": "Diğer seçenekler",
+  "Your new password is saved. Sign in with it.": "Yeni şifreniz kaydedildi. Onunla giriş yapın.",
+  "If this address has an account, a link is on its way. It works for one hour.": "Bu adreste bir hesap varsa bağlantı yolda. Bir saat geçerli.",
+  "Set a new password": "Yeni şifre belirleyin",
+  "Forgot your password?": "Şifremi unuttum",
+  "Save password": "Şifreyi kaydet",
+  "Send me a link": "Bağlantı gönder",
+  "Back to sign in": "Girişe dön",
 } as const;

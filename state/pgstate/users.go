@@ -204,3 +204,20 @@ func (db *DB) AuditLog(ctx context.Context, limit int) ([]AuditEntry, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
 }
+
+// NewReset keeps a password reset token for a user, replacing an older one.
+// It reports false when one was made only moments ago.
+func (db *DB) NewReset(ctx context.Context, userID int64, hash string) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `INSERT INTO password_resets AS r (user_id, token_hash, expires_at)
+		VALUES ($1, $2, now() + interval '1 hour')
+		ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), expires_at = EXCLUDED.expires_at
+		WHERE r.created_at < now() - interval '2 minutes'`, userID, hash)
+	return tag.RowsAffected() > 0, err
+}
+
+// TakeReset uses a reset token up and returns whose it was.
+func (db *DB) TakeReset(ctx context.Context, hash string) (int64, error) {
+	var id int64
+	err := db.pool.QueryRow(ctx, "DELETE FROM password_resets WHERE token_hash = $1 AND expires_at > now() RETURNING user_id", hash).Scan(&id)
+	return id, err
+}

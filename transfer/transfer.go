@@ -61,20 +61,25 @@ const (
 
 // Status is a transfer's progress as the panel shows it.
 type Status struct {
-	ID        string     `json:"id"`
-	Request   Request    `json:"request"`
-	By        string     `json:"by,omitempty"`
-	State     string     `json:"state"`
-	Files     int64      `json:"files"`
-	FilesDone int64      `json:"files_done"`
-	Skipped   int64      `json:"skipped"` // already identical at the destination
-	Bytes     int64      `json:"bytes"`   // known total (-1 sizes excluded)
-	BytesDone int64      `json:"bytes_done"`
-	Current   string     `json:"current,omitempty"`
-	Errors    []string   `json:"errors,omitempty"`
-	Started   time.Time  `json:"started"`
-	Finished  *time.Time `json:"finished,omitempty"`
+	ID        string  `json:"id"`
+	Request   Request `json:"request"`
+	By        string  `json:"by,omitempty"`
+	State     string  `json:"state"`
+	Files     int64   `json:"files"`
+	FilesDone int64   `json:"files_done"`
+	Skipped   int64   `json:"skipped"` // already identical at the destination
+	Bytes     int64   `json:"bytes"`   // known total (-1 sizes excluded)
+	BytesDone int64   `json:"bytes_done"`
+	Current   string  `json:"current,omitempty"`
+	// Names are the files that were copied, the first maxNames of them.
+	Names    []string   `json:"names,omitempty"`
+	Errors   []string   `json:"errors,omitempty"`
+	Started  time.Time  `json:"started"`
+	Finished *time.Time `json:"finished,omitempty"`
 }
+
+// maxNames caps the file names kept of one transfer (the count is always right).
+const maxNames = 200
 
 // Manager runs transfers in this process and remembers the latest ones.
 type Manager struct {
@@ -543,7 +548,12 @@ func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, fi
 				case skipped:
 					j.update(func(s *Status) { s.Skipped++ })
 				default:
-					j.update(func(s *Status) { s.FilesDone++ })
+					j.update(func(s *Status) {
+						s.FilesDone++
+						if len(s.Names) < maxNames {
+							s.Names = append(s.Names, f.display)
+						}
+					})
 				}
 			}
 		}()

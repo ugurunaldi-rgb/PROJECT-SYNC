@@ -721,6 +721,13 @@ const de: Record<keyof typeof tr, string> = {
   "Use an app password instead": "Stattdessen App-Passwort verwenden",
   "Open {name} to get it": "{name} öffnen, um es zu erhalten",
   "More options": "Weitere Optionen",
+  "Your new password is saved. Sign in with it.": "Dein neues Passwort ist gespeichert. Melde dich damit an.",
+  "If this address has an account, a link is on its way. It works for one hour.": "Gibt es zu dieser Adresse ein Konto, ist der Link unterwegs. Er gilt eine Stunde.",
+  "Set a new password": "Neues Passwort festlegen",
+  "Forgot your password?": "Passwort vergessen?",
+  "Save password": "Passwort speichern",
+  "Send me a link": "Link senden",
+  "Back to sign in": "Zurück zur Anmeldung",
 };
 
 export default de;

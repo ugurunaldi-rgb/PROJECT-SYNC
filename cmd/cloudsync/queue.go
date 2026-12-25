@@ -289,6 +289,14 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns,
 			Open: jobs.Opener(openFn), DisableSignup: os.Getenv("CLOUDSYNC_DISABLE_SIGNUP") == "1",
 			TrustProxy: os.Getenv("CLOUDSYNC_TRUST_PROXY") == "1"}
+		mails, err := mailer.FromEnv(os.Getenv)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		if mails != nil {
+			srv.PublicURL, srv.SendReset = strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"), mails.Reset
+		}
 		if conns != nil {
 			atOnce, err := freeTransfers()
 			if err != nil {
@@ -296,11 +304,6 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				return 2
 			}
 			files, err := maxFiles()
-			if err != nil {
-				fmt.Fprintln(stderr, "error:", err)
-				return 2
-			}
-			mails, err := mailer.FromEnv(os.Getenv)
 			if err != nil {
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
