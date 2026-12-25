@@ -68,7 +68,7 @@ export interface Pair {
   delete_missing: boolean; max_delete: number; every_seconds: number; cron?: string; next_run_at?: string; enabled: boolean;
   last_synced_at?: string; last_status?: string; last_error?: string;
   source_connection?: string; destination_connection?: string; source_folder?: string; destination_folder?: string;
-  mode?: string; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
+  mode?: string; only?: string[]; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
 }
 
 export const can = {
@@ -205,5 +205,5 @@ export const api = {
       source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side });
   },
   removePair: (name: string) => call<void>("DELETE", p(name)),
-  runPair: (name: string) => call<{ queued: boolean }>("POST", `${p(name)}/run`),
+  runPair: (name: string, approveDeletes = false) => call<{ queued: boolean }>("POST", `${p(name)}/run${approveDeletes ? "?allow_deletes=true" : ""}`),
 };

@@ -1,3 +1,4 @@
+import OnlyPicker from "../OnlyPicker";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useState } from "react";
@@ -64,6 +65,9 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   const [when, setWhen] = useState(tomorrow2am);
   const [mode, setMode] = useState<"mirror" | "bisync">("mirror");
   const [name, setName] = useState("");
+  const [only, setOnly] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => setOnly([]), [src.conn, src.path]); // the choice belongs to one folder
   const [busy, setBusy] = useState(false);
   const dstWritable = conns.find((c) => c.name === dst.conn)?.access !== "read";
   // A folder is copied as a folder: its own name is made at the destination,
@@ -83,7 +87,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: into,
-        source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode,
+        source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode, only: only.length ? only : undefined,
         conflict_policy: mode === "bisync" ? "keep_both" : undefined, // changed on both sides: keep both
       });
       onDone(true);
@@ -95,13 +99,15 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       <Muted>{mode === "bisync" ? tx("Both folders are kept the same on your schedule.") : tx("New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination.")}</Muted>
       <View style={{ marginHorizontal: -16 }}>
         <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
+        <Pressable accessibilityRole="button" style={{ paddingHorizontal: 16, paddingVertical: 10 }} onPress={() => setPicking(true)}><Text style={[st.label, { textDecorationLine: "underline" }]}>{only.length ? tx("Only {0} chosen items. Change", [only.length]) : tx("Everything in this folder. Choose only some")}</Text></Pressable>
+        {picking && <OnlyPicker from={src} value={only} onDone={(o) => { setOnly(o); setPicking(false); }} onError={onError} />}
         <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
       </View>
       <Muted>{noBucket ? tx("Open a bucket or folder at the destination first.") : tx("Files will be in {0}", [[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")])}</Muted>
       <Text style={st.label}>{tx("How often?")}</Text>
       <WhenPicker value={when} onChange={setWhen} />
       <Pressable accessibilityRole="button" hitSlop={8} onPress={() => Alert.alert(tx("Direction"), tx("One-way example: photos from your phone folder are copied to a backup. You delete one at the source; the backup still has it.\n\nTwo-way example: a work folder on two clouds. You add or delete a file in one; the same happens in the other."))}><Text style={st.label}>{tx("Direction")}  ⓘ</Text></Pressable>
-      <Chips options={[["mirror", tx("One-way (backup)")], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
+      <Chips options={[["mirror", tx("One-way (backup)")], ["bisync", tx("Two-way")]]} value={mode} onChange={setMode} />
       <Muted>{mode === "mirror"
         ? tx("One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination.")
         : tx("Two-way: both folders are kept the same. A file you add on either side appears on the other.")}</Muted>
@@ -131,6 +137,9 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     try { await fn(); setNotice(msg); load(); } catch (e) { onError(e); }
   };
+  const approve = (p: Pair) => Alert.alert(tx("Many files would be deleted"), tx("This sync stopped because it would delete an unusual number of files. Run it only if you deleted them on purpose."), [
+    { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete them and continue"), style: "destructive", onPress: () => act(() => api.runPair(p.name, true), tx("Sync queued")) },
+  ]);
   const del = (p: Pair) => Alert.alert(tx("Delete \"{0}\"?", [p.name]), tx("Your files won't be deleted."), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: () => act(() => api.removePair(p.name), tx("Sync deleted")) },
   ]);
@@ -154,6 +163,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  {can.manage(role) && /too many deletes/i.test(p.last_error ?? "") && <Button small kind="danger" title={tx("Check deletions")} onPress={() => approve(p)} />}
                   <Button small kind="secondary" title={tx("Run now")} onPress={() => act(() => api.runPair(p.name), tx("Sync queued"))} />
                   {(!!p.cron || p.every_seconds > 0) && <Button small kind="secondary" title={tx("Cancel schedule")} onPress={() => act(() => api.updatePair({ ...p, cron: "", every_seconds: 0 }), tx("Schedule cancelled"))} />}
                   <Button small kind="secondary" title={p.enabled ? tx("Pause") : tx("Resume")} onPress={() => act(() => api.updatePair({ ...p, enabled: !p.enabled }), p.enabled ? tx("Paused") : tx("Resumed"))} />
