@@ -61,21 +61,21 @@ const (
 
 // Status is a transfer's progress as the panel shows it.
 type Status struct {
-	ID        string     `json:"id"`
-	Request   Request    `json:"request"`
-	By        string     `json:"by,omitempty"`
-	State     string     `json:"state"`
-	Files     int64      `json:"files"`
-	FilesDone int64      `json:"files_done"`
-	Skipped   int64      `json:"skipped"` // already identical at the destination
-	Bytes     int64      `json:"bytes"`   // known total (-1 sizes excluded)
-	BytesDone int64      `json:"bytes_done"`
-	Current   string     `json:"current,omitempty"`
+	ID        string  `json:"id"`
+	Request   Request `json:"request"`
+	By        string  `json:"by,omitempty"`
+	State     string  `json:"state"`
+	Files     int64   `json:"files"`
+	FilesDone int64   `json:"files_done"`
+	Skipped   int64   `json:"skipped"` // already identical at the destination
+	Bytes     int64   `json:"bytes"`   // known total (-1 sizes excluded)
+	BytesDone int64   `json:"bytes_done"`
+	Current   string  `json:"current,omitempty"`
 	// Names are the files that were copied, the first maxNames of them.
-	Names     []string   `json:"names,omitempty"`
-	Errors    []string   `json:"errors,omitempty"`
-	Started   time.Time  `json:"started"`
-	Finished  *time.Time `json:"finished,omitempty"`
+	Names    []string   `json:"names,omitempty"`
+	Errors   []string   `json:"errors,omitempty"`
+	Started  time.Time  `json:"started"`
+	Finished *time.Time `json:"finished,omitempty"`
 }
 
 // maxNames caps the file names kept of one transfer (the count is always right).
