@@ -3,6 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import * as WebBrowser from "expo-web-browser";
 import { api, can, connLabel, signInKind, type Connection, type Role } from "../api";
 import { Tile } from "../browse";
+import AddCloud from "./AddCloud";
 import { useLive } from "../live";
 import { Badge, Button, Card, colors, H2, Muted, Notice, refreshColors } from "../ui";
 
@@ -22,6 +23,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const operate = can.operate(role);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => c.kind !== "encryption_key"));
@@ -77,16 +79,20 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
         <Card>
           <H2>Connect a cloud</H2>
           <Muted>Sign in with your account and grant access. We never see your password, and you can revoke access at any time.</Muted>
-          {providers.map((p) => (
-            <Pressable key={p.id} accessibilityRole="button" disabled={!enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
-              <Tile conn={{ kind: p.kind, meta: {} }} size={36} />
-              <Text style={st.name}>{p.label}</Text>
-              <Text style={st.soon}>{enabled[p.key] ? "Connect ›" : "Not available"}</Text>
-            </Pressable>
-          ))}
-          <Muted style={{ fontSize: 13 }}>Nextcloud, pCloud, Cloudflare R2, Backblaze B2, Amazon S3, FTP servers and 20 more can be added on the website.</Muted>
+          {providers.map((p) => {
+            const have = !!list?.some((c) => c.kind === p.kind); // no second "Connect" for it
+            return (
+              <Pressable key={p.id} accessibilityRole="button" disabled={have || !enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !have && !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
+                <Tile conn={{ kind: p.kind, meta: {} }} size={36} />
+                <Text style={st.name}>{p.label}</Text>
+                <Text style={[st.soon, have && { color: colors.ok }]}>{have ? "Connected ✓" : enabled[p.key] ? "Connect ›" : "Not available"}</Text>
+              </Pressable>
+            );
+          })}
+          {can.manage(role) && <Button kind="secondary" title="Other services (Nextcloud, S3, FTP…)" onPress={() => setAdding(true)} />}
         </Card>
       )}
+      {adding && <AddCloud taken={(list ?? []).map((c) => c.name)} onClose={() => setAdding(false)} onAdded={(n) => { setAdding(false); setNotice(`"${n}" is connected.`); load(); }} />}
     </ScrollView>
   );
 }

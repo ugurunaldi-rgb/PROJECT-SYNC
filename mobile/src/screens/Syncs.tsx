@@ -3,13 +3,16 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
 import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
+import { pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors } from "../ui";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
-const everyLabel = (p: Pair) => p.cron
+const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? "Manual only"
+  : p.cron?.startsWith("@once ") ? `Once, ${new Date(p.cron.slice(6)).toLocaleString()}`
+  : p.cron
   ? every.find(([v]) => v === "c:" + stripTZ(p.cron!))?.[1] ?? `schedule: ${stripTZ(p.cron)}`
   : every.find(([v]) => v === "e:" + p.every_seconds)?.[1] ?? `every ${Math.round(p.every_seconds / 60)} min`;
 
@@ -56,7 +59,7 @@ function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conn
 function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (created: boolean) => void; onError: (e: unknown) => void }) {
   const [src, setSrc] = useState(topOf(conns[0]));
   const [dst, setDst] = useState(topOf(conns[Math.min(1, conns.length - 1)]));
-  const [when, setWhen] = useState("c:0 2 * * *");
+  const [when, setWhen] = useState(tomorrow2am);
   const [mode, setMode] = useState<"mirror" | "bisync">("mirror");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,8 +71,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: dst.path,
-        source: "", destination: "", every_seconds: when.startsWith("e:") ? Number(when.slice(2)) : 0,
-        cron: when.startsWith("c:") ? `CRON_TZ=${tz} ${when.slice(2)}` : undefined, enabled: true, max_delete: -1, delete_missing: false, mode,
+        source: "", destination: "", every_seconds: 0, cron: toCron(when, tz), enabled: true, max_delete: -1, delete_missing: false, mode,
       });
       onDone(true);
     } catch (e) { onError(e); } finally { setBusy(false); }
@@ -83,12 +85,12 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
         <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
       </View>
       <Text style={st.label}>How often?</Text>
-      <Chips options={every} value={when} onChange={setWhen} />
+      <WhenPicker value={when} onChange={setWhen} />
       <Text style={st.label}>Direction</Text>
       <Chips options={[["mirror", "One-way (backup)"], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
       <Field label="Name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>You have view-only access to the destination. Choose another one.</Text>}
-      <Button title="Create sync" onPress={create} busy={busy} disabled={!dstWritable || (src.conn === dst.conn && src.path === dst.path)} />
+      <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || (src.conn === dst.conn && src.path === dst.path)} />
       <Button kind="secondary" title="Cancel" onPress={() => onDone(false)} />
     </Card>
   );
@@ -135,6 +137,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <Button small kind="secondary" title="Run now" onPress={() => act(() => api.runPair(p.name), "Sync queued")} />
+                  {(!!p.cron || p.every_seconds > 0) && <Button small kind="secondary" title="Cancel schedule" onPress={() => act(() => api.updatePair({ ...p, cron: "", every_seconds: 0 }), "Schedule cancelled")} />}
                   <Button small kind="secondary" title={p.enabled ? "Pause" : "Resume"} onPress={() => act(() => api.updatePair({ ...p, enabled: !p.enabled }), p.enabled ? "Paused" : "Resumed")} />
                   {can.manage(role) && <Button small kind="danger" title="Delete" onPress={() => del(p)} />}
                 </View>

@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Alert, Linking, ScrollView } from "react-native";
+import { askNotifications, notificationsOn } from "../notify";
+import { useEffect, useState } from "react";
+import { AppState, Alert, Linking, ScrollView } from "react-native";
 import Constants from "expo-constants";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
 import { Button, Card, ErrorText, Field, H2, Muted, Notice } from "../ui";
@@ -13,6 +14,13 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [delPw, setDelPw] = useState("");
   const [delErr, setDelErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState(false);
+  useEffect(() => {
+    const read = () => notificationsOn().then(setNotes);
+    read();
+    const s = AppState.addEventListener("change", read); // back from the phone's settings
+    return () => s.remove();
+  }, []);
 
   const change = async () => {
     try { await api.changePassword(cur, next); setCur(""); setNext(""); setSaved(true); onChanged(); } catch (e) { onError(e); }
@@ -44,6 +52,11 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <Field label="New password (at least 12 characters)" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
         {saved && <Notice text="Password saved" />}
         <Button title="Save" onPress={change} disabled={(!me.no_password && !cur) || next.length < 12} />
+      </Card>
+      <Card>
+        <H2>Notifications</H2>
+        <Muted>{notes ? "On. You are told when a transfer finishes or stops." : "Off."}</Muted>
+        <Button kind="secondary" title={notes ? "Open phone settings" : "Turn on notifications"} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
       </Card>
       <Card>
         <H2>Delete account</H2>

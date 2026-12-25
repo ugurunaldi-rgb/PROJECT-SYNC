@@ -6,11 +6,19 @@ import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Role 
 import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from "../browse";
 import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
 import { Target } from "./Files";
+import { notify } from "../notify";
+import { uploadError } from "../upload";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
 // only see those; nothing is deleted or sent without a tap that says so.
 
 const key = "phone-folders";
+
+// Remembers a folder the person opened to FlingSync.
+export async function addPhoneFolder(uri: string) {
+  const list: string[] = JSON.parse((await SecureStore.getItemAsync(key)) || "[]");
+  if (!list.includes(uri)) await SecureStore.setItemAsync(key, JSON.stringify([...list, uri]));
+}
 // A picked folder's files have names like "primary%3ADCIM%2Fa.jpg".
 const label = (d: Directory | File) => {
   let n = d.name;
@@ -73,29 +81,37 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     } },
   ]);
 
-  const send = async (to: Loc) => {
+  const send = async (to: Loc, files = picked) => {
     setChoosing(false);
     setNews("");
     let done = 0;
-    for (const f of picked) {
+    for (const f of files) {
       const name = label(f), size = f.size ?? 0;
-      setSending({ name, done, of: picked.length, pct: 0 });
+      setSending({ name, done, of: files.length, pct: 0 });
       try {
         const r = await f.upload(api.uploadURL(to.conn, to.path, name), {
           httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
-          onProgress: ({ bytesSent }) => setSending({ name, done, of: picked.length, pct: size ? (bytesSent / size) * 100 : 50 }),
+          onProgress: ({ bytesSent }) => setSending({ name, done, of: files.length, pct: size ? (bytesSent / size) * 100 : 50 }),
         });
-        if (r.status >= 300) {
-          let msg = `Upload failed (HTTP ${r.status})`;
-          try { msg = JSON.parse(r.body).error ?? msg; } catch { /* not JSON */ }
-          throw new Error(msg);
-        }
+        if (r.status >= 300) throw new Error(uploadError(r));
         done++;
-      } catch (e) { onError(e); break; }
+      } catch (e) {
+        // The reason stays up until answered; "Continue" starts at the file that stopped.
+        const rest = files.slice(done);
+        Alert.alert("Sending stopped", `${done} of ${files.length} sent. ${name}: ${(e as Error).message}`, [
+          { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => send(to, rest) },
+        ]);
+        notify("Sending stopped", `${name}: ${(e as Error).message}`);
+        break;
+      }
     }
     setSending(null);
     setSel(new Set());
-    if (done) setNews(`Sent ${done} of ${picked.length} to ${to.conn}. The files are still on this phone.`);
+    if (done === files.length) {
+      Alert.alert("Sent ✓", `${done} file(s) sent to ${to.conn}. They are still on this phone.`);
+      notify("Sent", `${done} file(s) sent to ${to.conn}.`);
+    }
+    if (done) setNews(`Sent ${done} of ${files.length} to ${to.conn}. The files are still on this phone.`);
   };
 
   return (
@@ -149,7 +165,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
           <Button kind="danger" title="Delete" onPress={remove} />
         </View>
       )}
-      {choosing && conns.length > 0 && <Target conns={conns} at={topOf(conns[0])} onClose={() => setChoosing(false)} onPick={send} onError={onError} />}
+      {choosing && conns.length > 0 && <Target conns={conns} at={topOf(conns[0])} onClose={() => setChoosing(false)} onPick={(l) => send(l)} onError={onError} />}
     </View>
   );
 }

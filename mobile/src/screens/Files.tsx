@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { ActivityIndicator, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
+import { ActivityIndicator, Alert, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Role, type Transfer } from "../api";
 import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
+import Search from "./Search";
+import { notify } from "../notify";
+import { pickFiles, uploadError, type Picked } from "../upload";
 import History from "./History";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
@@ -117,7 +119,7 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
   );
 }
 
-function Finished({ list, conns }: { list: Transfer[]; conns: Connection[] }) {
+function Finished({ list, conns, onContinue }: { list: Transfer[]; conns: Connection[]; onContinue?: (t: Transfer) => void }) {
   if (!list.length) return null;
   return (
     <View style={{ gap: 16 }}>
@@ -130,6 +132,12 @@ function Finished({ list, conns }: { list: Transfer[]; conns: Connection[] }) {
           </View>
           <Muted style={{ fontSize: 13 }}>{amount(t)}</Muted>
           <Line t={t} conns={conns} size={28} />
+          {ended[t.state] && (
+            <>
+              <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => x.replace(/^: /, "")).join("\n") || (t.state === "canceled" ? "Stopped by you." : "It stopped before all files were copied.")}</Muted>
+              {onContinue && <Button small kind="secondary" title="Continue where it stopped" onPress={() => onContinue(t)} />}
+            </>
+          )}
         </View>
       ))}
     </View>
@@ -146,6 +154,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const [also, setAlso] = useState<Loc | null>(null); // a second place for the same files
   const [choosing, setChoosing] = useState<false | "to" | "also">(false);
   const [history, setHistory] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [drag, setDrag] = useState(false);
   const [over, setOver] = useState(false); // the dragged files are above "To here"
   const [starting, setStarting] = useState(false);
@@ -221,6 +230,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } finally { busy.current = false; setStarting(false); }
   };
 
+  // The same copy again: files already there are skipped, so it goes on from
+  // where it stopped.
+  const resume = (t: Transfer) => {
+    const r = t.request;
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+  };
+
   // Press and hold a row, then drag it down onto "To here".
   const ghost = useRef(new Animated.ValueXY()).current;
   const screen = useRef<ComponentRef<typeof View>>(null), drop = useRef<ComponentRef<typeof View>>(null);
@@ -255,25 +271,39 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     onPanResponderTerminationRequest: () => false,
   })).current;
 
-  const doUpload = async () => {
-    const res = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
-    if (res.canceled || !cur) return;
-    for (const a of res.assets) {
+  const sendFiles = async (conn: string, folder: string, files: Picked[]) => {
+    let done = 0;
+    for (const a of files) {
       setUpload({ name: a.name, pct: 0 });
       try {
-        const r = await new File(a.uri).upload(api.uploadURL(cur.name, from.path, a.name), {
+        const r = await new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
           httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
           onProgress: ({ bytesSent }) => setUpload({ name: a.name, pct: a.size ? (bytesSent / a.size) * 100 : 50 }),
         });
-        if (r.status >= 300) {
-          let msg = `Upload failed (HTTP ${r.status})`;
-          try { msg = JSON.parse(r.body).error ?? msg; } catch { /* not JSON */ }
-          throw new Error(msg);
-        }
-      } catch (e) { onError(e); break; }
+        if (r.status >= 300) throw new Error(uploadError(r));
+        done++;
+      } catch (e) {
+        // The reason stays up until answered; "Continue" starts at the file that stopped.
+        Alert.alert("Upload stopped", `${done} of ${files.length} sent. ${a.name}: ${(e as Error).message}`, [
+          { text: "Close", style: "cancel" }, { text: "Continue", onPress: () => sendFiles(conn, folder, files.slice(done)) },
+        ]);
+        notify("Upload stopped", `${a.name}: ${(e as Error).message}`);
+        break;
+      }
     }
     setUpload(null);
     f.load(true);
+    if (done === files.length) {
+      Alert.alert("Sent ✓", `${done} file(s) sent to ${conn}.`);
+      notify("Sent", `${done} file(s) sent to ${conn}.`);
+    }
+  };
+  const doUpload = async () => {
+    if (!cur) return;
+    try {
+      const files = await pickFiles();
+      if (files.length) await sendFiles(cur.name, from.path, files);
+    } catch (e) { onError(e); }
   };
 
   const download = async (e: Entry) => {
@@ -315,6 +345,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             <Running list={running} conns={conns} operate={operate} onError={onError} />
             <View style={st.source}>
               <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>From here</Text>
+              <View style={{ paddingHorizontal: 16 }}><Button small kind="secondary" title="Search all clouds" onPress={() => setSearching(true)} /></View>
               <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} />
               <View>
                 <View style={st.head}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text="view only" /></View>}</View>
@@ -353,7 +384,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               {operate && cur?.access !== "read" && !count && <Button kind="secondary" title="Upload from this phone" onPress={doUpload} disabled={!!upload} />}
             </View>
             <View style={{ padding: 16, gap: 20 }}>
-              <Finished list={transfers.filter((t) => t.finished)} conns={conns} />
+              <Finished list={transfers.filter((t) => t.finished)} conns={conns} onContinue={operate ? resume : undefined} />
               <Button kind="secondary" title="History" onPress={() => setHistory(true)} />
               {!active && !count && <PrivacyNote style={{ textAlign: "center" }} />}
             </View>
@@ -392,6 +423,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       )}
       {choosing && to && <Target conns={conns.filter((c) => c.access !== "read" && (choosing === "to" || c.name !== from.conn))} at={choosing === "also" ? also ?? target(conns.filter((c) => c.name !== to.conn), from.conn) ?? to : to} onClose={() => setChoosing(false)}
         onPick={(l) => { if (choosing === "also") setAlso(l); else setSide((s) => ({ ...s, to: l })); setChoosing(false); }} onError={onError} />}
+      {searching && <Search onClose={() => setSearching(false)} onOpen={(x) => {
+        setSearching(false);
+        setSide((s) => ({ ...s, from: { conn: x.connection, path: x.dir ? x.path : parent(x.path) } }));
+      }} />}
       {history && <History onClose={() => setHistory(false)} onError={onError} />}
       {drag && count > 0 && (
         <Animated.View pointerEvents="none" style={[st.ghost, { transform: ghost.getTranslateTransform() }]}>

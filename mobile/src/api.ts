@@ -52,6 +52,7 @@ export interface Connection {
   health?: "ok" | "reauth" | "error"; health_error?: string; access?: "read" | "write"; root?: string;
 }
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
+export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
 export interface Transfer {
   id: string;
@@ -177,6 +178,9 @@ export const api = {
     return r;
   },
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
+  createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: Record<string, string>) =>
+    call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
   startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
 import { useBack } from "./src/browse";
+import { notify } from "./src/notify";
+import Permissions from "./src/screens/Permissions";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
 import { SignIn, TwoStep } from "./src/screens/Auth";
@@ -55,12 +57,30 @@ function Main() {
     return () => clearTimeout(t);
   }, [error]);
 
+  // Says so when a transfer ends, whichever screen is open.
+  const going = useRef(new Set<string>());
+  useLive(["transfers"], () => {
+    if (!me?.mfa_ok) return;
+    api.transfers().then(({ transfers }) => {
+      for (const t of transfers) {
+        if (!t.finished) { going.current.add(t.id); continue; }
+        if (!going.current.delete(t.id) || t.state === "canceled") continue;
+        const ok = t.state === "done";
+        const title = ok ? "Sent ✓" : "Transfer stopped";
+        const body = ok ? `${t.files_done + t.skipped} file(s) are in ${t.request.destination_connection}.` : t.errors?.[0]?.replace(/^: /, "") ?? "Open Files to continue.";
+        Alert.alert(title, body);
+        notify(title, body);
+      }
+    }, () => undefined);
+  });
+
   if (me === undefined) return <ActivityIndicator style={{ flex: 1 }} color={colors.sun} />;
   if (me === null) return <SignIn onDone={setMe} />;
   if (!me.mfa_ok) return <TwoStep me={me} onDone={setMe} onCancel={() => api.logout().then(() => setMe(null))} />;
 
   return (
     <View style={{ flex: 1 }}>
+      <Permissions />
       <View style={st.top}><Logo /></View>
       {error ? <Pressable onPress={() => setError("")}><Text style={st.error}>{error}</Text></Pressable> : null}
       <View style={{ flex: 1 }}>

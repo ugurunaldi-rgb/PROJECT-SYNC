@@ -37,6 +37,9 @@ const config: ExpoConfig = {
     "expo-secure-store",
     "expo-web-browser",
     "expo-sharing",
+    "expo-notifications",
+    ["expo-image-picker", { cameraPermission: false, microphonePermission: false }],
+    "@react-native-community/datetimepicker",
     ["expo-build-properties", { android: { usesCleartextTraffic: true } }], // company servers on the local network
   ],
   extra: { apiUrl },
