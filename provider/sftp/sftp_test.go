@@ -3,6 +3,7 @@ package sftp_test
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -25,6 +26,20 @@ func TestConformance(t *testing.T) {
 		}
 		return st
 	})
+}
+
+// The same contract with OpenSSH's sftp-server answering. CI's Ubuntu runner
+// must have it, so there a missing program fails instead of skipping.
+func TestOpenSSHConformance(t *testing.T) {
+	const bin = "/usr/lib/openssh/sftp-server"
+	if _, err := os.Stat(bin); err != nil {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal(err)
+		}
+		t.Skip("OpenSSH sftp-server not installed")
+	}
+	t.Setenv("SFTP_SERVER", bin)
+	TestConformance(t)
 }
 
 func TestScanAndPinnedHostKey(t *testing.T) {
