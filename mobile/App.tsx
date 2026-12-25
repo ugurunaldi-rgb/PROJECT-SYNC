@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
+import { useBack } from "./src/browse";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
 import { SignIn, TwoStep } from "./src/screens/Auth";
@@ -21,7 +22,18 @@ const tabs: [Tab, string, number][] = [
 
 function Main() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined = starting
-  const [tab, setTab] = useState<Tab>("files");
+  // The screens visited, newest last: back goes to the one before.
+  const [seen, setSeen] = useState<Tab[]>(["files"]);
+  const tab = seen[seen.length - 1];
+  const setTab = (t: Tab) => setSeen((s) => [...s.filter((x) => x !== t), t]);
+  const depth = useRef(1);
+  depth.current = seen.length;
+  // Added once, before any screen's own handler, so it is asked after them.
+  useBack(() => {
+    if (depth.current < 2) return false;
+    setSeen((s) => s.slice(0, -1));
+    return true;
+  }, []);
   const [error, setError] = useState("");
 
   useEffect(() => {

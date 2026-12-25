@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBack } from "../browse";
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "./clipboard";
 import { api, getServer, setServer, DEFAULT_SERVER, type Me } from "../api";
@@ -15,6 +16,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   const [error, setError] = useState("");
   const [advanced, setAdvanced] = useState(getServer() !== DEFAULT_SERVER);
   const [server, setSrv] = useState(getServer() === DEFAULT_SERVER ? "" : getServer());
+  useBack(() => { if (mode !== "signup") return false; setMode("login"); setError(""); return true; }, [mode]);
   const signup = mode === "signup";
 
   const noCompany = signup && kind === "company" && !company.trim();

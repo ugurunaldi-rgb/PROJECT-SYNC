@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { ActivityIndicator, Animated, BackHandler, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Animated, FlatList, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Role, type Transfer } from "../api";
-import { Crumbs, FolderRow, Glyph, parent, st as bs, Tile, Tiles, topOf, useFolder, type Loc } from "../browse";
+import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
 import History from "./History";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -36,7 +36,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
   const f = useFolder(loc, onError);
   const open = (path: string) => setLoc({ conn: loc.conn, path });
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" backdropColor={colors.blue} onRequestClose={onClose}>
+    <Modal animationType="slide" presentationStyle="pageSheet" backdropColor={colors.blue} onRequestClose={() => (loc.path !== root ? open(parent(loc.path)) : onClose())}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.blue }}>
         <View style={st.sheetHead}>
           <Text style={st.sideLabel}>To here</Text>
@@ -184,15 +184,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
   const open = (path: string) => setSide((s) => ({ ...s, from: { conn: s.from.conn, path } }));
-  // Android's back button: clear the ticks, then up a folder, then out of the app.
-  useEffect(() => {
-    const b = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (sel.size) setSel(new Set());
-      else if (from.path !== root) open(parent(from.path));
-      else return false;
-      return true;
-    });
-    return () => b.remove();
+  // Back: clear the ticks, then up a folder, then the screen before.
+  useBack(() => {
+    if (sel.size) setSel(new Set());
+    else if (from.path !== root) open(parent(from.path));
+    else return false;
+    return true;
   }, [sel, from.path, root]);
   // Picking the target cloud as the source swaps the two sides.
   const show = (c: Connection) => setSide((s) => (s.from.conn === c.name ? s : { from: topOf(c), to: s.to?.conn === c.name ? target(conns!, c.name, s.from.conn) : s.to }));

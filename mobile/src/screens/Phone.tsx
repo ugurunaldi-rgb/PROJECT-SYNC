@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, BackHandler, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { Directory, File } from "expo-file-system";
 import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Role } from "../api";
-import { FolderRow, Glyph, st as bs, topOf, type Loc } from "../browse";
+import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from "../browse";
 import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
 import { Target } from "./Files";
 
@@ -46,12 +46,9 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     }
   }, [onError]);
   useEffect(() => { setSel(new Set()); setNews(""); if (here) load(here); }, [here, load]);
-  useEffect(() => {
-    const b = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (sel.size) setSel(new Set()); else if (path.length) setPath(path.slice(0, -1)); else return false;
-      return true;
-    });
-    return () => b.remove();
+  useBack(() => {
+    if (sel.size) setSel(new Set()); else if (path.length) setPath(path.slice(0, -1)); else return false;
+    return true;
   }, [sel, path]);
 
   const add = async () => {
@@ -111,7 +108,10 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
         keyExtractor={(e) => e.uri}
         ListHeaderComponent={
           <View style={st.head}>
-            <H1>{here ? label(here) : "This phone"}</H1>
+            <View style={ui.row}>
+              {here && <BackArrow onPress={() => setPath(path.slice(0, -1))} />}
+              <H1>{here ? label(here) : "This phone"}</H1>
+            </View>
             {here ? <FolderRow up name={path.length > 1 ? "Parent folder" : "All folders"} onPress={() => setPath(path.slice(0, -1))} /> : (
               <>
                 <Muted>Add the folders you want to tidy up. FlingSync sees only those.</Muted>

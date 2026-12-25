@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
-import { Crumbs, FolderRow, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
+import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors } from "../ui";
 
@@ -37,6 +37,7 @@ function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conn
   const root = conns.find((c) => c.name === at.conn)?.root ?? "";
   const dirs = (entries ?? []).filter((e) => e.dir);
   const open = (path: string) => onChange({ conn: at.conn, path });
+  useBack(() => { if (at.path === root) return false; open(parent(at.path)); return true; }, [at.conn, at.path, root]);
   return (
     <View style={[st.side, { backgroundColor: to ? colors.blue : colors.soft }]}>
       <Text style={[st.label, st.pad]}>{to ? "To here" : "From here"}</Text>
@@ -99,6 +100,8 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  // Added before the folder pickers go anywhere, so their steps back come first.
+  useBack(() => { if (!adding) return false; setAdding(false); return true; }, [adding]);
   const operate = can.operate(role);
   const load = useCallback(() => api.pairs().then(setPairs, onError), [onError]);
   const loadConns = useCallback(() => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError), [onError]);

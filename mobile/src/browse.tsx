@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { api, services, type Connection, type Entry } from "./api";
 import { colors } from "./ui";
 
@@ -80,10 +80,25 @@ export function Tiles({ conns, value, onChange, onAdd }: { conns: Connection[]; 
   );
 }
 
+// Android's back button or swipe. The handler added last is asked first;
+// returning false leaves it to the one before, and in the end to Android,
+// which closes the app.
+export function useBack(fn: () => boolean, deps: unknown[]) {
+  useEffect(() => {
+    const b = BackHandler.addEventListener("hardwareBackPress", fn);
+    return () => b.remove();
+  }, deps);
+}
+
+export function BackArrow({ onPress }: { onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel="Back one folder" hitSlop={12} onPress={onPress} style={st.back}><Text style={st.backMark}>←</Text></Pressable>;
+}
+
 export function Crumbs({ path, root, onOpen }: { path: string; root: string; onOpen: (p: string) => void }) {
   const segs = path ? path.split("/") : [];
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={st.crumbs}>
+      {path !== root && <BackArrow onPress={() => onOpen(parent(path))} />}
       <Pressable hitSlop={8} onPress={() => onOpen(root)}><Text style={st.crumb}>{root ? root.split("/").pop() : "Home"}</Text></Pressable>
       {segs.map((n, i) => {
         const p = segs.slice(0, i + 1).join("/");
@@ -118,6 +133,8 @@ export const st = StyleSheet.create({
   add: { width: 48, height: 48, margin: 3, borderRadius: 11, borderWidth: 2, borderStyle: "dashed", borderColor: "rgba(255,255,255,.6)", alignItems: "center", justifyContent: "center" },
   plus: { color: colors.ink, fontSize: 24, lineHeight: 28 },
   crumbs: { alignItems: "center", gap: 6, paddingHorizontal: 16 },
+  back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,.14)", marginRight: 4 },
+  backMark: { color: colors.ink, fontSize: 20 },
   crumb: { color: colors.ink, fontSize: 15, opacity: 0.85 },
   dir: { width: 21, height: 16, borderRadius: 3, marginTop: 3 },
   dirTab: { position: "absolute", left: 0, top: -3, width: 9, height: 6, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
