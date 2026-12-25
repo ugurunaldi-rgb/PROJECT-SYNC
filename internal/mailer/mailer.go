@@ -59,10 +59,13 @@ func FromEnv(get func(string) string) (*Mailer, error) {
 // not carry text somebody else could have chosen.
 func (m *Mailer) TransferEnded(st transfer.Status) error {
 	to, err := mail.ParseAddress(st.By)
-	if err != nil || to.Address != st.By || st.Finished == nil || st.Finished.Sub(st.Started) < minRun || st.State == transfer.Canceled {
+	if err != nil || to.Address != st.By || st.Finished == nil || st.Finished.Sub(st.Started) < minRun || st.State == transfer.Canceled || st.Request.Mail != nil && !*st.Request.Mail {
 		return nil
 	}
 	subject, body := transferText(st)
+	if st.Request.Move {
+		body = movedText(st)
+	}
 	msg := strings.Join([]string{
 		"From: FlingSync <" + m.from + ">",
 		"To: " + to.Address,
@@ -75,6 +78,22 @@ func (m *Mailer) TransferEnded(st transfer.Status) error {
 		"", body, "",
 	}, "\r\n")
 	return m.send(m.addr, m.auth, m.from, []string{to.Address}, []byte(msg))
+}
+
+// movedText is the body after a move: the originals are not where they were.
+func movedText(st transfer.Status) string {
+	n := st.FilesDone + st.Skipped
+	switch st.Request.Lang {
+	case "tr":
+		return fmt.Sprintf("%d / %d dosya taşındı. Taşınanların asılları kaynak bulutun çöp kutusunda.", n, st.Files)
+	case "es":
+		return fmt.Sprintf("%d de %d archivos movidos. Los originales de los movidos están en la papelera.", n, st.Files)
+	case "it":
+		return fmt.Sprintf("%d file su %d spostati. Gli originali di quelli spostati sono nel cestino.", n, st.Files)
+	case "de":
+		return fmt.Sprintf("%d von %d Dateien verschoben. Die Originale der verschobenen liegen im Papierkorb.", n, st.Files)
+	}
+	return fmt.Sprintf("%d of %d files moved. The originals of the moved files are in the source cloud's recycle bin.", n, st.Files)
 }
 
 func transferText(st transfer.Status) (subject, body string) {

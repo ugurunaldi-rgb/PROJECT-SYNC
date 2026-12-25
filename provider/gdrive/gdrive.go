@@ -397,6 +397,12 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.Pu
 }
 
 // Delete moves the file to the customer's Drive trash (recoverable for 30 days).
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.folderID(ctx, s.full(p), true)
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	f, err := s.lookup(ctx, p)
 	if err != nil {
