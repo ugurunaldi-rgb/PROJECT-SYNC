@@ -672,14 +672,71 @@ func TestBoxOAuthConnection(t *testing.T) {
 	if c.Kind != connections.BoxOAuth || c.Meta["account"] != "fake@box.test" || connections.Scheme(c.Kind) != "box" {
 		t.Fatalf("connection: %+v", c)
 	}
-	for i := 1; i <= 2; i++ { // each open refreshes with the rotated token persisted by the previous one
+	for i := 1; i <= 2; i++ { // the second open uses the access token the first one stored
 		p, err := m.Open(ctx, c.ID, "box://root/yedek/", "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		roundTrip(t, p)
-		if refreshes != i+1 { // +1: the account lookup at sign-in already refreshed (expires_in 1)
+		if refreshes != 2 { // the account lookup at sign-in (expires_in 1), then once for both opens
 			t.Fatalf("open %d: %d refreshes", i, refreshes)
 		}
+	}
+}
+
+// Box takes a refresh token once: many requests at the same moment, also from
+// the server and the worker, must end in one refresh, not in "token expired".
+func TestBoxRefreshOnce(t *testing.T) {
+	m, _ := setup(t)
+	var mu sync.Mutex
+	var refreshes int
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch f := r.PostForm; {
+		case f.Get("grant_type") == "authorization_code":
+			fmt.Fprint(w, `{"access_token":"box-access","token_type":"bearer","expires_in":3600,"refresh_token":"box-rt-0"}`)
+		case f.Get("refresh_token") == fmt.Sprintf("box-rt-%d", refreshes):
+			refreshes++
+			fmt.Fprintf(w, `{"access_token":"box-access","token_type":"bearer","expires_in":3600,"refresh_token":"box-rt-%d"}`, refreshes)
+		default:
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":"invalid_grant","error_description":"Refresh token has expired"}`)
+		}
+	}))
+	t.Cleanup(idp.Close)
+	fake := boxfake.New(t)
+	m.BoxCloud = connections.BoxApp{ClientID: "box-id", ClientSecret: "box-secret", RedirectURL: "https://panel.example/cb"}
+	m.BoxAuthURL, m.BoxTokenURL, m.BoxAPI = idp.URL+"/authorize", idp.URL+"/token", fake.URL
+	ctx := context.Background()
+	authURL, err := m.StartSignIn(ctx, connections.BoxOAuth, name(t), "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	c, _, err := m.FinishOAuth(ctx, u.Query().Get("state"), "box-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.DB.DeleteConnection(ctx, c.ID) })
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p, err := m.Open(ctx, c.ID, "box://root/", "")
+			if err == nil {
+				_, err = p.List(ctx, "", "")
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if refreshes > 1 {
+		t.Errorf("%d refreshes for eight requests at once", refreshes)
 	}
 }
