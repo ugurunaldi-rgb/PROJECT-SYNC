@@ -66,8 +66,12 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <ErrorText text={delErr} />
         <Button kind="danger" title="Delete my account" onPress={del} disabled={!delPw} busy={busy} />
       </Card>
-      <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
-      <Muted style={{ textAlign: "center", fontSize: 12 }}>FlingSync {Constants.expoConfig?.version ?? ""}</Muted>
+      <Card>
+        <H2>About</H2>
+        <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? ` (build ${Constants.expoConfig.android.versionCode})` : ""}</Muted>
+        <Button kind="secondary" title="Privacy policy" onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
+        <Button kind="secondary" title="Contact: info@flingsync.com" onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />
+      </Card>
     </ScrollView>
   );
 }

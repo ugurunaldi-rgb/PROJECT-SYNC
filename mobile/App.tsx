@@ -51,12 +51,6 @@ function Main() {
     if (e instanceof Unauthorized) { api.forget(); setMe(null); return; }
     setError((e as Error).message);
   }, []);
-  useEffect(() => {
-    if (!error) return;
-    const t = setTimeout(() => setError(""), 6000);
-    return () => clearTimeout(t);
-  }, [error]);
-
   // Says so when a transfer ends, whichever screen is open.
   const going = useRef(new Set<string>());
   useLive(["transfers"], () => {
@@ -82,7 +76,7 @@ function Main() {
     <View style={{ flex: 1 }}>
       <Permissions />
       <View style={st.top}><Logo /></View>
-      {error ? <Pressable onPress={() => setError("")}><Text style={st.error}>{error}</Text></Pressable> : null}
+      {error ? <Pressable accessibilityRole="button" accessibilityLabel={`${error}. Close`} onPress={() => setError("")}><Text style={st.error}>{error}   ✕</Text></Pressable> : null}
       <View style={{ flex: 1 }}>
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
         {tab === "phone" && <Phone role={me.role} onError={onError} />}

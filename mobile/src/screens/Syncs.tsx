@@ -74,7 +74,8 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   const create = async () => {
     setBusy(true);
     try {
-      const base = name.trim() || `${src.path.split("/").pop() || src.conn} → ${dst.conn}`;
+      const end = (l: Loc) => [l.conn, l.path.split("/").pop()].filter(Boolean).join(" ");
+      const base = name.trim() || `${end(src)} to ${end(dst)}`;
       await api.createPair({
         name: base.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: src.path, destination_connection: dst.conn, destination_folder: into,
@@ -96,7 +97,11 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       <WhenPicker value={when} onChange={setWhen} />
       <Text style={st.label}>Direction</Text>
       <Chips options={[["mirror", "One-way (backup)"], ["bisync", "Two-way"]]} value={mode} onChange={setMode} />
-      <Field label="Name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
+      <Muted>{mode === "mirror"
+        ? "One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination."
+        : "Two-way: both folders are kept the same. A file you add on either side appears on the other."}</Muted>
+      {mode === "bisync" && <Text style={{ color: colors.warn }}>Careful: deleting a file on one side deletes it on the other too.</Text>}
+      <Field label="Give this sync a name (optional)" value={name} onChangeText={setName} placeholder="e.g. Invoices backup" maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>You have view-only access to the destination. Choose another one.</Text>}
       <Button title="Create sync" onPress={create} busy={busy} disabled={pastOnce(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
       <Button kind="secondary" title="Cancel" onPress={() => onDone(false)} />

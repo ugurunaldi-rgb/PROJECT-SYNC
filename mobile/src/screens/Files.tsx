@@ -331,8 +331,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } catch (e) { onError(e); }
   };
 
+  const fetching = useRef(false); // Android refuses a second share while one is open
   const download = async (e: Entry) => {
-    if (!cur) return;
+    if (!cur || fetching.current) return;
+    fetching.current = true;
     try {
       const dir = new Directory(Paths.cache, "downloads");
       if (!dir.exists) dir.create();
@@ -340,7 +342,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       if (out.exists) out.delete();
       const file = await File.downloadFileAsync(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() });
       await Sharing.shareAsync(file.uri, { dialogTitle: e.name });
-    } catch (err) { onError(err); }
+    } catch (err) { onError(err); } finally { fetching.current = false; }
   };
 
   // The rows are redrawn only when they change, so what they call is kept in
@@ -352,6 +354,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
+  const count = picked.length;
   if (conns === null) return <ActivityIndicator color={colors.sun} style={{ marginTop: 48 }} />;
   if (!conns.length) {
     return operate ? (
@@ -362,7 +365,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     ) : <Muted style={{ padding: 24, fontSize: 16, lineHeight: 24 }}>No clouds have been assigned to you yet. Ask your admin for access.</Muted>;
   }
 
-  const count = picked.length;
   return (
     <View ref={screen} collapsable={false} style={{ flex: 1 }} {...pan.panHandlers}>
       <FlatList removeClippedSubviews={false}
@@ -385,6 +387,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 <View style={st.head}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text="view only" /></View>}</View>
                 <Crumbs path={from.path} root={root} onOpen={open} />
               </View>
+              {operate && !!f.entries?.length && (
+                <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
+                  onPress={() => setSel(count === f.entries!.length ? new Set() : new Set(f.entries!.map((e) => e.path)))}>
+                  <Text style={st.link}>{count === f.entries.length ? "Clear all" : "Select all"}</Text>
+                </Pressable>
+              )}
             </View>
             {from.path !== root && <View style={st.fill}><FolderRow up name="Parent folder" onPress={() => open(parent(from.path))} /></View>}
           </>

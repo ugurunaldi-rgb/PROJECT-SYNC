@@ -180,6 +180,11 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
                 <Button title="Add a folder" onPress={add} />
               </>
             )}
+            {here && entries.length > 0 && (
+              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => !sending && setSel(picked.length === entries.length ? new Set() : new Set(entries.map((e) => e.uri)))}>
+                <Text style={st.all}>{picked.length === entries.length ? "Clear all" : "Select all"}</Text>
+              </Pressable>
+            )}
             {news ? <Muted style={{ color: colors.ok }}>{news}</Muted> : null}
             {sending && <View style={{ gap: 8 }}><Muted>Sending {sending.name} ({sending.done + 1} of {sending.of}). Keep the app open.</Muted><Progress pct={sending.pct} /></View>}
           </View>
@@ -200,6 +205,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
 
 const st = StyleSheet.create({
   head: { paddingHorizontal: 16, gap: 10, paddingBottom: 8 },
+  all: { color: colors.ink, fontSize: 15, fontWeight: "600", textDecorationLine: "underline" },
   x: { color: colors.muted, fontSize: 18 },
   file: { paddingHorizontal: 16, gap: 10 },
   entry: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
