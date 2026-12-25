@@ -35,13 +35,13 @@ func TestNextInZone(t *testing.T) {
 func TestOnce(t *testing.T) {
 	const expr = "@once 2027-03-01T09:00:00Z"
 	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
-	if n := Next(expr, at.Add(-time.Hour)); n == nil || !n.Equal(at) {
+	if n := schedule.Next(expr, at.Add(-time.Hour)); n == nil || !n.Equal(at) {
 		t.Fatalf("before: %v", n)
 	}
-	if n := Next(expr, at); n != nil || !IsOnce(expr) {
+	if n := schedule.Next(expr, at); n != nil || !schedule.IsOnce(expr) {
 		t.Fatalf("after: %v", n)
 	}
-	if _, err := Parse("@once tomorrow"); err == nil {
+	if _, err := schedule.Parse("@once tomorrow"); err == nil {
 		t.Fatal("bad time accepted")
 	}
 }

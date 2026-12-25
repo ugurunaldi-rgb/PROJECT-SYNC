@@ -27,6 +27,7 @@ const config: ExpoConfig = {
   android: {
     package: "com.projectsync.app",
     versionCode: build,
+    permissions: ["android.permission.POST_NOTIFICATIONS"],
     adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/monochrome-icon.png", backgroundColor: "#0a1440" },
     blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"],
     predictiveBackGestureEnabled: false,
