@@ -1,3 +1,4 @@
+import { errorLines } from "../errors";
 import { appLang, setLang, tx } from "../i18n";
 import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
@@ -28,7 +29,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   // 43: the version and the phone are filled in; the person writes what happened.
   const report = () => {
     const c = Platform.constants as { Model?: string; Release?: string };
-    const body = tx("What happened:\n\n\n---\nFlingSync {0}\n{1} {2}", [Constants.expoConfig?.version ?? "", c.Model ?? Platform.OS, c.Release ?? Platform.Version]);
+    const body = tx("What happened:\n\n\n---\nFlingSync {0}\n{1} {2}", [Constants.expoConfig?.version ?? "", c.Model ?? Platform.OS, c.Release ?? Platform.Version]) + "\n" + errorLines();
     Linking.openURL(`mailto:info@flingsync.com?subject=${encodeURIComponent(tx("Problem in FlingSync"))}&body=${encodeURIComponent(body)}`).catch(onError);
   };
   const change = async () => {
@@ -84,6 +85,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <Button kind="secondary" title={tx("Privacy policy")} onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
         <Button kind="secondary" title={appLang() === "tr" ? "Language: English" : "Dil: Türkçe"} onPress={() => setLang(appLang() === "tr" ? "en" : "tr")} />
         <Button kind="secondary" title={tx("Open source licences")} onPress={() => Alert.alert(tx("Open source"), tx("FlingSync is built with React, React Native, Expo and its modules, react-native-safe-area-context, react-native-sse and the Android date and time picker. All are under the MIT licence."))} />
+        <Button kind="secondary" title={tx("Errors")} onPress={() => Alert.alert(tx("Errors"), errorLines() || tx("No errors recorded."))} />
         <Button kind="secondary" title={tx("Report a problem")} onPress={report} />
         <Button kind="secondary" title={tx("Contact: info@flingsync.com")} onPress={() => Linking.openURL("mailto:info@flingsync.com").catch(onError)} />
       </Card>

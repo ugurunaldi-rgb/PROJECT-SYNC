@@ -44,10 +44,16 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
   // 14: the listed records as a table (CSV) that can be saved or sent.
   const save = async () => {
     try {
+      let all = page!.transfers, older = page!.more;
+      for (let i = 0; older && i < 40; i++) {
+        const r = await api.record(q, all[all.length - 1].started);
+        all = [...all, ...r.transfers];
+        older = r.more;
+      }
       // A name starting with = + - @ would run as a formula in a spreadsheet.
       const cell = (v: string | number) => `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
       const rows = [[tx("When"), tx("Kind"), tx("What"), tx("From"), tx("To"), tx("Files"), tx("Bytes"), tx("Result")],
-        ...page!.transfers.map((x) => [new Date(x.started).toISOString(), kind[x.kind], x.request.items.map((i) => i.path).join("; "), fromOf(x), toOf(x), x.files_done, x.bytes_done, state[x.state][0]])];
+        ...all.map((x) => [new Date(x.started).toISOString(), kind[x.kind], x.request.items.map((i) => i.path).join("; "), fromOf(x), toOf(x), x.files_done, x.bytes_done, state[x.state][0]])];
       const out = new File(Paths.cache, "flingsync-history.csv");
       if (out.exists) out.delete();
       out.create();

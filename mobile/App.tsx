@@ -1,5 +1,6 @@
 import { tx, useLang } from "./src/i18n";
 import { plain } from "./src/plain";
+import { keepError } from "./src/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -51,6 +52,7 @@ function Main() {
 
   const onError = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) { api.forget(); setMe(null); return; }
+    keepError(e);
     setError(plain((e as Error).message));
   }, []);
   // Says so when a transfer ends, whichever screen is open.
@@ -83,6 +85,7 @@ function Main() {
       <Permissions />
       <View style={st.top}><Logo /></View>
       {error ? <Pressable accessibilityRole="button" accessibilityLabel={tx("{0}. Close", [error])} onPress={() => setError("")}><Text style={st.error}>{error}   ✕</Text></Pressable> : null}
+      {error.includes(tx("Reconnect")) && tab !== "clouds" ? <Pressable accessibilityRole="button" onPress={() => { setError(""); setTab("clouds"); }}><Text style={[st.error, { fontWeight: "700", textDecorationLine: "underline" }]}>{tx("Reconnect")} ›</Text></Pressable> : null}
       <View style={{ flex: 1 }}>
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
         {tab === "phone" && <Phone role={me.role} onError={onError} />}

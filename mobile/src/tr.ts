@@ -88,6 +88,6 @@ const tr: Record<string, string> = {
   "Give this sync a name (optional)": "Bu senkrona ad verin (isteğe bağlı)", "e.g. Invoices backup": "ör. Fatura yedeği", "You have view-only access to the destination. Choose another one.": "Hedefte yalnız görüntüleme izniniz var. Başka bir hedef seçin.", "Create sync": "Senkron oluştur",
   "Delete \"{0}\"?": "\"{0}\" silinsin mi?", "Your files won't be deleted.": "Dosyalarınız silinmez.", "Sync deleted": "Senkron silindi", "Sync created": "Senkron oluşturuldu", "No syncs yet. A sync keeps a folder copied to another cloud automatically.": "Henüz senkron yok. Senkron, bir klasörün kopyasını başka bulutta kendiliğinden güncel tutar.",
   "Last run {0}": "Son çalışma {0}", "Last run": "Son çalışma", "Run now": "Şimdi çalıştır", "Sync queued": "Sıraya alındı", "Cancel schedule": "Zamanlamayı iptal et", "Schedule cancelled": "Zamanlama iptal edildi", "Pause": "Duraklat", "Resume": "Sürdür", "Paused": "Duraklatıldı", "Resumed": "Sürdürülüyor", "Connect a cloud first to create a sync.": "Senkron için önce bir bulut bağlayın.",
-  "Language": "Dil",
+  "Language": "Dil", "Errors": "Hatalar", "No errors recorded.": "Kayıtlı hata yok.",
 };
 export default tr;
