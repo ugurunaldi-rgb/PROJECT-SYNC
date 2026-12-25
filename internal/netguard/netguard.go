@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"syscall"
+	"time"
 )
 
 // ErrPrivate is returned when a dial targets a non-public address.
@@ -54,6 +56,16 @@ func Control(allowPrivate bool) func(network, address string, c syscall.RawConn)
 		}
 		return nil
 	}
+}
+
+// HTTPClient returns a client that reaches public addresses only, for URLs a
+// customer's credentials name. It ignores proxies so the check sees the real
+// address.
+func HTTPClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = Dialer(false, net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	return &http.Client{Transport: t}
 }
 
 // Dialer returns a dialer with Control set.

@@ -325,10 +325,23 @@ func Validate(in Input) error {
 	return nil
 }
 
+// azureOptions keeps a customer's connection string out of private networks.
+func (m *Manager) azureOptions() []azblob.Option {
+	if m.AllowPrivateHosts {
+		return nil
+	}
+	return []azblob.Option{azblob.Guarded()}
+}
+
 // Create validates, seals and stores a connection entered in the panel.
 func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.Connection, error) {
 	if err := Validate(in); err != nil {
 		return pgstate.Connection{}, err
+	}
+	if in.Kind == GCSAccount {
+		if err := m.checkKeyHosts(in.Secret.ServiceAccountJSON); err != nil {
+			return pgstate.Connection{}, fmt.Errorf("%w: %w", ErrConnect, err)
+		}
 	}
 	if in.Kind == S3Keys && in.Meta["service"] == "b2" && in.Meta["endpoint"] == "" {
 		if err := m.fillB2(ctx, in); err != nil {
@@ -427,7 +440,7 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 		}
 		return st, err
 	case AzureConnStr:
-		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
+		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path, m.azureOptions()...)
 	case GCSAccount:
 		cl, err := m.gcsClient(ctx, c, sec, endpoint)
 		if err != nil {

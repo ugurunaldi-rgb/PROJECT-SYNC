@@ -23,6 +23,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/service"
 
+	"github.com/ugurunaldi-rgb/project-sync/internal/netguard"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
@@ -65,9 +66,26 @@ func Open(containerName, prefix, endpoint string) (*Store, error) {
 	return New(cc, prefix), nil
 }
 
+// Option adjusts the client built from a connection string.
+type Option func(*azcore.ClientOptions)
+
+// Guarded makes the client dial public addresses only (a customer's connection
+// string names the server).
+func Guarded() Option {
+	return func(o *azcore.ClientOptions) { o.Transport = netguard.HTTPClient() }
+}
+
+func clientOptions(opts []Option) (o azcore.ClientOptions) {
+	for _, f := range opts {
+		f(&o)
+	}
+	return o
+}
+
 // OpenConnString connects with a connection string (account key or SAS).
-func OpenConnString(connString, containerName, prefix string) (*Store, error) {
-	cc, err := container.NewClientFromConnectionString(connString, containerName, nil)
+func OpenConnString(connString, containerName, prefix string, opts ...Option) (*Store, error) {
+	cc, err := container.NewClientFromConnectionString(connString, containerName,
+		&container.ClientOptions{ClientOptions: clientOptions(opts)})
 	if err != nil {
 		return nil, errors.New("azure: invalid connection string") // never echo it: it holds the key
 	}
@@ -265,8 +283,9 @@ func deref[T any](p *T) T {
 }
 
 // Containers lists the containers a connection string can see (file browser root).
-func Containers(ctx context.Context, connString string) ([]string, error) {
-	sc, err := service.NewClientFromConnectionString(connString, nil)
+func Containers(ctx context.Context, connString string, opts ...Option) ([]string, error) {
+	sc, err := service.NewClientFromConnectionString(connString,
+		&service.ClientOptions{ClientOptions: clientOptions(opts)})
 	if err != nil {
 		return nil, errors.New("azure: invalid connection string")
 	}
