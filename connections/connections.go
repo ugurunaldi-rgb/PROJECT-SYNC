@@ -83,16 +83,20 @@ func Scheme(kind string) string {
 
 // Secret is the sealed part of a connection.
 type Secret struct {
-	ClientSecret       string `json:"client_secret,omitempty"`
-	RefreshToken       string `json:"refresh_token,omitempty"`
-	AccessKeyID        string `json:"access_key_id,omitempty"`
-	SecretAccessKey    string `json:"secret_access_key,omitempty"`
-	ConnectionString   string `json:"connection_string,omitempty"`
-	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
-	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
-	Password           string `json:"password,omitempty"`             // FTP / SFTP / WebDAV
-	PrivateKey         string `json:"private_key,omitempty"`          // SFTP, PEM
-	Passphrase         string `json:"passphrase,omitempty"`           // of an encrypted private_key
+	ClientSecret string `json:"client_secret,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	// Box only: the access token got with RefreshToken, shared by every user
+	// of the connection until it runs out (see box.go).
+	AccessToken        string    `json:"access_token,omitempty"`
+	TokenExpiry        time.Time `json:"token_expiry,omitzero"`
+	AccessKeyID        string    `json:"access_key_id,omitempty"`
+	SecretAccessKey    string    `json:"secret_access_key,omitempty"`
+	ConnectionString   string    `json:"connection_string,omitempty"`
+	EncryptionKey      string    `json:"encryption_key,omitempty"`       // base64, 32 bytes
+	ServiceAccountJSON string    `json:"service_account_json,omitempty"` // Google service account key file
+	Password           string    `json:"password,omitempty"`             // FTP / SFTP / WebDAV
+	PrivateKey         string    `json:"private_key,omitempty"`          // SFTP, PEM
+	Passphrase         string    `json:"passphrase,omitempty"`           // of an encrypted private_key
 }
 
 // decodeKey parses an encryption key (standard or URL base64, 32 bytes).
@@ -476,7 +480,7 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 		if m.BoxCloud.ClientID == "" {
 			return nil, errors.New("Box connections need CLOUDSYNC_BOX_CLIENT_ID/SECRET on the worker")
 		}
-		ts := m.refreshing(ctx, c, sec, m.boxConfig())
+		ts := m.boxSource(ctx, c, false)
 		st := box.New(oauth2.NewClient(ctx, ts), box.RootID(u.Host), u.Path)
 		st.SetEndpoint(cmp.Or(endpoint, m.BoxAPI))
 		return st, nil
@@ -671,7 +675,7 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 		if m.BoxCloud.ClientID == "" {
 			return c, errors.New("Box sign-in is not configured on the server")
 		}
-		ts = m.refreshing(ctx, c, sec, m.boxConfig())
+		ts = m.boxSource(ctx, c, true)
 	case FTPLogin, SFTPLogin:
 		return m.checkRemote(ctx, c, sec)
 	case WebDAVLogin, S3Keys, AzureConnStr, GCSAccount:

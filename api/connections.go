@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -214,6 +215,11 @@ func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.DB.DeleteConnection(r.Context(), c.ID)
+		if err == nil { // the stored tokens are gone either way
+			if rerr := s.Conns.Revoke(r.Context(), c); rerr != nil {
+				slog.Warn("revoke sign-in", "connection", c.ID, "err", rerr)
+			}
+		}
 	}
 	switch {
 	case errors.Is(err, pgstate.ErrConnInUse):

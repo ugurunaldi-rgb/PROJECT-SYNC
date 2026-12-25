@@ -76,6 +76,32 @@ func (db *DB) UpdateConnectionSecret(ctx context.Context, id int64, sealed strin
 	return err
 }
 
+// RotateConnectionSecret gives fn the stored secret with the row locked, so
+// that only one caller at a time renews a sign-in, and stores what fn returns
+// ("" keeps what is there).
+func (db *DB) RotateConnectionSecret(ctx context.Context, id int64, fn func(sealed string) (string, error)) error {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	var sealed string
+	if err := tx.QueryRow(ctx, "SELECT sealed FROM connections WHERE id = $1 FOR UPDATE", id).Scan(&sealed); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConnNotFound
+		}
+		return err
+	}
+	next, err := fn(sealed)
+	if err != nil || next == "" {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE connections SET sealed = $2, updated_at = now() WHERE id = $1", id, next); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // SetConnectionHealth records the outcome of the latest use or check of a connection.
 func (db *DB) SetConnectionHealth(ctx context.Context, id int64, health, errText string) error {
 	_, err := db.pool.Exec(ctx, "UPDATE connections SET health = $2, health_error = $3, health_at = now() WHERE id = $1",
