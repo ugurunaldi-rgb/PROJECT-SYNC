@@ -143,6 +143,57 @@ func (s *Server) createConn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, view(c, nil))
 }
 
+// connectFailed answers a sign-in's error.
+func (s *Server) connectFailed(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, pgstate.ErrConnExists):
+		fail(w, http.StatusConflict, err.Error())
+	case errors.Is(err, connections.ErrConnect):
+		fail(w, http.StatusBadRequest, err.Error())
+	default:
+		s.internal(w, err)
+	}
+}
+
+// nextcloudStart: {name, address} -> {url to open, handle to poll with}.
+func (s *Server) nextcloudStart(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	var in struct{ Name, Address string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !validName.MatchString(in.Name) || in.Address == "" {
+		fail(w, http.StatusBadRequest, "name and address are required")
+		return
+	}
+	login, handle, err := s.Conns.StartNextcloud(r.Context(), in.Name, in.Address, actorOf(r))
+	if err != nil {
+		s.connectFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": login, "handle": handle})
+}
+
+// nextcloudPoll: {handle} -> {done}, saving the connection when signed in.
+func (s *Server) nextcloudPoll(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	var in struct{ Handle string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Handle == "" {
+		fail(w, http.StatusBadRequest, "handle is required")
+		return
+	}
+	c, done, err := s.Conns.PollNextcloud(r.Context(), in.Handle, actorOf(r))
+	if err != nil {
+		s.connectFailed(w, err)
+		return
+	}
+	if done {
+		s.audit1(r, "connection.create", c.Name)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"done": done})
+}
+
 func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return

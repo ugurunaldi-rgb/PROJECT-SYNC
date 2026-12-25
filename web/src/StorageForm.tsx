@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type ConnSecret } from "./api";
 import { t } from "./i18n";
 import { address, services, type Service } from "./services";
@@ -40,15 +40,48 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
   const [f, setF] = useState<Record<string, string>>({ region: Object.keys(s.regions ?? {})[0] ?? "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [waiting, setWaiting] = useState(""); // the sign-in page's address
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const freeName = () => {
+    const base = (f.name ?? "").trim() || s.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").replace(/ +/g, " ");
+    let name = base;
+    for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
+    return name;
+  };
+  // The service's own sign-in page, in a new tab; this one waits for it.
+  const signIn = async () => {
+    setError("");
+    if (!(f.ask ?? "").trim()) return setError(t("Enter the address first."));
+    const tab = window.open("", "_blank"); // opened on the click, or it is blocked
+    if (tab) tab.opener = null;
+    setBusy(true);
+    try {
+      const name = freeName();
+      const { url, handle } = await api.nextcloudStart(name, f.ask.trim());
+      if (tab) tab.location.href = url;
+      setWaiting(url);
+      while (live.current) {
+        await new Promise((r) => setTimeout(r, 2500));
+        if (live.current && (await api.nextcloudPoll(handle)).done) return onAdded(name);
+      }
+    } catch (err) {
+      tab?.close();
+      setError((err as Error).message);
+      setWaiting("");
+      setBusy(false);
+    }
+  };
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const base = (f.name ?? "").trim() || s.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").replace(/ +/g, " ");
-      let name = base;
-      for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
+      const name = freeName();
       const meta: Record<string, string> = { service: s.id, ...address(s, f.region, f.ask ?? "") };
       const secret: ConnSecret = {};
       if (f.bucket?.trim()) meta.bucket = f.bucket.trim();
@@ -71,10 +104,24 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
       setBusy(false);
     }
   };
+  // Nextcloud signs in on its own page; typing an app password is the fallback.
+  const [manual, setManual] = useState(!s.signIn);
+  const askField = s.ask && <label>{t(s.ask.label)}<input value={f.ask ?? ""} onChange={set("ask")} required placeholder={s.ask.placeholder} autoComplete="off" spellCheck={false} /></label>;
   return (
-    <form onSubmit={submit} className="service-form">
-      <h3>{t("Connect {name}", { name: s.name })}</h3>
+    <form onSubmit={manual ? submit : (e) => { e.preventDefault(); if (!busy) void signIn(); }} className="service-form">
+      <h3>{t("Sign in to {name}", { name: s.name })}</h3>
+      {!manual ? (
+        <>
+          <p className="muted">{t("You sign in on your own Nextcloud page and allow access there. Your password is never typed here.")}</p>
+          <div className="grid">{askField}</div>
+          {waiting && <p>{t("Waiting for you to sign in…")} <a href={waiting} target="_blank" rel="noopener noreferrer">{t("Open the sign-in page")}</a></p>}
+          {error && <p className="error">{error}</p>}
+          <button type="button" disabled={busy} onClick={signIn}>{t("Sign in with {name}", { name: s.name })}</button>{" "}
+          <button type="button" className="link" disabled={busy} onClick={() => { setError(""); setManual(true); }}>{t("Use an app password instead")}</button>
+        </>
+      ) : (<>
       {s.hint && <p className="muted">{t(s.hint)}</p>}
+      {s.keyUrl && <p><a href={s.keyUrl} target="_blank" rel="noopener noreferrer">{t("Open {name} to get it", { name: s.name })} ↗</a></p>}
       <div className="grid">
         {s.regions && (
           <label>
@@ -84,18 +131,17 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
             </select>
           </label>
         )}
-        {s.ask && <label>{t(s.ask.label)}<input value={f.ask ?? ""} onChange={set("ask")} required placeholder={s.ask.placeholder} autoComplete="off" spellCheck={false} /></label>}
+        {askField}
         {s.kind === "webdav_login" && (
           <>
-            <label>{t("Username or email")}<input value={f.username ?? ""} onChange={set("username")} required autoComplete="off" /></label>
-            <label>{t("Password or app password")}<input type="password" value={f.password ?? ""} onChange={set("password")} required autoComplete="new-password" /></label>
-            <label>{t("Start folder")}<input value={f.folder ?? ""} onChange={set("folder")} placeholder={t("empty = everything")} /></label>
+            <label>{t(s.user ?? "Username or email")}<input value={f.username ?? ""} onChange={set("username")} required autoComplete="off" /></label>
+            <label>{t(s.pass ?? "Password or app password")}<input type="password" value={f.password ?? ""} onChange={set("password")} required autoComplete="new-password" /></label>
           </>
         )}
         {s.kind === "s3_keys" && (
           <>
-            <label>{t("Access key ID")}<input value={f.key ?? ""} onChange={set("key")} required autoComplete="off" spellCheck={false} /></label>
-            <label>{t("Secret access key")}<input type="password" value={f.secret ?? ""} onChange={set("secret")} required autoComplete="new-password" /></label>
+            <label>{s.keys?.[0] ?? t("Access key ID")}<input value={f.key ?? ""} onChange={set("key")} required autoComplete="off" spellCheck={false} /></label>
+            <label>{s.keys?.[1] ?? t("Secret access key")}<input type="password" value={f.secret ?? ""} onChange={set("secret")} required autoComplete="new-password" /></label>
           </>
         )}
         {s.id === "s3_other" && <label>{t("Region (optional)")}<input value={f.region} onChange={set("region")} placeholder="us-east-1" autoComplete="off" /></label>}
@@ -107,12 +153,20 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
             <input type="file" accept=".json,application/json" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { const json = await file.text(); setF((was) => ({ ...was, json })); } }} />
           </label>
         )}
-        {s.kind !== "webdav_login" && <label>{s.kind === "azblob_connstr" ? t("Container (optional)") : t("Bucket (optional)")}<input value={f.bucket ?? ""} onChange={set("bucket")} placeholder={t("needed if the key is limited to one")} autoComplete="off" spellCheck={false} /></label>}
-        <label>{t("Name")}<input value={f.name ?? ""} onChange={set("name")} placeholder={s.name} /></label>
       </div>
+      <details>
+        <summary>{t("More options")}</summary>
+        <div className="grid">
+          {s.kind === "webdav_login"
+            ? <label>{t("Start folder")}<input value={f.folder ?? ""} onChange={set("folder")} placeholder={t("empty = everything")} /></label>
+            : <label>{s.kind === "azblob_connstr" ? t("Container (optional)") : t("Bucket (optional)")}<input value={f.bucket ?? ""} onChange={set("bucket")} placeholder={t("needed if the key is limited to one")} autoComplete="off" spellCheck={false} /></label>}
+          <label>{t("Name")}<input value={f.name ?? ""} onChange={set("name")} placeholder={s.name} /></label>
+        </div>
+      </details>
       <p className="hint">{t("We try the connection once before saving. Your key or password is stored encrypted on our servers and never shown again.")}</p>
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>{busy ? t("Connecting…") : t("Connect and save")}</button>
+      </>)}
     </form>
   );
 }
