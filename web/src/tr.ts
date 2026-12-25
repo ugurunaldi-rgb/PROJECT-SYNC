@@ -779,4 +779,8 @@ export default {
   "Save password": "Şifreyi kaydet",
   "Send me a link": "Bağlantı gönder",
   "Back to sign in": "Girişe dön",
+  "Sign-ins": "Girişler",
+  "No sign-ins on record.": "Kayıtlı giriş yok.",
+  "Failed try": "Başarısız deneme",
+  "Signed in": "Giriş yaptı",
 } as const;

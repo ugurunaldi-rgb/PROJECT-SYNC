@@ -146,7 +146,8 @@ func (db *DB) ClaimDue(ctx context.Context) ([]int64, error) {
 	for _, d := range list {
 		if d.Cron != "" {
 			next := schedule.Next(d.Cron, now)
-			invalid := next == nil && !schedule.IsOnce(d.Cron)
+			_, bad := schedule.Parse(d.Cron) // a single run, or the last of a dated schedule, is fine
+			invalid := next == nil && bad != nil
 			if next == nil { // a single run that is now due, or stored by hand: park it instead of retrying every tick
 				far := now.AddDate(100, 0, 0)
 				next = &far

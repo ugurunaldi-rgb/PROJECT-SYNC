@@ -277,3 +277,27 @@ func (s *Server) siteNewMember(w http.ResponseWriter, r *http.Request) {
 	s.siteAudit(r, "team", email+" role="+in.Role)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": u.ID, "email": email, "staff": in.Role})
 }
+
+// siteSignIns lists when a user signed in, or failed to, and from where.
+func (s *Server) siteSignIns(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	u, err := s.DB.UserByID(r.Context(), id)
+	if errors.Is(err, pgstate.ErrUserNotFound) {
+		fail(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	list, err := s.DB.SignIns(r.Context(), u.OrgID, u.Email, 50)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"entries": list})
+}

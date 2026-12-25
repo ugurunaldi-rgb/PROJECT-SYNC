@@ -728,6 +728,10 @@ const it: Record<keyof typeof tr, string> = {
   "Save password": "Salva password",
   "Send me a link": "Inviami un link",
   "Back to sign in": "Torna all'accesso",
+  "Sign-ins": "Accessi",
+  "No sign-ins on record.": "Nessun accesso registrato.",
+  "Failed try": "Tentativo fallito",
+  "Signed in": "Accesso eseguito",
 };
 
 export default it;

@@ -728,6 +728,10 @@ const es: Record<keyof typeof tr, string> = {
   "Save password": "Guardar contraseña",
   "Send me a link": "Envíame un enlace",
   "Back to sign in": "Volver a iniciar sesión",
+  "Sign-ins": "Accesos",
+  "No sign-ins on record.": "No hay accesos registrados.",
+  "Failed try": "Intento fallido",
+  "Signed in": "Sesión iniciada",
 };
 
 export default es;

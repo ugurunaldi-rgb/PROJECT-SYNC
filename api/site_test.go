@@ -354,3 +354,20 @@ func TestSiteDelete(t *testing.T) {
 		t.Errorf("delete a colleague: %d %v", code, out)
 	}
 }
+
+// The team sees when a user signed in or failed to, from where, and no more.
+func TestSiteSignIns(t *testing.T) {
+	srv := setup(t)
+	op, _ := newStaff(t, srv, "operator")
+	user, email := newAccount(t, srv, "personal")
+	call(t, srv, "POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": "not the password"})
+	path := fmt.Sprintf("/api/v1/site/users/%d/sign-ins", idOf(t, email))
+	if code, _ := user.do("GET", path, nil); code != 403 {
+		t.Fatalf("a user: %d", code)
+	}
+	code, out := op.do("GET", path, nil)
+	list := fmt.Sprint(out["entries"])
+	if code != 200 || !strings.Contains(list, "login.fail") || strings.Contains(list, "connection.create") {
+		t.Fatalf("sign-ins: %d %v", code, out)
+	}
+}

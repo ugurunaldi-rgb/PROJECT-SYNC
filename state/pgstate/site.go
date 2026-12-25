@@ -85,3 +85,13 @@ func (db *DB) SiteLog(ctx context.Context, limit int) ([]AuditEntry, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
 }
+
+// SignIns returns the last sign-ins and failed tries of one user.
+func (db *DB) SignIns(ctx context.Context, org int64, email string, limit int) ([]AuditEntry, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id, at, actor, action, target, ip FROM audit_log
+		WHERE org_id = $1 AND actor = $2 AND action LIKE 'login.%' ORDER BY id DESC LIMIT $3`, org, email, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}

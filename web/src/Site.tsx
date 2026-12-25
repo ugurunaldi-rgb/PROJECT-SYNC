@@ -16,6 +16,7 @@ type Act = (fn: () => Promise<unknown>, done: string) => Promise<void>;
 
 function UserLine({ u, me, act, onTransfers }: { u: SiteUser; me: Me; act: Act; onTransfers: (email: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [signIns, setSignIns] = useState<AuditEntry[] | null>(null);
   const owner = me.staff === "owner";
   const mine = u.staff !== "owner" && (owner || !u.staff); // may be changed by this member of the team
   const remove = () => window.confirm(t("Delete {email}? If they are the last user of their account, its syncs and cloud connections are deleted too. Files in their clouds are not touched. This can't be undone.", { email: u.email }))
@@ -38,11 +39,15 @@ function UserLine({ u, me, act, onTransfers }: { u: SiteUser; me: Me; act: Act; 
           <p className="muted">{t("Joined {date}", { date: day(u.created_at) })} · {u.last_seen ? t("last signed in {date}", { date: day(u.last_seen) }) : t("has not signed in yet")} · {u.mfa_enrolled ? t("two-step verification on") : t("two-step verification off")}</p>
           <div className="log-acts">
             <button type="button" className="secondary" onClick={() => onTransfers(u.email)}>{t("See their transfers")}</button>
+            <button type="button" className="secondary" onClick={() => (signIns ? setSignIns(null) : api.siteSignIns(u.id).then((r) => setSignIns(r.entries), () => setSignIns([])))}>{t("Sign-ins")}</button>
             {mine && <button type="button" className="secondary" onClick={() => (u.blocked || window.confirm(t("Block {email}? They are signed out at once, their running transfers stop, and they can't sign in until you unblock them.", { email: u.email }))) && act(() => api.siteBlock(u.id, !u.blocked), u.blocked ? t("{email} can sign in again", { email: u.email }) : t("{email} is blocked", { email: u.email }))}>{u.blocked ? t("Unblock") : t("Block")}</button>}
             {mine && me.staff !== "operator" && u.mfa_enrolled && <button type="button" className="secondary" onClick={() => window.confirm(t("Reset MFA for {email}? They will set it up again at next sign-in.", { email: u.email })) && act(() => api.siteResetMFA(u.id), t("MFA reset"))}>{t("Reset MFA")}</button>}
             {mine && me.staff !== "operator" && <button type="button" className="danger" onClick={remove}>{t("Delete")}</button>}
             {!mine && u.email !== me.email && <span className="muted">{t("Only the owner can change members of the team.")}</span>}
           </div>
+          {signIns && (signIns.length === 0
+            ? <p className="muted">{t("No sign-ins on record.")}</p>
+            : <ul className="muted">{signIns.map((e) => <li key={e.id}>{new Date(e.at).toLocaleString(locale())} · {e.action === "login.fail" ? t("Failed try") : t("Signed in")} · {e.ip}</li>)}</ul>)}
         </div>
       )}
     </li>

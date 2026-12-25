@@ -281,6 +281,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/auth/mfa/verify", s.need(preMFA, s.mfaVerify))
 	// full sessions, by role
 	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
+	api.Handle("PUT /api/v1/auth/mail", s.need(auth.Read, s.setMail))
 	api.Handle("DELETE /api/v1/auth/account", s.need(auth.Read, s.deleteAccount))
 	api.Handle("GET /api/v1/pairs", s.need(auth.Read, s.list))
 	api.Handle("POST /api/v1/pairs", s.need(auth.Operate, s.create))
@@ -302,6 +303,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))
 	api.Handle("PUT /api/v1/connections/{name}/upload", s.need(auth.Operate, s.upload))
 	api.Handle("GET /api/v1/connections/{name}/download", s.need(auth.Read, s.download))
+	api.Handle("GET /api/v1/connections/{name}/thumb", s.need(auth.Read, s.thumb))
 	api.Handle("GET /api/v1/connections/{name}/space", s.need(auth.Read, s.space))
 	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
 	api.Handle("GET /api/v1/search", s.need(auth.Read, s.search))
@@ -336,6 +338,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("PUT /api/v1/site/users/{id}/team", s.site(pgstate.StaffOwner, s.siteTeam))
 	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))
 	api.Handle("GET /api/v1/site/log", s.site(pgstate.StaffOwner, s.siteLog))
+	api.Handle("GET /api/v1/site/users/{id}/sign-ins", s.site(pgstate.StaffOperator, s.siteSignIns))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
