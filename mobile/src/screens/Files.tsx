@@ -1,3 +1,4 @@
+import { SameNames } from "../SameNames";
 import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
@@ -324,28 +325,22 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } finally { busy.current = false; setStarting(false); }
   };
 
+  const [clash, setClash] = useState<{ names: string[]; options: TransferOptions } | null>(null);
   const ask = async (options: TransferOptions = {}) => {
     if (!to || busy.current) return;
     if (!conns?.some((c) => c.trash)) return move(options);
     busy.current = true;
     setStarting(true);
-    let taken: string[] = [];
+    const taken = new Set<string>();
     try {
       for (const l of targets) { // "Replace" acts on every target, so each is looked at
-        // a folder of the same name is merged into, so it is asked about too
-        const there = new Set((await api.browse(l.conn, l.path)).entries.map((e) => e.name));
-        taken.push(...picked.filter((e) => there.has(e.name) && !taken.includes(e.name)).map((e) => e.name));
+        for (const n of (await api.clashes(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path)).names) taken.add(n);
       }
     } catch { /* cannot look: both are kept */ }
     busy.current = false;
     setStarting(false);
-    if (!taken.length) return move(options);
-    const forGood = targets.some((l) => !connOf(l.conn)?.trash);
-    Alert.alert(tx("Already there: {0}{1}", [taken.slice(0, 3).join(", "), taken.length > 3 ? tx(" and {0} more", [taken.length - 3]) : ""]), tx("What should happen to these names?") + (forGood ? tx(" Replaced files cannot be got back in this cloud.") : ""), [
-      { text: tx("Keep both"), onPress: () => move(options) },
-      { text: tx("Skip"), onPress: () => move({ ...options, conflict: "skip" }) },
-      { text: tx("Replace"), style: "destructive", onPress: () => move({ ...options, conflict: "overwrite" }) },
-    ], { cancelable: true });
+    if (!taken.size) return move(options);
+    setClash({ names: [...taken], options });
   };
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
@@ -599,6 +594,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         setSide((s) => ({ ...s, from: { conn: x.connection, path: x.dir ? x.path : parent(x.path) } }));
       }} />}
       {history && <History onClose={() => setHistory(false)} onError={onError} />}
+      {clash && <SameNames names={clash.names} forGood={targets.some((l) => !connOf(l.conn)?.trash)} onCancel={() => setClash(null)}
+        onStart={(each) => { setClash(null); move({ ...clash.options, each }); }} />}
       {drag && count > 0 && (
         <Animated.View pointerEvents="none" style={[st.ghost, { transform: ghost.getTranslateTransform() }]}>
           <Text style={st.ghostText} numberOfLines={1}>{count === 1 ? picked[0].name : tx("{0} items", [count])}</Text>

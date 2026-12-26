@@ -55,7 +55,7 @@ export interface Connection {
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
 export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
-export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; mail?: boolean }
+export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; each?: Record<string, "both" | "skip" | "overwrite">; mail?: boolean }
 export interface Transfer {
   id: string;
   request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
@@ -190,6 +190,8 @@ export const api = {
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
+    call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, ...options }),
   deleteFiles: (connection: string, paths: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths }),

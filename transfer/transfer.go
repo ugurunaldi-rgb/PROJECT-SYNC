@@ -46,7 +46,10 @@ type Request struct {
 	// Conflict: what to do with a name that is taken: "" keeps both, "skip"
 	// leaves the file there alone, "overwrite" replaces it.
 	Conflict string `json:"conflict,omitempty"`
-	Mail     *bool  `json:"mail,omitempty"` // mail at the end; nil = as before (yes)
+	// Each answers single files instead: their path as Clashes names it to
+	// "skip", "overwrite" or "both".
+	Each map[string]string `json:"each,omitempty"`
+	Mail *bool             `json:"mail,omitempty"` // mail at the end; nil = as before (yes)
 }
 
 // States of a transfer.
@@ -184,6 +187,11 @@ func validate(r Request) error {
 	if r.Conflict != "" && r.Conflict != "skip" && r.Conflict != "overwrite" {
 		return bad("conflict: skip, overwrite or nothing")
 	}
+	for _, v := range r.Each {
+		if v != "both" && v != "skip" && v != "overwrite" {
+			return bad("each: skip, overwrite or both")
+		}
+	}
 	dst := strings.Trim(r.DstPath, "/")
 	names := map[string]bool{} // two items of one name would land on each other
 	for _, it := range r.Items {
@@ -204,6 +212,37 @@ func validate(r Request) error {
 		}
 	}
 	return nil
+}
+
+// maxClashes is how many taken names are worth asking about one by one.
+const maxClashes = 100
+
+// Clashes lists the files of r whose names are taken at the destination.
+func (m *Manager) Clashes(ctx context.Context, r Request) ([]string, error) {
+	if err := validate(r); err != nil {
+		return nil, err
+	}
+	dst, dstRel, err := m.Open(ctx, r.DstConn, r.DstPath)
+	if err != nil {
+		return nil, fmt.Errorf("destination: %w", err)
+	}
+	files, err := m.plan(ctx, &job{st: Status{Request: r}, cancel: func() {}}, dstRel)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, f := range files {
+		switch _, err := dst.Stat(ctx, f.dstKey); {
+		case err == nil:
+			out = append(out, f.display)
+		case !isNotFound(err):
+			return nil, err
+		}
+		if len(out) == maxClashes {
+			break
+		}
+	}
+	return out, nil
 }
 
 // NewID returns a fresh transfer id.
@@ -591,12 +630,16 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	var key string
 	var same bool
 	var before provider.Object // the original as it is before the copy
-	if j.st.Request.Move || j.st.Request.Conflict == "overwrite" {
+	conflict := j.st.Request.Conflict
+	if v, ok := j.st.Request.Each[f.display]; ok {
+		conflict = strings.TrimPrefix(v, "both")
+	}
+	if j.st.Request.Move || conflict == "overwrite" {
 		if before, err = f.src.Stat(ctx, f.srcKey); err != nil {
 			return false, err
 		}
 	}
-	switch j.st.Request.Conflict {
+	switch conflict {
 	case "overwrite":
 		key = f.dstKey
 		there, serr := dst.Stat(ctx, key)
@@ -729,7 +772,9 @@ func changed(a, b provider.Object) bool {
 // sameFile reports whether two looks, through two connections, saw one file.
 func sameFile(a, b provider.Object) bool {
 	if a.ID != "" && a.ID == b.ID {
-		return true
+		// S3, FTP and their like have only the path as ID, which two clouds
+		// share; then size, time and tag must match as well.
+		return a.ID != a.Path || a.Size == b.Size && a.ModTime.Equal(b.ModTime) && a.ETag == b.ETag
 	}
 	return a.ETag != "" && a.ETag == b.ETag && a.Size == b.Size && a.ModTime.Equal(b.ModTime)
 }
