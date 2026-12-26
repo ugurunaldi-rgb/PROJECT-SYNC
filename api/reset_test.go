@@ -83,3 +83,31 @@ func TestMailChoice(t *testing.T) {
 		t.Fatalf("nonsense: %d", code)
 	}
 }
+
+// The daily mail is given out once a day, with what that user moved.
+func TestDailySummary(t *testing.T) {
+	srv := setup(t)
+	user, email := newAccount(t, srv, "personal")
+	if code, out := user.do("PUT", "/api/v1/auth/mail", map[string]any{"tell": "daily"}); code != 204 {
+		t.Fatalf("choose: %d %v", code, out)
+	}
+	upload(t, user, "files/s", "a.txt")
+	due := func() int {
+		list, err := testDB.DueSummaries(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list {
+			if s.Email == email {
+				return len(s.Transfers)
+			}
+		}
+		return 0
+	}
+	if n := due(); n != 1 {
+		t.Fatalf("first: %d", n)
+	}
+	if n := due(); n != 0 {
+		t.Fatalf("again the same day: %d", n)
+	}
+}

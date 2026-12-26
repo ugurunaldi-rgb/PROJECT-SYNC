@@ -316,6 +316,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
+	api.Handle("POST /api/v1/transfers/clashes", s.need(auth.Operate, s.transferClashes))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
 	api.Handle("POST /api/v1/connections/nextcloud/start", s.need(auth.Manage, s.nextcloudStart))
 	api.Handle("POST /api/v1/connections/nextcloud/poll", s.need(auth.Manage, s.nextcloudPoll))

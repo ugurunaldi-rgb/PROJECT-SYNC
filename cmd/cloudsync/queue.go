@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -296,6 +297,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		if mails != nil {
 			srv.PublicURL, srv.SendReset = strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"), mails.Reset
+			go dailyMails(ctx, db, mails, stderr)
 		}
 		if conns != nil {
 			atOnce, err := freeTransfers()
@@ -439,7 +441,7 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 // user who chose tell.
 func wantsMail(tell, state string) bool {
 	switch tell {
-	case "never":
+	case "never", "daily": // daily: one mail a day instead
 		return false
 	case "finished":
 		return state == transfer.Done
@@ -447,4 +449,32 @@ func wantsMail(tell, state string) bool {
 		return state != transfer.Done
 	}
 	return true
+}
+
+// dailyMails looks every hour for users whose daily summary is due.
+func dailyMails(ctx context.Context, db *pgstate.DB, mails *mailer.Mailer, stderr io.Writer) {
+	for {
+		list, err := db.DueSummaries(ctx)
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintln(stderr, "daily mail:", err)
+		}
+		for _, u := range list {
+			var sts []transfer.Status
+			for _, raw := range u.Transfers {
+				var st transfer.Status
+				if json.Unmarshal(raw, &st) == nil {
+					sts = append(sts, st)
+				}
+			}
+			if err := mails.Summary(u.Email, u.Lang, sts); err != nil {
+				_ = db.UndoSummary(ctx, u.Email, u.Before)
+				fmt.Fprintln(stderr, "daily mail:", err)
+			}
+		}
+		select {
+		case <-time.After(time.Hour):
+		case <-ctx.Done():
+			return
+		}
+	}
 }
