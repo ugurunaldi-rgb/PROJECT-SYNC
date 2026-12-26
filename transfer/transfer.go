@@ -249,7 +249,7 @@ func (m *Manager) Clashes(ctx context.Context, r Request) ([]string, error) {
 			for _, o := range page.Objects {
 				there[o.Path] = true
 			}
-			if cursor = page.Next; cursor == "" {
+			if cursor = page.NextCursor; cursor == "" {
 				break
 			}
 		}
