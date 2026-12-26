@@ -24,3 +24,27 @@ func TestChanged(t *testing.T) {
 		t.Error("nothing but the version to go by")
 	}
 }
+
+// Where a file's ID is only its path, two clouds share it: they are the same
+// file only when everything else matches too.
+func TestSameFile(t *testing.T) {
+	at := time.Unix(1000, 0)
+	a := provider.Object{ID: "d/x", Path: "d/x", Size: 3, ModTime: at}
+	if !sameFile(a, a) {
+		t.Error("one cloud connected twice")
+	}
+	b := a
+	b.Size = 5
+	if sameFile(a, b) {
+		t.Error("two clouds, different sizes")
+	}
+	b = a
+	b.ModTime = at.Add(time.Second)
+	if sameFile(a, b) {
+		t.Error("two clouds, written at different times")
+	}
+	c, d := provider.Object{ID: "abc", Path: "x", Size: 3}, provider.Object{ID: "abc", Path: "y", Size: 3}
+	if !sameFile(c, d) {
+		t.Error("an ID of the cloud's own says so")
+	}
+}

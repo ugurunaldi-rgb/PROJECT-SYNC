@@ -740,3 +740,38 @@ func TestBoxRefreshOnce(t *testing.T) {
 		t.Errorf("%d refreshes for eight requests at once", refreshes)
 	}
 }
+
+// Removing a Box cloud ends the sign-in at Box too.
+func TestBoxRevoke(t *testing.T) {
+	m, _ := setup(t)
+	var revoked string
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/revoke" {
+			revoked = r.PostForm.Get("token")
+			return
+		}
+		fmt.Fprint(w, `{"access_token":"box-access","token_type":"bearer","expires_in":3600,"refresh_token":"box-rt-9"}`)
+	}))
+	t.Cleanup(idp.Close)
+	fake := boxfake.New(t)
+	m.BoxCloud = connections.BoxApp{ClientID: "box-id", ClientSecret: "box-secret", RedirectURL: "https://panel.example/cb"}
+	m.BoxAuthURL, m.BoxTokenURL, m.BoxAPI = idp.URL+"/authorize", idp.URL+"/token", fake.URL
+	ctx := context.Background()
+	authURL, err := m.StartSignIn(ctx, connections.BoxOAuth, name(t), "admin@x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	c, _, err := m.FinishOAuth(ctx, u.Query().Get("state"), "box-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DB.DeleteConnection(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Revoke(ctx, c); err != nil || revoked != "box-rt-9" {
+		t.Fatalf("revoked %q, %v", revoked, err)
+	}
+}

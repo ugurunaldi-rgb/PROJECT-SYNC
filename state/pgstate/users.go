@@ -227,6 +227,6 @@ func (db *DB) TakeReset(ctx context.Context, hash string) (int64, error) {
 }
 
 // SetMailTell keeps which endings of a transfer the user wants mailed.
-func (db *DB) SetMailTell(ctx context.Context, id int64, tell string) error {
-	return db.exec1(ctx, "UPDATE users SET mail_tell = $2 WHERE id = $1", id, tell)
+func (db *DB) SetMailTell(ctx context.Context, id int64, tell, lang string) error {
+	return db.exec1(ctx, "UPDATE users SET mail_tell = $2, mail_lang = $3 WHERE id = $1", id, tell, lang)
 }

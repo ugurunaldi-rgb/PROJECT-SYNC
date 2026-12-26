@@ -206,3 +206,31 @@ func TestMaxRunningPerTenant(t *testing.T) {
 		t.Fatalf("after it ended: %v", err)
 	}
 }
+
+// Names taken inside a folder are told beforehand, and each can be answered.
+func TestClashesAndEach(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "Docs/x.txt", "new x")
+	put(t, c["a"], "Docs/y.txt", "new y")
+	put(t, c["a"], "Docs/z.txt", "new z")
+	put(t, c["b"], "Docs/x.txt", "old")
+	put(t, c["b"], "Docs/y.txt", "old")
+	r := Request{SrcConn: "a", DstConn: "b", Items: []Item{{Path: "Docs", Dir: true}}}
+	got, err := m.Clashes(context.Background(), r)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []string{"Docs/x.txt", "Docs/y.txt"}) {
+		t.Fatalf("clashes = %v %v", got, err)
+	}
+	r.Each = map[string]string{"Docs/x.txt": "overwrite", "Docs/y.txt": "skip"}
+	st, err := m.Start(context.Background(), r, "u@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = wait(t, m, st.ID)
+	if st.State != Done || st.FilesDone != 2 || st.Skipped != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	if x, y := read(t, c["b"], "Docs/x.txt"), read(t, c["b"], "Docs/y.txt"); x != "new x" || y != "old" {
+		t.Fatalf("x = %q, y = %q", x, y)
+	}
+}
