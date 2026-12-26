@@ -73,6 +73,38 @@ func (s *Server) listTransfers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"transfers": list})
 }
 
+// transferClashes lists the names a transfer would find taken, to ask about.
+func (s *Server) transferClashes(w http.ResponseWriter, r *http.Request) {
+	if !s.transfers(w) {
+		return
+	}
+	var in transfer.Request
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	in.Org = pgstate.OrgOf(r.Context())
+	if _, ok := s.allowed(w, r, in.DstConn, in.DstPath, pgstate.AccessRead); !ok {
+		return
+	}
+	for _, it := range in.Items {
+		if _, ok := s.allowed(w, r, in.SrcConn, it.Path, pgstate.AccessRead); !ok {
+			return
+		}
+	}
+	list, err := s.Transfers.Clashes(r.Context(), in)
+	switch {
+	case errors.Is(err, transfer.ErrBadRequest), errors.Is(err, connections.ErrNeedFolder):
+		fail(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		writeJSON(w, 200, map[string]any{"names": list})
+	}
+}
+
 func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 	if !s.transfers(w) {
 		return
