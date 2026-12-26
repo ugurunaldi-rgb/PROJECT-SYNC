@@ -361,7 +361,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // where it stopped.
   const resume = (t: Transfer, fresh?: boolean) => {
     const r = t.request;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
   };
 
   // Press and hold a row, then drag it down onto "To here".
