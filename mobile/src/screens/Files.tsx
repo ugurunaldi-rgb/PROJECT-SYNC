@@ -1,3 +1,4 @@
+import { useSwipeTick, type Swipe } from "../swipeTick";
 import { SameNames } from "../SameNames";
 import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
@@ -175,15 +176,15 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
-    <View style={st.fill}>
+    <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
         {operate && (
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
+          <View {...swipe.from(item.path)}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
             {on && <Text style={st.checkMark}>✓</Text>}
-          </Pressable>
+          </Pressable></View>
         )}
         <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
@@ -479,6 +480,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
+  const swipe = useSwipeTick(shown.map((e) => e.path), (keys) => setTicked((x) => {
+    if (keys.every((k) => x.has(k))) return x;
+    const n = new Map(x);
+    for (const e of shown) if (keys.includes(e.path)) n.set(e.path, e);
+    return n;
+  }));
   const count = picked.length;
   if (conns === null) return <ActivityIndicator color={colors.sun} style={{ marginTop: 48 }} />;
   if (!conns.length) {
@@ -494,7 +501,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     <View ref={screen} collapsable={false} style={{ flex: 1 }} {...pan.panHandlers}>
       <FlatList removeClippedSubviews={false}
         ref={list}
-        scrollEnabled={!drag}
+        scrollEnabled={!drag && !swipe.swiping}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: count ? 44 : 16 }}
         data={shown}
@@ -535,7 +542,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>

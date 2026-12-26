@@ -1,3 +1,4 @@
+import { useSwipeTick, type Swipe } from "../swipeTick";
 import { Looks, thumb, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
@@ -42,13 +43,13 @@ function collect(e: Entry, under = ""): Item[] {
 
 const changed = (f: File) => (f.modificationTime ? new Date(f.modificationTime).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "");
 
-const Row = memo(function Row({ item, on, onTick, onOpen, look }: { item: Entry; on: boolean; onTick: (u: string) => void; onOpen: (d: Directory) => void; look: Look }) {
+const Row = memo(function Row({ item, on, onTick, onOpen, look, swipe }: { item: Entry; on: boolean; onTick: (u: string) => void; onOpen: (d: Directory) => void; look: Look; swipe: Pick<Swipe, "row" | "from"> }) {
   const size = useMemo(() => (item.dir ? 0 : (item.at as File).size ?? 0), [item]);
   return (
-    <View style={[bs.item, on && bs.itemOn, st.file]}>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
+    <View ref={swipe.row(item.uri)} collapsable={false} style={[bs.item, on && bs.itemOn, st.file]}>
+      <View {...swipe.from(item.uri)}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
         {on && <Text style={st.mark}>✓</Text>}
-      </Pressable>
+      </Pressable></View>
       <Pressable accessibilityRole="button" style={st.entry} onPress={() => (item.dir ? onOpen(item.at as Directory) : onTick(item.uri))}>
         {!item.dir && /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(item.name)
           ? <Image source={{ uri: item.uri }} resizeMethod="resize" style={{ width: thumb[look], height: thumb[look], borderRadius: 6 }} />
@@ -110,6 +111,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
   busy.current = !!sending;
   const toggle = useCallback((u: string) => { if (busy.current) return; setSel((x) => { const n = new Set(x); if (n.has(u)) n.delete(u); else n.add(u); return n; }); }, []);
   const openDir = useCallback((d: Directory) => setPath((p) => [...p, d]), []);
+  const swipe = useSwipeTick(entries.map((e) => e.uri), (keys) => { if (!busy.current) setSel((x) => (keys.every((k) => x.has(k)) ? x : new Set([...x, ...keys]))); });
   const what = picked.length === 1 ? picked[0].name : `${picked.length} ${folders ? "items" : "files"}`;
 
   const remove = () => Alert.alert(tx("Delete {0} from this phone?", [what]), tx("This cannot be undone."), [
@@ -163,6 +165,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
   return (
     <View style={{ flex: 1 }}>
       <FlatList removeClippedSubviews={false}
+        scrollEnabled={!swipe.swiping}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 16 }}
         data={here ? entries : []}
@@ -198,7 +201,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
           </View>
         }
         ListEmptyComponent={here ? <Muted style={{ padding: 16 }}>{tx("Empty folder")}</Muted> : undefined}
-        renderItem={({ item }) => <Row look={look} item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
+        renderItem={({ item }) => <Row swipe={swipe} look={look} item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
       />
       {picked.length > 0 && !sending && (
         <View style={st.bar}>
