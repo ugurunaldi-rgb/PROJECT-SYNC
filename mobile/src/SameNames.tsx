@@ -8,7 +8,7 @@ export type Answer = "both" | "skip" | "overwrite";
 const answers: [Answer, string][] = [["both", "Keep both"], ["skip", "Skip"], ["overwrite", "Replace"]];
 
 // Names already taken at the destination: one answer for all, or one each.
-export function SameNames({ names, forGood, onStart, onCancel }: { names: string[]; forGood: boolean; onStart: (each: Record<string, Answer>) => void; onCancel: () => void }) {
+export function SameNames({ names, forGood, onStart, onCancel }: { names: string[]; forGood: boolean; onStart: (each: Record<string, Answer>, all?: Answer) => void; onCancel: () => void }) {
   const [each, setEach] = useState<Record<string, Answer>>(() => Object.fromEntries(names.map((n) => [n, "both" as Answer])));
   const chips = (value: Answer | undefined, set: (a: Answer) => void) => (
     <View style={st.chips}>
@@ -25,6 +25,7 @@ export function SameNames({ names, forGood, onStart, onCancel }: { names: string
       <SafeAreaView style={{ flex: 1, padding: 16, gap: 12 }}>
         <H2>{tx("{0} names are already there", [names.length])}</H2>
         <Muted>{tx("For all of them:")}</Muted>
+        {names.length >= 100 && <Muted>{tx("Only the first 100 are listed; the answer for all covers the rest too.")}</Muted>}
         {chips(all, (a) => setEach(Object.fromEntries(names.map((n) => [n, a]))))}
         {forGood && <Text style={{ color: colors.warn }}>{tx(" Replaced files cannot be got back in this cloud.")}</Text>}
         <FlatList data={names} keyExtractor={(n) => n} extraData={each} contentContainerStyle={{ gap: 14 }} style={{ flex: 1 }}
@@ -34,7 +35,7 @@ export function SameNames({ names, forGood, onStart, onCancel }: { names: string
               {chips(each[item], (a) => setEach({ ...each, [item]: a }))}
             </View>
           )} />
-        <Button title={tx("Start")} onPress={() => onStart(each)} />
+        <Button title={tx("Start")} onPress={() => onStart(each, all)} />
         <Button kind="secondary" title={tx("Cancel")} onPress={onCancel} />
       </SafeAreaView>
     </Modal>

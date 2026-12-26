@@ -466,7 +466,8 @@ func dailyMails(ctx context.Context, db *pgstate.DB, mails *mailer.Mailer, stder
 					sts = append(sts, st)
 				}
 			}
-			if err := mails.Summary(u.Email, sts); err != nil {
+			if err := mails.Summary(u.Email, u.Lang, sts); err != nil {
+				_ = db.UndoSummary(ctx, u.Email, u.Before)
 				fmt.Fprintln(stderr, "daily mail:", err)
 			}
 		}

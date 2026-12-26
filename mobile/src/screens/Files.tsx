@@ -182,7 +182,7 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe }: { i
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
         {operate && (
-          <View {...swipe.from(item.path)}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
+          <View style={{ padding: 10, margin: -10 }} {...swipe.from(item.path, () => on_.toggle(item.path))}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
             {on && <Text style={st.checkMark}>✓</Text>}
           </Pressable></View>
         )}
@@ -329,7 +329,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const [clash, setClash] = useState<{ names: string[]; options: TransferOptions } | null>(null);
   const ask = async (options: TransferOptions = {}) => {
     if (!to || busy.current) return;
-    if (!conns?.some((c) => c.trash)) return move(options);
     busy.current = true;
     setStarting(true);
     const taken = new Set<string>();
@@ -337,7 +336,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       for (const l of targets) { // "Replace" acts on every target, so each is looked at
         for (const n of (await api.clashes(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path)).names) taken.add(n);
       }
-    } catch { /* cannot look: both are kept */ }
+    } catch (e) { busy.current = false; setStarting(false); onError(e); return; } // never copy without asking
     busy.current = false;
     setStarting(false);
     if (!taken.size) return move(options);
@@ -586,7 +585,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           ) : to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>{tx("+ Send to a second place too")}</Text></Pressable> : null}
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-              {conns.some((c) => c.trash) && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
+              {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>{tx("Move instead")}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && picked.every((e) => !e.dir) && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
@@ -602,7 +601,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       }} />}
       {history && <History onClose={() => setHistory(false)} onError={onError} />}
       {clash && <SameNames names={clash.names} forGood={targets.some((l) => !connOf(l.conn)?.trash)} onCancel={() => setClash(null)}
-        onStart={(each) => { setClash(null); move({ ...clash.options, each }); }} />}
+        onStart={(each, all) => { setClash(null); move({ ...clash.options, each, conflict: all === "both" ? undefined : all }); }} />}
       {drag && count > 0 && (
         <Animated.View pointerEvents="none" style={[st.ghost, { transform: ghost.getTranslateTransform() }]}>
           <Text style={st.ghostText} numberOfLines={1}>{count === 1 ? picked[0].name : tx("{0} items", [count])}</Text>

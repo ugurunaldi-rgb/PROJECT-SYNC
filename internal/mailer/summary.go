@@ -12,11 +12,14 @@ import (
 
 var summaryTexts = map[string][2]string{
 	"en": {"Your day in FlingSync", "In the last day %d transfers ran: %d files (%.1f GB) arrived, %d transfers did not finish."},
+	"es": {"Tu día en FlingSync", "En el último día hubo %d transferencias: llegaron %d archivos (%.1f GB); %d transferencias no terminaron."},
+	"it": {"La tua giornata in FlingSync", "Nell'ultimo giorno %d trasferimenti: arrivati %d file (%.1f GB), %d trasferimenti non completati."},
+	"de": {"Dein Tag in FlingSync", "Am letzten Tag liefen %d Übertragungen: %d Dateien (%.1f GB) sind angekommen, %d Übertragungen wurden nicht fertig."},
 	"tr": {"FlingSync günlük özetiniz", "Son bir günde %d aktarım çalıştı: %d dosya (%.1f GB) yerine ulaştı, %d aktarım tamamlanamadı."},
 }
 
 // Summary mails one day's transfers. Like TransferEnded it holds only numbers.
-func (m *Mailer) Summary(to string, list []transfer.Status) error {
+func (m *Mailer) Summary(to, lang string, list []transfer.Status) error {
 	a, err := mail.ParseAddress(to)
 	if err != nil || a.Address != to || len(list) == 0 {
 		return nil
@@ -30,7 +33,7 @@ func (m *Mailer) Summary(to string, list []transfer.Status) error {
 			failed++
 		}
 	}
-	text, ok := summaryTexts[list[0].Request.Lang]
+	text, ok := summaryTexts[lang]
 	if !ok {
 		text = summaryTexts["en"]
 	}

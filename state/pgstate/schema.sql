@@ -282,6 +282,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT fals
 -- Which endings of a transfer are mailed: all, stopped, finished or never.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_tell text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_lang text NOT NULL DEFAULT '';
 
 -- One open "forgot password" link per user.
 CREATE TABLE IF NOT EXISTS password_resets (

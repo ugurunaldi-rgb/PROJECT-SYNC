@@ -1,3 +1,4 @@
+import { appLang } from "./i18n";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
@@ -173,7 +174,7 @@ export const api = {
   me: () => call<Me>("GET", "/auth/me"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
-  setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell }),
+  setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell, lang: appLang() }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
   async deleteAccount(password: string) {
     const r = await call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password });
@@ -193,7 +194,7 @@ export const api = {
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, ...options }),
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
   deleteFiles: (connection: string, paths: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths }),
   newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),

@@ -710,6 +710,7 @@ func (s *Server) setMail(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Tell string `json:"tell"`
+		Lang string `json:"lang"`
 	}
 	if !decodeInto(w, r, &in) {
 		return
@@ -720,7 +721,7 @@ func (s *Server) setMail(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "tell must be all, stopped, finished, daily or never")
 		return
 	}
-	if err := s.DB.SetMailTell(r.Context(), p.user.ID, in.Tell); err != nil {
+	if err := s.DB.SetMailTell(r.Context(), p.user.ID, in.Tell, in.Lang[:min(len(in.Lang), 2)]); err != nil {
 		s.internal(w, err)
 		return
 	}

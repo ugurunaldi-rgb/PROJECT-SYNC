@@ -230,13 +230,52 @@ func (m *Manager) Clashes(ctx context.Context, r Request) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Folders are listed once each; single files are looked up.
+	there := map[string]bool{}
+	listed := map[string]bool{}
+	for _, it := range r.Items {
+		if !it.Dir {
+			continue
+		}
+		top := strings.Trim(path.Join(dstRel, path.Base(strings.Trim(it.Path, "/"))), "/")
+		for cursor := ""; ; {
+			page, err := dst.List(ctx, top+"/", cursor)
+			if isNotFound(err) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			for _, o := range page.Objects {
+				there[o.Path] = true
+			}
+			if cursor = page.Next; cursor == "" {
+				break
+			}
+		}
+		listed[top] = true
+	}
+	inListed := func(key string) bool {
+		for d := path.Dir(key); d != "." && d != "/"; d = path.Dir(d) {
+			if listed[d] {
+				return true
+			}
+		}
+		return false
+	}
 	out := []string{}
 	for _, f := range files {
-		switch _, err := dst.Stat(ctx, f.dstKey); {
-		case err == nil:
+		taken := there[f.dstKey]
+		if !inListed(f.dstKey) {
+			switch _, err := dst.Stat(ctx, f.dstKey); {
+			case err == nil:
+				taken = true
+			case !isNotFound(err):
+				return nil, err
+			}
+		}
+		if taken {
 			out = append(out, f.display)
-		case !isNotFound(err):
-			return nil, err
 		}
 		if len(out) == maxClashes {
 			break

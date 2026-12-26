@@ -47,7 +47,7 @@ const Row = memo(function Row({ item, on, onTick, onOpen, look, swipe }: { item:
   const size = useMemo(() => (item.dir ? 0 : (item.at as File).size ?? 0), [item]);
   return (
     <View ref={swipe.row(item.uri)} collapsable={false} style={[bs.item, on && bs.itemOn, st.file]}>
-      <View {...swipe.from(item.uri)}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
+      <View style={{ padding: 10, margin: -10 }} {...swipe.from(item.uri, () => onTick(item.uri))}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => onTick(item.uri)} style={[st.check, on && st.checkOn]}>
         {on && <Text style={st.mark}>✓</Text>}
       </Pressable></View>
       <Pressable accessibilityRole="button" style={st.entry} onPress={() => (item.dir ? onOpen(item.at as Directory) : onTick(item.uri))}>
