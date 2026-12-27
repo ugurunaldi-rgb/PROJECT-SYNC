@@ -1,10 +1,11 @@
 import OnlyPicker from "../OnlyPicker";
+import { DirectionInfo } from "../extras";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api, browsable, can, type Connection, type Pair, type Role } from "../api";
-import { Crumbs, FolderRow, useBack, parent, Tiles, topOf, useFolder, type Loc } from "../browse";
+import { useBack, Tile, topOf, type Loc } from "../browse";
 import { useLive } from "../live";
 import { badRange, pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors, Progress } from "../ui";
@@ -49,25 +50,20 @@ function Chips<T extends string>({ options, value, onChange }: { options: [T, st
   );
 }
 
-// One side of a sync: its cloud and folder. Blue is the side files go to, as in Files.
-function FolderPicker({ to, conns, at, onChange, onError }: { to?: boolean; conns: Connection[]; at: Loc; onChange: (l: Loc) => void; onError: (e: unknown) => void }) {
-  const { entries, error } = useFolder(at, onError);
-  const root = conns.find((c) => c.name === at.conn)?.root ?? "";
-  const dirs = (entries ?? []).filter((e) => e.dir);
-  const open = (path: string) => onChange({ conn: at.conn, path });
-  useBack(() => { if (at.path === root) return false; open(parent(at.path)); return true; }, [at.conn, at.path, root]);
+// One side of a sync, closed: its cloud and folder. A tap opens the browser.
+function Side({ to, conns, at, chosen, onPress }: { to?: boolean; conns: Connection[]; at: Loc; chosen: number; onPress: () => void }) {
   return (
-    <View style={[st.side, { backgroundColor: to ? colors.blue : colors.soft }]}>
-      <Text style={[st.label, st.pad]}>{to ? tx("To here") : tx("From here")}</Text>
-      <Tiles conns={conns} value={at.conn} onChange={(c) => onChange(topOf(c))} />
-      <Text style={[st.name, st.pad]}>{at.conn}</Text>
-      <Crumbs path={at.path} root={root} onOpen={open} />
-      <View>
-        {at.path !== root && <FolderRow up name={tx("Parent folder")} onPress={() => open(parent(at.path))} />}
-        {entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 12 }} /> : dirs.length === 0 ? <Text style={[st.pad, st.none]}>{error || (entries.length ? tx("No folders in here, only files ({0}). They are all included.", [entries.length]) : tx("Empty folder"))}</Text>
-          : dirs.slice(0, 50).map((e) => <FolderRow key={e.path} name={e.name} color={to ? "#fff" : undefined} onPress={() => open(e.path)} />)}
+    <Pressable accessibilityRole="button" onPress={onPress} style={[st.side, st.pad, { backgroundColor: to ? colors.blue : colors.soft }]}>
+      <Text style={st.label}>{to ? tx("To here") : tx("From here")}</Text>
+      <View style={st.sideRow}>
+        <Tile conn={conns.find((c) => c.name === at.conn)} size={40} />
+        <View style={{ flex: 1 }}>
+          <Text style={st.name} numberOfLines={1}>{at.conn}</Text>
+          <Text style={st.none} numberOfLines={2}>{at.path ? at.path.split("/").join(" › ") : tx("Home")}{chosen ? " · " + tx("Only {0} chosen items", [chosen]) : ""}</Text>
+        </View>
+        <Text style={[st.label, { textDecorationLine: "underline" }]}>{tx("Change")}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -78,8 +74,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
   const [mode, setMode] = useState<"mirror" | "bisync">("mirror");
   const [name, setName] = useState("");
   const [only, setOnly] = useState<string[]>([]);
-  const [picking, setPicking] = useState(false);
-  useEffect(() => setOnly([]), [src.conn, src.path]); // the choice belongs to one folder
+  const [picking, setPicking] = useState<"" | "from" | "to">("");
   const [busy, setBusy] = useState(false);
   const dstWritable = conns.find((c) => c.name === dst.conn)?.access !== "read";
   // A folder is copied as a folder: its own name is made at the destination,
@@ -110,15 +105,19 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       <H2>{tx("New sync")}</H2>
       <Muted>{mode === "bisync" ? tx("Both folders are kept the same on your schedule.") : tx("New and changed files in the source are copied to the destination on your schedule. Nothing is deleted at the destination.")}</Muted>
       <View style={{ marginHorizontal: -16 }}>
-        <FolderPicker conns={conns} at={src} onChange={setSrc} onError={onError} />
-        <Pressable accessibilityRole="button" style={{ paddingHorizontal: 16, paddingVertical: 10 }} onPress={() => setPicking(true)}><Text style={[st.label, { textDecorationLine: "underline" }]}>{only.length ? tx("Only {0} chosen items. Change", [only.length]) : tx("Everything in this folder. Choose only some")}</Text></Pressable>
-        {picking && <OnlyPicker from={src} value={only} onDone={(o) => { setOnly(o); setPicking(false); }} onError={onError} />}
-        <FolderPicker to conns={conns} at={dst} onChange={setDst} onError={onError} />
+        <Side conns={conns} at={src} chosen={only.length} onPress={() => setPicking("from")} />
+        <Side to conns={conns} at={dst} chosen={0} onPress={() => setPicking("to")} />
+        {picking === "from" && <OnlyPicker tick conns={conns} at={src} only={only} base={src.path} onClose={() => setPicking("")} onDone={(l, o) => { setSrc(l); setOnly(o); setPicking(""); }} onError={onError} />}
+        {picking === "to" && <OnlyPicker to conns={conns} at={dst} only={[]} base="" onClose={() => setPicking("")} onDone={(l) => { setDst(l); setPicking(""); }} onError={onError} />}
       </View>
       <Muted>{noBucket ? tx("Open a bucket or folder at the destination first.") : tx("Files will be in {0}", [[dst.conn, ...into.split("/")].filter(Boolean).join(" › ")])}</Muted>
       <Text style={st.label}>{tx("How often?")}</Text>
       <WhenPicker value={when} onChange={setWhen} />
-      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => Alert.alert(tx("Direction"), tx("One-way example: photos from your phone folder are copied to a backup. You delete one at the source; the backup still has it.\n\nTwo-way example: a work folder on two clouds. You add or delete a file in one; the same happens in the other."))}><Text style={st.label}>{tx("Direction")}  ⓘ</Text></Pressable>
+      <View style={st.sideRow}>
+        <Text style={st.label}>{tx("Direction")}</Text>
+        <Text style={st.none}>{tx("One-way")}</Text><DirectionInfo two={false} />
+        <Text style={st.none}>{tx("Two-way")}</Text><DirectionInfo two />
+      </View>
       <Chips options={[["mirror", tx("One-way (backup)")], ["bisync", tx("Two-way")]]} value={mode} onChange={setMode} />
       <Muted>{mode === "mirror"
         ? tx("One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination.")
@@ -211,6 +210,7 @@ const st = StyleSheet.create({
   chipOn: { backgroundColor: "#fff", borderColor: "#fff" },
   chipText: { color: colors.ink, fontWeight: "600", fontSize: 14 },
   side: { paddingVertical: 14, gap: 8 },
+  sideRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   pad: { paddingHorizontal: 16 },
-  none: { color: colors.ink, fontSize: 14, paddingVertical: 12 },
+  none: { color: colors.ink, fontSize: 14 },
 });

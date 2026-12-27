@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, type ConnKind } from "../api";
 import { Tile, useBack } from "../browse";
+import { useCloudTerms } from "../extras";
 import { address, services, type Service } from "../services";
 import { Button, colors, ErrorText, Field, H1, Muted } from "../ui";
 
@@ -18,6 +19,7 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
   const [error, setError] = useState("");
   const choose = (p: Pick | null) => { setPick(p); setError(""); setF(p && typeof p !== "string" ? { region: Object.keys(p.regions ?? {})[0] ?? "" } : {}); };
   const back = () => (pick ? choose(null) : onClose());
+  const { askTerms, termsDialog } = useCloudTerms((e) => setError((e as Error).message));
   useBack(() => false, []);
   const field = (k: string, label: string, more: object = {}) => (
     <Field label={label} value={f[k] ?? ""} onChangeText={(v: string) => setF((was) => ({ ...was, [k]: v }))} autoCapitalize="none" autoCorrect={false} {...more} />
@@ -95,7 +97,8 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
               {field("name", tx("Name (optional)"))}
               <Muted style={{ fontSize: 13 }}>{tx("We try the connection once before saving. Your key or password is stored encrypted on our servers and never shown again.")}</Muted>
               <ErrorText text={error} />
-              <Button title={tx("Connect and save")} onPress={save} busy={busy} />
+              <Button title={tx("Connect and save")} onPress={() => askTerms(typeof pick === "string" ? (f.host ?? "").trim() || pick.toUpperCase() : pick!.name, save)} busy={busy} />
+              {termsDialog}
             </>
           )}
         </ScrollView>
