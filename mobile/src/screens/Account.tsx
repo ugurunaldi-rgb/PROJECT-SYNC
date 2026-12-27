@@ -97,6 +97,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
       <Card>
         <H2>{tx("Two-step verification")}</H2>
         <Muted>{me.mfa_enrolled ? tx("On: signing in also asks for a code from your phone.") : tx("Off. Turn it on so that your password alone is not enough to get into your account.")}</Muted>
+        {me.mfa_enrolled && me.org?.require_mfa && <Muted>{tx("Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.")}</Muted>}
         {step === null && !me.mfa_enrolled && <Button kind="secondary" title={tx("Turn on")} onPress={() => api.mfaSetup().then(setStep, onError)} />}
         {step === null && me.mfa_enrolled && !me.org?.require_mfa && <Button kind="secondary" title={tx("Turn off")} onPress={() => setStep("off")} />}
         {step !== null && (

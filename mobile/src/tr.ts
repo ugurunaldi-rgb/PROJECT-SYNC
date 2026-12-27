@@ -162,5 +162,6 @@ const tr: Record<string, string> = {
   "Example: the photos of your phone folder are backed up to another cloud.": "Örnek: telefon klasörünüzdeki fotoğraflar başka bir buluta yedeklenir.",
   "Move {0} left": "{0} sola al",
   "Move {0} right": "{0} sağa al",
+  "Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.": "Hesap ayarlarınız bunu zorunlu tutuyor, bu yüzden buradan kapatılamıyor. Bir yönetici bunu web sitesinde Hesap ayarları altında değiştirebilir.",
 };
 export default tr;

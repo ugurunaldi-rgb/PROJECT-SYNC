@@ -501,5 +501,6 @@ const es: Record<string, string> = {
   "Example: the photos of your phone folder are backed up to another cloud.": "Ejemplo: las fotos de la carpeta del teléfono se copian como respaldo en otra nube.",
   "Move {0} left": "Mover {0} a la izquierda",
   "Move {0} right": "Mover {0} a la derecha",
+  "Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.": "La configuración de tu cuenta lo exige, por eso no se puede desactivar aquí. Un administrador puede cambiarlo en la web, en Configuración de la cuenta.",
 };
 export default es;

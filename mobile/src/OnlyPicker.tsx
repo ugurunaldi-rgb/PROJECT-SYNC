@@ -37,7 +37,16 @@ export default function OnlyPicker({ to, conns, at, only, base, tick, onDone, on
   const shown = [...(f.entries ?? [])].sort((a, b) => Number(b.dir) - Number(a.dir) || (back ? by(b, a) : by(a, b)));
   const sizes = useSizes(loc.conn, shown.filter((e) => e.dir && e.size <= 0).map((e) => e.path));
   // Opening a folder while nothing is ticked moves the chosen folder there.
-  const open = (path: string) => { setLoc({ conn: loc.conn, path }); if (!on.size) setHome(path); };
+  const open = (path: string) => {
+    setLoc({ conn: loc.conn, path });
+    if (!on.size) setHome(path);
+    // Going above the folder of the ticks: they are kept, read from the higher folder.
+    else if (path !== home && (!path || home.startsWith(path + "/"))) {
+      const under = path ? home.slice(path.length + 1) : home;
+      setOn(new Set([...on].map((c) => under + "/" + c)));
+      setHome(path);
+    }
+  };
   const toggle = (p: string) => setOn((s) => {
     const n = new Set(s);
     if (!n.delete(p)) { for (const c of n) if (c.startsWith(p + "/")) n.delete(c); n.add(p); }
