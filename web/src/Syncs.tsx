@@ -3,11 +3,11 @@ import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Pair, type Role } from "./api";
 import PrivacyNote from "./PrivacyNote";
 import Browse from "./Browse";
+import { badRange, nightly, pastOnce, schedule, WhenPicker } from "./When";
 import { DirectionInfo } from "./extras";
 import { locale, t, tServer, type Key } from "./i18n";
 
 // Customer "Syncs": pick two folders, a frequency and a direction.
-// Schedules: "e:SECONDS" (interval) or "c:CRON" (cron in the browser's time zone).
 const every: [string, Key][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["c:0 2 1 * *", "1st of each month at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -23,7 +23,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
   const [src, setSrc] = useState({ conn: first.name, folder: first.root ?? "" });
   const [dst, setDst] = useState({ conn: second.name, folder: second.root ?? "" });
   const [name, setName] = useState("");
-  const [when, setWhen] = useState("c:0 2 * * *");
+  const [when, setWhen] = useState(nightly);
   const [bisync, setBisync] = useState(false);
   const [busy, setBusy] = useState(false);
   const [only, setOnly] = useState<string[]>([]);
@@ -38,8 +38,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       await api.create({
         name: title.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
         source_connection: src.conn, source_folder: from, only: only.length ? only : undefined, conflict_policy: bisync ? "keep_both" : undefined, destination_connection: dst.conn, destination_folder: dst.folder,
-        source: "", destination: "", every_seconds: when.startsWith("e:") ? Number(when.slice(2)) : 0,
-        cron: when.startsWith("c:") ? `CRON_TZ=${tz} ${when.slice(2)}` : undefined, enabled: true, max_delete: -1, delete_missing: false,
+        source: "", destination: "", ...schedule(when, tz), enabled: true, max_delete: -1, delete_missing: false,
         mode: bisync ? "bisync" : "mirror",
       });
       onCreated();
@@ -58,9 +57,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
         <Browse label={t("Destination")} conns={conns} at={dst} onChange={setDst} onError={onError} />
       </div>
       <div className="grid" style={{ marginTop: 12 }}>
-        <label>{t("How often?")}
-          <select value={when} onChange={(e) => setWhen(e.target.value)}>{every.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}</select>
-        </label>
+        <WhenPicker value={when} onChange={setWhen} />
         <label>{t("Direction")}
           <select value={bisync ? "bi" : "one"} onChange={(e) => setBisync(e.target.value === "bi")}>
             <option value="one">{t("One-way: source to destination (backup)")}</option>
@@ -72,7 +69,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       </div>
       {!dstWritable && <p className="warn">{t("You have view-only access to the destination cloud. Choose a different destination.")}</p>}
       <div className="form-actions" style={{ marginTop: 12 }}>
-        <button type="submit" disabled={busy || !dstWritable || (src.conn === dst.conn && (only.length ? base : src.folder) === dst.folder)}>{t("Create sync")}</button>
+        <button type="submit" disabled={busy || !dstWritable || badRange(when) || pastOnce(when) || (src.conn === dst.conn && (only.length ? base : src.folder) === dst.folder)}>{t("Create sync")}</button>
       </div>
     </form>
   );
@@ -125,6 +122,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
                 {operate && (
                   <div className="form-actions">
                     <button className="secondary" onClick={() => act(() => api.run(p.name), t("Sync queued"))}>{t("Run now")}</button>
+                    {can.manage(role) && /too many deletes/i.test(p.last_error ?? "") && <button className="danger" onClick={() => window.confirm(t("This sync stopped because it would delete an unusually large number of files. Run it once and allow the deletions?")) && act(() => api.run(p.name, false, true), t("Sync queued"))}>{t("Check deletions")}</button>}
                     <button className="secondary" onClick={() => act(() => api.update({ ...p, enabled: !p.enabled }), p.enabled ? t("Paused") : t("Resumed"))}>{p.enabled ? t("Pause") : t("Resume")}</button>
                     {can.manage(role) && <button className="danger" onClick={() => window.confirm(t("Delete \"{name}\"? Your files won't be deleted.", { name: p.name })) && act(() => api.remove(p.name), t("Sync deleted"))}>{t("Delete")}</button>}
                   </div>

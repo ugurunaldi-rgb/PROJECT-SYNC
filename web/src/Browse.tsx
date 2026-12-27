@@ -56,7 +56,15 @@ export default function Browse({ label, conns, at, onChange, picked, onPick, onE
   const shown = sortEntries(entries ?? [], order, back);
   const here = shown.map((e) => rel(e.path));
   const all = here.length > 0 && here.every((p) => only.includes(p) || covered(p));
-  const open = (path: string) => onChange({ conn: at.conn, folder: path });
+  const open = (path: string) => {
+    // Going above the folder of the ticks: they are kept, read from the higher folder.
+    if (only.length && path !== base && (!path || base.startsWith(path + "/"))) {
+      const under = path ? base.slice(path.length + 1) : base;
+      onPick!(only.map((c) => under + "/" + c), path);
+      setBase(path);
+    }
+    onChange({ conn: at.conn, folder: path });
+  };
   return (
     <div className="picker">
       <div className="picker-head">

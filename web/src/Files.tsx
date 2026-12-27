@@ -74,6 +74,9 @@ function download(conn: string, path: string) {
   a.remove();
 }
 
+type Look = "small" | "list" | "large" | "detail";
+const looks: [Look, Key][] = [["small", "Small"], ["list", "List"], ["large", "Large"], ["detail", "Details"]];
+
 interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
 
 const upLabel: Record<Upload["state"], Key> = { queued: "queued", running: "uploading", done: "done", failed: "failed", canceled: "stopped" };
@@ -168,6 +171,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const { order: cloudOrder, move: moveCloud } = useCloudOrder();
   const [sort, setSort] = useState<{ by: Order; back: boolean }>({ by: "name", back: false });
   const [mail, setMail] = useState(false);
+  const [look, setLook] = useState<Look>(() => (localStorage.getItem("ps-look") as Look) || "list");
   const [clash, setClash] = useState<{ from: Drag; targets: Loc[]; names: string[]; each: Record<string, Answer>; options: TransferOptions } | null>(null);
   const upTarget = useRef<Loc | null>(null);
 
@@ -490,7 +494,8 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
             onMouseEnter={() => hoverIn(c.name, en.path, en.dir && en.size <= 0)} onMouseLeave={hoverOut}>
             {en.dir ? <button type="button" className={"caret" + (exp ? " open" : "")} aria-expanded={exp} aria-label={t(exp ? "Close {name}" : "Open {name}", { name: en.name })} onClick={() => toggleFolder(at, c.name, en.path)} /> : <span className="caret" />}
             {pickable ? <button type="button" className="pick" aria-pressed={chosen} onClick={pick} onDoubleClick={() => en.dir && !exp && toggleFolder(at, c.name, en.path)}>{face}</button> : <span className="pick">{face}</span>}
-            <span className="size">{folderSize(c.name, en)}</span>
+            {look === "detail" && !!en.modified && <span className="muted small modified">{new Date(en.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</span>}
+              <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
@@ -530,7 +535,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     const suggested = brandById(readPicked()?.[at === "src" ? "from" : "to"] ?? "");
     const missing = suggested && !conns.some((x) => brandIdOf(x) === suggested.id) ? suggested : undefined;
     return (
-      <section className={"side " + at + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(c && operate ? dropHandlers(rootLoc) : {})}>
+      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(c && operate ? dropHandlers(rootLoc) : {})}>
         <p className="side-label">{at === "src" ? t("From here") : t("To here")}</p>
         <div className="tiles">
           {inOrder(conns, cloudOrder).map((x) => (
@@ -556,6 +561,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
             </div>
             <SiteLink conn={c} />
             <OrderBar order={sort.by} back={sort.back} onChange={(by, back) => setSort({ by, back })} />
+            <div className="order-bar looks" role="radiogroup">{looks.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={look === v} className={look === v ? "link on" : "link"} onClick={() => { setLook(v); localStorage.setItem("ps-look", v); }}>{t(l)}</button>)}</div>
             {at === "src" && operate && Array.isArray(lists[keyOf(c.name, root)]) && (lists[keyOf(c.name, root)] as Entry[]).length > 0 && (() => {
               const top = lists[keyOf(c.name, root)] as Entry[];
               const all = sel.conn === c.name && top.every((e) => sel.paths.has(e.path));
