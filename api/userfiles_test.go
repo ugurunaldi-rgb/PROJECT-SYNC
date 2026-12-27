@@ -70,6 +70,33 @@ func TestDeleteAndNewFolder(t *testing.T) {
 	if _, err := pr.Stat(ctx, rel); err == nil {
 		t.Fatal("still there")
 	}
+	// folders go to the recycle bin with what is in them
+	in, inRel, err := testConns.OpenAt(ctx, drive, "Belgeler/Eski/b.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Put(ctx, inRel, strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	folders := func(conn string, list ...string) int {
+		code, _ := call(t, srv, "POST", "/api/v1/files/delete", token, map[string]any{"connection": conn, "folders": list})
+		return code
+	}
+	for _, top := range []string{"", "/", "."} { // never the whole cloud
+		if code := folders(drive, top); code != 400 {
+			t.Fatalf("delete the whole cloud as %q: %d", top, code)
+		}
+	}
+	if code := folders(bucket, "files/dir"); code != 400 {
+		t.Fatalf("folder without a recycle bin: %d", code)
+	}
+	if code := folders(drive, "Belgeler/Eski"); code != 200 {
+		t.Fatalf("delete folder: %d", code)
+	}
+	if _, err := in.Stat(ctx, inRel); err == nil {
+		t.Fatal("the folder's file is still there")
+	}
+
 	code, body := call(t, srv, "POST", "/api/v1/files/folder", token, map[string]any{"connection": drive, "path": "Belgeler", "name": "Yeni"})
 	if code != 201 {
 		t.Fatalf("folder: %d %s", code, body)

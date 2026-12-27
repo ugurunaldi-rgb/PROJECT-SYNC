@@ -78,6 +78,12 @@ type FolderMaker interface {
 	MakeFolder(ctx context.Context, path string) error
 }
 
+// FolderRemover is a provider that puts a folder, with what is in it, in the
+// recycle bin.
+type FolderRemover interface {
+	RemoveFolder(ctx context.Context, path string) error
+}
+
 type Provider interface {
 	Capabilities() Caps
 	// List returns objects recursively under path ("" = everything), one page at a time.
