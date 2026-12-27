@@ -70,7 +70,7 @@ function Main() {
         const names = t.request.items.map((i) => i.path.split("/").pop());
         const what = names.slice(0, 5).join(", ") + (names.length > 5 ? tx(" and {0} more", [names.length - 5]) : "");
         const where = [t.request.destination_connection, ...t.request.destination_path.split("/")].filter(Boolean).join(" › ");
-        const body = ok ? tx("{0}\n{1} file(s) are in {2}.", [what, t.files_done + t.skipped, where]) : tx("{0} to {1}.\n{2}", [what, where, plain(t.errors?.[0]?.replace(/^: /, "") ?? tx("Open Files to continue."))]);
+        const body = ok ? tx("{0}\n{1} file(s) are in {2}.", [what, t.files_done, where]) + (t.skipped ? "\n" + tx("{0} file(s) were already there and were not copied again.", [t.skipped]) : "") : tx("{0} to {1}.\n{2}", [what, where, plain(t.errors?.[0]?.replace(/^: /, "") ?? tx("Open Files to continue."))]);
         // 19: a short end, with the two places to go from it
         Alert.alert(title, body, [
           { text: tx("See records"), onPress: () => { setTab("files"); show({ records: true }); } },
