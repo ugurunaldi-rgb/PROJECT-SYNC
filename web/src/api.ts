@@ -132,7 +132,7 @@ export interface Me {
   mfa_enrolled: boolean;
   mfa_ok: boolean;
   no_password?: boolean; // signs in with Google or Microsoft only
-  terms_due?: boolean; // a new account that has not accepted the terms yet
+  terms_due?: boolean; mail_tell?: string; // a new account that has not accepted the terms yet
   staff?: Staff;
   org?: Org;
 }
@@ -331,6 +331,7 @@ export const api = {
   loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
   loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
     call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company }),
+  setMail: (tell: string, lang: string) => call<void>("PUT", "/auth/mail", { tell, lang }),
   forgot: (email: string, lang: string) => call<void>("POST", "/auth/forgot", { email, lang }),
   resetPassword: (token: string, password: string) => call<void>("POST", "/auth/reset", { token, password }),
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),

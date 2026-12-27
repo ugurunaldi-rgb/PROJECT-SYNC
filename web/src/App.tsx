@@ -21,7 +21,7 @@ import Guide from "./Guide";
 import History from "./History";
 import Site, { type SiteTab } from "./Site";
 import AllowanceBar from "./Allowance";
-import { rich, t, type Key } from "./i18n";
+import { appLang, rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { unprefixed } from "./landingText";
 
@@ -57,7 +57,6 @@ function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; on
   );
 }
 
-// Delete your own account (the last user takes the whole account along).
 function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => void; onError: (e: unknown) => void }) {
   const [pw, setPw] = useState("");
   const submit = async (e: FormEvent) => {
@@ -83,6 +82,23 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
 }
 
 // Two-step verification, for those who are not made to have it.
+// Which transfers are reported by mail.
+function MailChoice({ me, onChanged, onError }: { me: Me; onChanged: () => void; onError: (e: unknown) => void }) {
+  const [tell, setTell] = useState(me.mail_tell ?? "never");
+  const choices: [string, Key][] = [["all", "Everything"], ["stopped", "Only what stopped"], ["finished", "Only what finished"], ["daily", "One summary a day"], ["never", "No email"]];
+  return (
+    <section className="card">
+      <h2>{t("Email notifications")}</h2>
+      <label>{t("Email, for transfers that run for more than a minute:")}
+        <select value={tell} onChange={(e) => { setTell(e.target.value); api.setMail(e.target.value, appLang()).then(onChanged, onError); }}>
+          {choices.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
+        </select>
+      </label>
+    </section>
+  );
+}
+
+// Delete your own account (the last user takes the whole account along).
 function TwoStep({ me, onStart, onOff }: { me: Me; onStart: () => void; onOff: (me: Me) => void }) {
   const [asking, setAsking] = useState(false);
   const [code, setCode] = useState("");
@@ -102,6 +118,7 @@ function TwoStep({ me, onStart, onOff }: { me: Me; onStart: () => void; onOff: (
     <section className="card">
       <h2>{t("Two-factor authentication")}</h2>
       <p className="muted">{me.mfa_enrolled ? t("On: signing in also asks for a code from your phone.") : t("Off. Turn it on so that your password alone is not enough to get into your account.")}</p>
+      {me.mfa_enrolled && me.org?.require_mfa && <p className="muted">{t("Your account settings require it, so it can't be turned off here. An admin can change that under Account settings.")}</p>}
       {!me.mfa_enrolled && <button type="button" onClick={onStart}>{t("Turn on")}</button>}
       {me.mfa_enrolled && !me.org?.require_mfa && !asking && <button type="button" className="secondary" onClick={() => setAsking(true)}>{t("Turn off")}</button>}
       {me.mfa_enrolled && asking && (
@@ -309,7 +326,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} onOff={setMe} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
+        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><MailChoice me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} onOff={setMe} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
       </main>
     </div>
   );
