@@ -18,5 +18,10 @@ for (const f of files) {
   };
   walk(ts.createSourceFile(f, fs.readFileSync(path.join(root, f), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
 }
+// Texts shown through a variable are not seen above: whatever Turkish has, the others must too.
+for (const k of Object.keys(dicts[0])) {
+  const lack = langs.filter((_, i) => dicts[i][k] === undefined);
+  if (lack.length) missing.add(`${lack} ${JSON.stringify(k)}`);
+}
 if (missing.size) { console.error([...missing].join("\n")); process.exit(1); }
 console.log("all texts have all languages");
