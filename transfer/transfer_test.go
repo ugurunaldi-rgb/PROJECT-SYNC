@@ -259,3 +259,35 @@ func TestKeepBothSameSize(t *testing.T) {
 		}
 	}
 }
+
+// picky refuses a name, the way Dropbox refuses Thumbs.db.
+type picky struct{ provider.Provider }
+
+func (picky) Refuses(name string) bool { return name == "Thumbs.db" }
+
+// A file the destination never takes is left out, not counted as a failure,
+// and a move leaves it where it is.
+func TestRefusedNamesLeftOut(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "Docs/x.txt", "x")
+	put(t, c["a"], "Docs/Thumbs.db", "cache")
+	open := m.Open
+	m.Open = func(ctx context.Context, conn, p string) (provider.Provider, string, error) {
+		pr, rel, err := open(ctx, conn, p)
+		if conn == "b" && err == nil {
+			pr = picky{pr}
+		}
+		return pr, rel, err
+	}
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", Move: true, Items: []Item{{Path: "Docs", Dir: true}}}, "u@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = wait(t, m, st.ID)
+	if st.State != Done || st.Files != 1 || st.FilesDone != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	if got := read(t, c["a"], "Docs/Thumbs.db"); got != "cache" {
+		t.Fatalf("left behind: %q", got)
+	}
+}

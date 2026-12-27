@@ -268,6 +268,15 @@ type listResult struct {
 	HasMore bool   `json:"has_more"`
 }
 
+// Refuses names the system files Dropbox never stores.
+func (s *Store) Refuses(name string) bool {
+	switch strings.ToLower(name) {
+	case "thumbs.db", "desktop.ini", ".ds_store", "icon\r", ".dropbox", ".dropbox.attr":
+		return true
+	}
+	return false
+}
+
 // List walks the folder holding prefix recursively and keeps the files whose
 // key starts with prefix. The cursor is Dropbox's own.
 func (s *Store) List(ctx context.Context, prefix, cursor string) (provider.Page, error) {
