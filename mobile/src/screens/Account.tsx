@@ -92,7 +92,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
           <Button key={v} small kind={tell === v ? "primary" : "secondary"} title={l} onPress={() => { setTellState(v); setTell(v).catch(onError); }} />
         ))}
         <Muted>{tx("Email, for transfers that run for more than a minute:")}</Muted>
-        {[["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")], ["never", tx("No email")]].map(([v, l]) => (
+        {[["all", tx("Everything")], ["stopped", tx("Only what stopped")], ["finished", tx("Only what finished")], ["daily", tx("One summary a day")], ["never", tx("No email")]].map(([v, l]) => (
           <Button key={"m" + v} small kind={mail === v ? "primary" : "secondary"} title={l} onPress={() => { setMailState(v); api.setMail(v).then(onChanged, onError); }} />
         ))}
       </Card>

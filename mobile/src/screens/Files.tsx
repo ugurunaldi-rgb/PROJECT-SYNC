@@ -1,3 +1,5 @@
+import { useSwipeTick, type Swipe } from "../swipeTick";
+import { SameNames } from "../SameNames";
 import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
@@ -174,15 +176,15 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
-    <View style={st.fill}>
+    <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
       <View style={[bs.item, on && bs.itemOn]}>
         {operate && (
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
+          <View style={{ padding: 10, margin: -10 }} {...swipe.from(item.path, () => on_.toggle(item.path))}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
             {on && <Text style={st.checkMark}>✓</Text>}
-          </Pressable>
+          </Pressable></View>
         )}
         <Pressable accessibilityRole="button" onPress={() => on_.press(item)} onLongPress={(e) => on_.hold(item, e.nativeEvent.pageX, e.nativeEvent.pageY)} onPressOut={on_.letGo}
           style={({ pressed }) => [st.entry, pressed && ui.pressed]}>
@@ -324,28 +326,21 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } finally { busy.current = false; setStarting(false); }
   };
 
+  const [clash, setClash] = useState<{ names: string[]; options: TransferOptions } | null>(null);
   const ask = async (options: TransferOptions = {}) => {
     if (!to || busy.current) return;
-    if (!conns?.some((c) => c.trash)) return move(options);
     busy.current = true;
     setStarting(true);
-    let taken: string[] = [];
+    const taken = new Set<string>();
     try {
       for (const l of targets) { // "Replace" acts on every target, so each is looked at
-        // a folder of the same name is merged into, so it is asked about too
-        const there = new Set((await api.browse(l.conn, l.path)).entries.map((e) => e.name));
-        taken.push(...picked.filter((e) => there.has(e.name) && !taken.includes(e.name)).map((e) => e.name));
+        for (const n of (await api.clashes(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path)).names) taken.add(n);
       }
-    } catch { /* cannot look: both are kept */ }
+    } catch (e) { busy.current = false; setStarting(false); onError(e); return; } // never copy without asking
     busy.current = false;
     setStarting(false);
-    if (!taken.length) return move(options);
-    const forGood = targets.some((l) => !connOf(l.conn)?.trash);
-    Alert.alert(tx("Already there: {0}{1}", [taken.slice(0, 3).join(", "), taken.length > 3 ? tx(" and {0} more", [taken.length - 3]) : ""]), tx("What should happen to these names?") + (forGood ? tx(" Replaced files cannot be got back in this cloud.") : ""), [
-      { text: tx("Keep both"), onPress: () => move(options) },
-      { text: tx("Skip"), onPress: () => move({ ...options, conflict: "skip" }) },
-      { text: tx("Replace"), style: "destructive", onPress: () => move({ ...options, conflict: "overwrite" }) },
-    ], { cancelable: true });
+    if (!taken.size) return move(options);
+    setClash({ names: [...taken], options });
   };
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
@@ -366,7 +361,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // where it stopped.
   const resume = (t: Transfer, fresh?: boolean) => {
     const r = t.request;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
   };
 
   // Press and hold a row, then drag it down onto "To here".
@@ -484,6 +479,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
+  const swipe = useSwipeTick(shown.map((e) => e.path), (keys) => setTicked((x) => {
+    if (keys.every((k) => x.has(k))) return x;
+    const n = new Map(x);
+    for (const e of shown) if (keys.includes(e.path)) n.set(e.path, e);
+    return n;
+  }));
   const count = picked.length;
   if (conns === null) return <ActivityIndicator color={colors.sun} style={{ marginTop: 48 }} />;
   if (!conns.length) {
@@ -499,7 +500,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     <View ref={screen} collapsable={false} style={{ flex: 1 }} {...pan.panHandlers}>
       <FlatList removeClippedSubviews={false}
         ref={list}
-        scrollEnabled={!drag}
+        scrollEnabled={!drag && !swipe.swiping}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: count ? 44 : 16 }}
         data={shown}
@@ -540,7 +541,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -584,7 +585,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           ) : to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>{tx("+ Send to a second place too")}</Text></Pressable> : null}
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-              {conns.some((c) => c.trash) && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
+              {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>{tx("Move instead")}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && picked.every((e) => !e.dir) && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
@@ -599,6 +600,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         setSide((s) => ({ ...s, from: { conn: x.connection, path: x.dir ? x.path : parent(x.path) } }));
       }} />}
       {history && <History onClose={() => setHistory(false)} onError={onError} />}
+      {clash && <SameNames names={clash.names} forGood={targets.some((l) => !connOf(l.conn)?.trash)} onCancel={() => setClash(null)}
+        onStart={(each, all) => { setClash(null); move({ ...clash.options, each, conflict: all }); }} />}
       {drag && count > 0 && (
         <Animated.View pointerEvents="none" style={[st.ghost, { transform: ghost.getTranslateTransform() }]}>
           <Text style={st.ghostText} numberOfLines={1}>{count === 1 ? picked[0].name : tx("{0} items", [count])}</Text>
