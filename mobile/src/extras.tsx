@@ -73,35 +73,38 @@ export function useSpaces(names: string[], fmt: (n: number) => string) {
 // Folder sizes the cloud does not report are measured, two at a time, and only
 // for the folders on screen.
 export function useSizes(conn: string, folders: string[]) {
-  const [, redraw] = useState(0);
+  const [epoch, redraw] = useState(0);
   const sizes = useRef(new Map<string, { bytes: number; partial?: boolean } | "busy" | "error">());
   const running = useRef(0);
-  const want = folders.map((p) => conn + "\n" + p);
-  useEffect(() => {
-    let left = false;
-    const next = () => {
-      while (!left && running.current < 2) {
-        const k = want.find((x) => !sizes.current.has(x));
-        if (!k) return;
-        sizes.current.set(k, "busy");
-        running.current++;
-        const [c, p] = k.split("\n");
-        api.size(c!, p!).then((r) => sizes.current.set(k, r), () => sizes.current.set(k, "error")).finally(() => {
-          running.current--;
-          redraw((n) => n + 1);
-          next();
-        });
-      }
-    };
-    next();
-    return () => { left = true; };
-  }, [want.join("|")]);
+  const want = useRef<string[]>([]);
+  want.current = folders.map((p) => conn + "\n" + p);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // One queue for the life of the screen: a folder or cloud change only changes what it wants.
+  const pump = useCallback(() => {
+    while (alive.current && running.current < 2) {
+      const k = want.current.find((x) => !sizes.current.has(x));
+      if (!k) return;
+      sizes.current.set(k, "busy");
+      running.current++;
+      const [c, p] = k.split("\n");
+      api.size(c!, p!).then((r) => sizes.current.set(k, r), () => sizes.current.set(k, "error")).finally(() => {
+        running.current--;
+        redraw((n) => n + 1);
+        pump();
+      });
+    }
+  }, []);
+  useEffect(pump, [want.current.join("|"), epoch]);
   const text = (path: string, fmt: (n: number) => string) => {
     const s = sizes.current.get(conn + "\n" + path);
     return s === undefined || s === "busy" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + fmt(s.bytes);
   };
   // forget: after a change, the sizes of this cloud are asked again
-  const forget = () => { for (const k of [...sizes.current.keys()]) if (k.startsWith(conn + "\n") && sizes.current.get(k) !== "busy") sizes.current.delete(k); };
+  const forget = () => {
+    for (const k of [...sizes.current.keys()]) if (k.startsWith(conn + "\n") && sizes.current.get(k) !== "busy") sizes.current.delete(k);
+    redraw((n) => n + 1);
+  };
   return { text, forget };
 }
 

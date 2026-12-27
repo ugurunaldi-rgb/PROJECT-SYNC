@@ -271,7 +271,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   }, () => undefined), []);
   useEffect(() => { loadSynced(); }, [loadSynced]);
   useLive(["pairs"], loadSynced);
-  useLive(["transfers"], () => { poll(); sizes.forget(); f.load(true); loadSynced(); for (const c of conns ?? []) spaces.reload(c.name); });
+  useLive(["transfers"], () => { poll(); f.load(true); loadSynced(); });
+  // Sizes and used space change when a transfer ends, not while it runs.
+  const ended_ = transfers.filter((t) => t.finished).length;
+  useEffect(() => { sizes.forget(); for (const c of conns ?? []) spaces.reload(c.name); }, [ended_]);
   useShow((a) => {
     if ("records" in a) setHistory(true);
     else setSide((s) => ({ ...s, from: a.open }));
