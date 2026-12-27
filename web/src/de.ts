@@ -713,6 +713,8 @@ const de: Record<keyof typeof tr, string> = {
   "New and changed files in the source are copied to the destination.": "Neue und geänderte Dateien der Quelle werden zum Ziel kopiert.",
   "What you delete in the source stays at the destination.": "Was du in der Quelle löschst, bleibt am Ziel.",
   "Files you add at the destination are not copied back to the source.": "Dateien, die du am Ziel hinzufügst, werden nicht in die Quelle zurückkopiert.",
+  "Terms accepted": "Bedingungen akzeptiert",
+  "Folder deleted": "Ordner gelöscht",
   "Turn on": "Einschalten",
   "Not now": "Jetzt nicht",
   "Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:": "Scanne diesen Code mit Google Authenticator, Microsoft Authenticator oder einer ähnlichen App:",
