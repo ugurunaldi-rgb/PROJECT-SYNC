@@ -234,3 +234,60 @@ func TestClashesAndEach(t *testing.T) {
 		t.Fatalf("x = %q, y = %q", x, y)
 	}
 }
+
+// "Keep both" chosen by a person makes a second file, also when the one there
+// has the same size; only an unasked copy takes the size for "already there".
+func TestKeepBothSameSize(t *testing.T) {
+	for _, r := range []Request{
+		{Each: map[string]string{"Docs/x.txt": "both"}},
+		{Conflict: "both"},
+	} {
+		m, c, _ := setup()
+		put(t, c["a"], "Docs/x.txt", "new")
+		put(t, c["b"], "Docs/x.txt", "old")
+		r.SrcConn, r.DstConn, r.Items = "a", "b", []Item{{Path: "Docs", Dir: true}}
+		st, err := m.Start(context.Background(), r, "u@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = wait(t, m, st.ID)
+		if st.State != Done || st.FilesDone != 1 || st.Skipped != 0 {
+			t.Fatalf("status = %+v", st)
+		}
+		if x, y := read(t, c["b"], "Docs/x.txt"), read(t, c["b"], "Docs/x (2).txt"); x != "old" || y != "new" {
+			t.Fatalf("x = %q, x (2) = %q", x, y)
+		}
+	}
+}
+
+// picky refuses a name, the way Dropbox refuses Thumbs.db.
+type picky struct{ provider.Provider }
+
+func (picky) Refuses(name string) bool { return name == "Thumbs.db" }
+
+// A file the destination never takes is left out, not counted as a failure,
+// and a move leaves it where it is.
+func TestRefusedNamesLeftOut(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "Docs/x.txt", "x")
+	put(t, c["a"], "Docs/Thumbs.db", "cache")
+	open := m.Open
+	m.Open = func(ctx context.Context, conn, p string) (provider.Provider, string, error) {
+		pr, rel, err := open(ctx, conn, p)
+		if conn == "b" && err == nil {
+			pr = picky{pr}
+		}
+		return pr, rel, err
+	}
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", Move: true, Items: []Item{{Path: "Docs", Dir: true}}}, "u@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = wait(t, m, st.ID)
+	if st.State != Done || st.Files != 1 || st.FilesDone != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	if got := read(t, c["a"], "Docs/Thumbs.db"); got != "cache" {
+		t.Fatalf("left behind: %q", got)
+	}
+}

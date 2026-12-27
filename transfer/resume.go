@@ -229,7 +229,7 @@ func (m *Manager) interrupted(ctx context.Context, j *job) bool {
 
 // keyFor picks f's destination key like freeKey, and remembers names that a
 // resumed transfer could not recognize as its own.
-func (m *Manager) keyFor(ctx context.Context, j *job, dst statter, f file) (key string, same bool, err error) {
+func (m *Manager) keyFor(ctx context.Context, j *job, dst statter, f file, keep bool) (key string, same bool, err error) {
 	j.mu.Lock()
 	n, known := j.names[f.dstKey]
 	j.mu.Unlock()
@@ -243,8 +243,8 @@ func (m *Manager) keyFor(ctx context.Context, j *job, dst statter, f file) (key 
 		}
 		return n.Key, false, err
 	}
-	key, same, err = freeKey(ctx, dst, f)
-	if err != nil || same || !j.stored.Load() || key == f.dstKey && f.size >= 0 {
+	key, same, err = freeKey(ctx, dst, f, keep)
+	if err != nil || same || !j.stored.Load() || key == f.dstKey && f.size >= 0 && !keep {
 		return key, same, err
 	}
 	m.setName(ctx, j, f.dstKey, Name{Key: key})
