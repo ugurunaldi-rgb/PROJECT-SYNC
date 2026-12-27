@@ -764,6 +764,8 @@ export default {
   "New and changed files in the source are copied to the destination.": "Kaynaktaki yeni ve değişen dosyalar hedefe kopyalanır.",
   "What you delete in the source stays at the destination.": "Kaynakta sildiğiniz hedefte kalır.",
   "Files you add at the destination are not copied back to the source.": "Hedefe eklediğiniz dosyalar kaynağa geri kopyalanmaz.",
+  "Terms accepted": "Koşullar kabul edildi",
+  "Folder deleted": "Klasör silindi",
   "Turn on": "Aç",
   "Not now": "Şimdi değil",
   "Scan this code with Google Authenticator, Microsoft Authenticator, or a similar app:": "Bu kodu Google Authenticator, Microsoft Authenticator ya da benzeri bir uygulamayla okutun:",
