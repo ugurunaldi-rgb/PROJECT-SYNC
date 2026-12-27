@@ -4,6 +4,7 @@ import ServerForm from "./ServerForm";
 import StorageForm from "./StorageForm";
 import { serviceOf } from "./services";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
+import { useCloudTerms } from "./extras";
 import { locale, t, type Key } from "./i18n";
 
 export const kindLabel: Record<ConnKind, Key> = {
@@ -67,6 +68,7 @@ function Health({ c }: { c: Connection }) {
 }
 
 function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: boolean; onAdded: (name: string) => void }) {
+  const { askTerms, termsDialog } = useCloudTerms((e) => setError((e as Error).message));
   const [kind, setKind] = useState<FormKind>(signIn ? "microsoft_sign_in" : google ? "google_sign_in" : "onedrive_app");
   const redirect = kind === "microsoft_sign_in" || kind === "google_sign_in";
   const [name, setName] = useState("");
@@ -87,8 +89,8 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
     try {
       const n = name.trim();
       if (kind === "microsoft_sign_in" || kind === "google_sign_in") {
-        const { url } = await api.startSignIn(n, kind === "google_sign_in" ? "google" : "microsoft");
-        window.location.assign(url); // back to ?tab=connections after sign-in
+        askTerms(n, () => api.startSignIn(n, kind === "google_sign_in" ? "google" : "microsoft").then((r) => window.location.assign(r.url), (e) => setError((e as Error).message))); // back to ?tab=connections after sign-in
+        setBusy(false);
         return;
       }
       const meta: Record<string, string> = {};
@@ -129,6 +131,8 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
     }
   };
   return (
+    <>
+    {termsDialog}
     <form className="card add" onSubmit={submit}>
       <h2>{t("New connection")}</h2>
       <div className="grid">
@@ -214,6 +218,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>{redirect ? t(signInLabel[kind]) : t("Save")}</button>
     </form>
+    </>
   );
 }
 

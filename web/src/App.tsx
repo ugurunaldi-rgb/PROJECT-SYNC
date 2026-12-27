@@ -6,6 +6,7 @@ import Landing from "./Landing";
 import RoutePage from "./RoutePage";
 import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
+import { TermsGate, useCloudTerms } from "./extras";
 import Clouds from "./Clouds";
 import { go, link, usePath } from "./nav";
 import { startLive, stopLive, useLive } from "./live";
@@ -190,6 +191,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab | "">(() => (new URLSearchParams(window.location.search).get("tab") as Tab) ?? "");
   const [error, setError] = useState("");
   const [enrolling, setEnrolling] = useState(false); // setting up two-step verification
+  const { askTerms, termsDialog } = useCloudTerms((e) => handle(e));
   const [looked, setLooked] = useState(""); // whose transfers the site panel shows
 
   useEffect(() => {
@@ -225,7 +227,7 @@ export default function App() {
   const connect = (provider?: "microsoft" | "google" | "dropbox") => {
     if (!provider) { setTab("clouds"); return; }
     const name = { microsoft: "OneDrive", google: "Google Drive", dropbox: "Dropbox" }[provider];
-    api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); });
+    askTerms(name, () => api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); }));
   };
 
   const route = routeOf(path);
@@ -241,6 +243,7 @@ export default function App() {
     return <AuthPage mode={isSignup ? "signup" : "login"} onDone={signedIn} />;
   }
   if (!me.mfa_ok) return <MFA me={me} onDone={signedIn} onCancel={logout} />;
+  if (me.terms_due) return <TermsGate onDone={setMe} onCancel={logout} onError={handle} />;
 
   // The admin panel is for admins and operators; everyone uses the customer app.
   // A personal account has one person, so it gets no button to it, only a link
@@ -292,6 +295,7 @@ export default function App() {
         {shown === "clouds" && adminOK && <Guide onTab={setTab} />}
         {shown === "files" && can.manage(me.role) && <AllowanceBar warn onError={handle} />}
         {(shown === "usage" || shown === "account") && can.manage(me.role) && <AllowanceBar onError={handle} />}
+        {termsDialog}
         {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}

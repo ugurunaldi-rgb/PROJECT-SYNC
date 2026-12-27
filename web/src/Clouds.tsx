@@ -3,6 +3,8 @@ import { useLive } from "./live";
 import { api, browsable, can, checkable, signInKind, type Connection, type Role } from "./api";
 import { connLabel } from "./Connections";
 import { connBrand } from "./CloudLogo";
+import { SiteLink, inOrder, useCloudOrder, useCloudTerms } from "./extras";
+import { formatBytes } from "./Usage";
 import ServerForm from "./ServerForm";
 import StorageForm from "./StorageForm";
 import { t } from "./i18n";
@@ -20,6 +22,9 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const [enabled, setEnabled] = useState({ microsoft: false, google: false, dropbox: false, box: false });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  const [spaces, setSpaces] = useState<Record<string, string>>({});
+  const { order, move } = useCloudOrder();
+  const { askTerms, termsDialog } = useCloudTerms(onError);
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => browsable(c.kind) || c.kind === "onedrive_app"));
     setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in, box: !!r.box_sign_in });
@@ -33,6 +38,15 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     if (q.has("tab")) window.history.replaceState(null, "", window.location.pathname);
   }, [load, onError]);
 
+  const names = list?.map((c) => c.name).join("\n") ?? "";
+  useEffect(() => {
+    for (const name of names ? names.split("\n") : []) {
+      api.space(name).then((r) => {
+        if (!r.known) return;
+        setSpaces((x) => ({ ...x, [name]: r.total ? t("{used} used of {total}", { used: formatBytes(r.used ?? 0), total: formatBytes(r.total) }) : t("{used} used", { used: formatBytes(r.used ?? 0) }) }));
+      }, () => undefined);
+    }
+  }, [names]);
   const connect = async (p: (typeof providers)[number]) => {
     const taken = new Set(list?.map((c) => c.name));
     let name = p.base;
@@ -68,6 +82,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const operate = can.operate(role);
   return (
     <>
+      {termsDialog}
       {notice && <p className="notice" onClick={() => setNotice("")}>{notice}</p>}
       <section className="card">
         <h2>{t("My clouds")}</h2>
@@ -75,13 +90,15 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
           <p className="muted">{t("You haven't connected any clouds yet. Connect one below, then you'll see your folders on the Files screen.")}</p>
         ) : (
           <div className="cloud-grid">
-            {list.map((c) => (
+            {inOrder(list, order).map((c, i, all) => (
               <div key={c.name} className="cloud-card">
                 <div className="cloud-head">
                   <span className="cloud-dot" style={{ background: connBrand(c).color }} />
                   <div>
                     <strong>{c.name}</strong>
                     <div className="muted small">{connLabel(c)}{c.meta.account ? ` · ${c.meta.account}` : ""}</div>
+                    {spaces[c.name] && <div className="muted small">{spaces[c.name]}</div>}
+                    <SiteLink conn={c} />
                   </div>
                 </div>
                 <div className="cloud-foot">
@@ -90,6 +107,10 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                     : <span className="badge ok">{t("connected")}</span>}
                   {c.access === "read" && <span className="badge">{t("view only")}</span>}
                   <span className="spacer" />
+                  {all.length > 1 && <span className="order-move">
+                    <button type="button" className="secondary" disabled={i === 0} aria-label={t("Move {name} left", { name: c.name })} onClick={() => move(all.map((x) => x.name), c.name, -1)}>←</button>
+                    <button type="button" className="secondary" disabled={i === all.length - 1} aria-label={t("Move {name} right", { name: c.name })} onClick={() => move(all.map((x) => x.name), c.name, 1)}>→</button>
+                  </span>}
                   {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>{t("Reconnect")}</button>}
                   {operate && !(c.kind in signInKind) && checkable(c) && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>{t("Test")}</button>}
                   {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>{t("Remove")}</button>}
@@ -107,7 +128,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
             {providers.map((p) => {
               const ready = enabled[p.id];
               return (
-                <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => connect(p)}>
+                <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => askTerms(p.label, () => connect(p))}>
                   <span className="cloud-dot" style={{ background: p.color }} />
                   <span>{p.label}</span>
                   <small>{busy === p.id ? t("redirecting…") : ready ? t("Sign in") : t("disabled on server")}</small>

@@ -22,6 +22,7 @@ export interface Pair {
   encryption_key?: string;
   encrypted_side?: "destination" | "source";
   conflict_policy?: string;
+  only?: string[];
   last_transfer?: { at: string; bytes: number; objects_copied: number; objects_deleted: number };
   active?: "queued" | "running";
 }
@@ -118,6 +119,9 @@ export interface Preview {
   estimated_cost_usd: number;
 }
 
+export type Answer = "both" | "skip" | "overwrite";
+export interface TransferOptions { move?: boolean; conflict?: Answer; each?: Record<string, Answer>; mail?: boolean }
+
 export type Role = "admin" | "operator" | "viewer";
 
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
@@ -128,6 +132,7 @@ export interface Me {
   mfa_enrolled: boolean;
   mfa_ok: boolean;
   no_password?: boolean; // signs in with Google or Microsoft only
+  terms_due?: boolean; // a new account that has not accepted the terms yet
   staff?: Staff;
   org?: Org;
 }
@@ -345,10 +350,10 @@ export const api = {
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
     const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only } = pair;
     return call<Pair>("PUT", p(name), { // cron too: leaving it out would drop the schedule
       name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side,
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only,
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),
@@ -384,10 +389,15 @@ export const api = {
   space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
   size: (conn: string, path: string) =>
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
+  acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
+  makeFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
+  deleteFiles: (connection: string, paths: string[], folders: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders }),
+  clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
+    call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   record: (q: string, before?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before })),
-  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang() }),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
   // upload streams one file from the user's computer into folder of conn (XHR for progress).
   upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal) =>
