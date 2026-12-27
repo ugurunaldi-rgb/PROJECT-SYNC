@@ -601,7 +601,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       }} />}
       {history && <History onClose={() => setHistory(false)} onError={onError} />}
       {clash && <SameNames names={clash.names} forGood={targets.some((l) => !connOf(l.conn)?.trash)} onCancel={() => setClash(null)}
-        onStart={(each, all) => { setClash(null); move({ ...clash.options, each, conflict: all === "both" ? undefined : all }); }} />}
+        onStart={(each, all) => { setClash(null); move({ ...clash.options, each, conflict: all }); }} />}
       {drag && count > 0 && (
         <Animated.View pointerEvents="none" style={[st.ghost, { transform: ghost.getTranslateTransform() }]}>
           <Text style={st.ghostText} numberOfLines={1}>{count === 1 ? picked[0].name : tx("{0} items", [count])}</Text>

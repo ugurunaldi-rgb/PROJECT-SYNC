@@ -112,7 +112,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
   const toggle = useCallback((u: string) => { if (busy.current) return; setSel((x) => { const n = new Set(x); if (n.has(u)) n.delete(u); else n.add(u); return n; }); }, []);
   const openDir = useCallback((d: Directory) => setPath((p) => [...p, d]), []);
   const swipe = useSwipeTick(entries.map((e) => e.uri), (keys) => { if (!busy.current) setSel((x) => (keys.every((k) => x.has(k)) ? x : new Set([...x, ...keys]))); });
-  const what = picked.length === 1 ? picked[0].name : `${picked.length} ${folders ? "items" : "files"}`;
+  const what = picked.length === 1 ? picked[0].name : tx(folders ? "{0} items" : "{0} files", [picked.length]);
 
   const remove = () => Alert.alert(tx("Delete {0} from this phone?", [what]), tx("This cannot be undone."), [
     { text: tx("Cancel"), style: "cancel" },

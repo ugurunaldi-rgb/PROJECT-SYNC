@@ -43,8 +43,9 @@ type Request struct {
 	Org     int64  `json:"-"`                // tenant that started it (set by the API)
 	// Move removes each original once its copy is seen at the destination.
 	Move bool `json:"move,omitempty"`
-	// Conflict: what to do with a name that is taken: "" keeps both, "skip"
-	// leaves the file there alone, "overwrite" replaces it.
+	// Conflict: what to do with a name that is taken: "" keeps both unless the
+	// file there has the same size (then it counts as already there), "both"
+	// always keeps both, "skip" or "overwrite".
 	Conflict string `json:"conflict,omitempty"`
 	// Each answers single files instead: their path as Clashes names it to
 	// "skip", "overwrite" or "both".
@@ -184,8 +185,8 @@ func validate(r Request) error {
 	case len(r.Items) > 1000:
 		return bad("at most 1000 items per transfer")
 	}
-	if r.Conflict != "" && r.Conflict != "skip" && r.Conflict != "overwrite" {
-		return bad("conflict: skip, overwrite or nothing")
+	if r.Conflict != "" && r.Conflict != "both" && r.Conflict != "skip" && r.Conflict != "overwrite" {
+		return bad("conflict: both, skip, overwrite or nothing")
 	}
 	for _, v := range r.Each {
 		if v != "both" && v != "skip" && v != "overwrite" {
@@ -671,7 +672,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	var before provider.Object // the original as it is before the copy
 	conflict := j.st.Request.Conflict
 	if v, ok := j.st.Request.Each[f.display]; ok {
-		conflict = strings.TrimPrefix(v, "both")
+		conflict = v
 	}
 	if j.st.Request.Move || conflict == "overwrite" {
 		if before, err = f.src.Stat(ctx, f.srcKey); err != nil {
@@ -696,7 +697,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		key = f.dstKey
 	default:
-		if key, same, err = m.keyFor(ctx, j, dst, f); err != nil || same {
+		if key, same, err = m.keyFor(ctx, j, dst, f, conflict == "both"); err != nil || same {
 			return same, err
 		}
 	}
@@ -825,8 +826,8 @@ type statter interface {
 func isNotFound(err error) bool { return errors.Is(err, provider.ErrNotFound) }
 
 // freeKey picks the destination key: f.dstKey if free, "same" if an
-// identical-size file is already there, else "name (2).ext", "name (3).ext"...
-func freeKey(ctx context.Context, dst statter, f file) (key string, same bool, err error) {
+// identical-size file is already there (never with keep), else "name (2).ext", "name (3).ext"...
+func freeKey(ctx context.Context, dst statter, f file, keep bool) (key string, same bool, err error) {
 	dir, base := path.Split(f.dstKey)
 	ext := path.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
@@ -841,7 +842,7 @@ func freeKey(ctx context.Context, dst statter, f file) (key string, same bool, e
 			return key, false, nil
 		case err != nil:
 			return "", false, err
-		case n == 1 && f.size >= 0 && o.Size == f.size:
+		case n == 1 && !keep && f.size >= 0 && o.Size == f.size:
 			return key, true, nil
 		}
 	}
@@ -851,5 +852,5 @@ func freeKey(ctx context.Context, dst statter, f file) (key string, same bool, e
 // FreeKey picks where an upload of size bytes to key goes: key if free,
 // same=true if a file of that size is already there, else "name (2).ext"...
 func FreeKey(ctx context.Context, dst provider.Provider, key string, size int64) (string, bool, error) {
-	return freeKey(ctx, dst, file{dstKey: key, size: size})
+	return freeKey(ctx, dst, file{dstKey: key, size: size}, false)
 }

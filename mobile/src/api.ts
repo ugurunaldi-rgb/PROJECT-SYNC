@@ -56,7 +56,7 @@ export interface Connection {
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
 export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
-export interface TransferOptions { move?: boolean; conflict?: "skip" | "overwrite"; each?: Record<string, "both" | "skip" | "overwrite">; mail?: boolean }
+export interface TransferOptions { move?: boolean; conflict?: "both" | "skip" | "overwrite"; each?: Record<string, "both" | "skip" | "overwrite">; mail?: boolean }
 export interface Transfer {
   id: string;
   request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;

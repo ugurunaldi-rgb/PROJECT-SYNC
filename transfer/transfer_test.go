@@ -234,3 +234,28 @@ func TestClashesAndEach(t *testing.T) {
 		t.Fatalf("x = %q, y = %q", x, y)
 	}
 }
+
+// "Keep both" chosen by a person makes a second file, also when the one there
+// has the same size; only an unasked copy takes the size for "already there".
+func TestKeepBothSameSize(t *testing.T) {
+	for _, r := range []Request{
+		{Each: map[string]string{"Docs/x.txt": "both"}},
+		{Conflict: "both"},
+	} {
+		m, c, _ := setup()
+		put(t, c["a"], "Docs/x.txt", "new")
+		put(t, c["b"], "Docs/x.txt", "old")
+		r.SrcConn, r.DstConn, r.Items = "a", "b", []Item{{Path: "Docs", Dir: true}}
+		st, err := m.Start(context.Background(), r, "u@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = wait(t, m, st.ID)
+		if st.State != Done || st.FilesDone != 1 || st.Skipped != 0 {
+			t.Fatalf("status = %+v", st)
+		}
+		if x, y := read(t, c["b"], "Docs/x.txt"), read(t, c["b"], "Docs/x (2).txt"); x != "old" || y != "new" {
+			t.Fatalf("x = %q, x (2) = %q", x, y)
+		}
+	}
+}
