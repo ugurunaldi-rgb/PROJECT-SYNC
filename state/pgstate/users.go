@@ -128,6 +128,11 @@ func (db *DB) ResetTOTP(ctx context.Context, id int64) error {
 	return db.DeleteSessions(ctx, id)
 }
 
+// DisableTOTP is the user's own "off": unlike a reset it keeps the sessions.
+func (db *DB) DisableTOTP(ctx context.Context, id int64) error {
+	return db.exec1(ctx, "UPDATE users SET totp_sealed = '', totp_pending = '', totp_last_step = 0 WHERE id = $1", id)
+}
+
 func (db *DB) DeleteUser(ctx context.Context, id int64) error {
 	return db.exec1(ctx, "DELETE FROM users WHERE id = $1", id)
 }

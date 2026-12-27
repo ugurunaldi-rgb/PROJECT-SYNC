@@ -335,6 +335,7 @@ export const api = {
   setOrg: (name: string, require_mfa: boolean) => call<Org>("PUT", "/org", { name, require_mfa }),
   me: () => call<Me>("GET", "/auth/me"),
   logout: () => call<void>("POST", "/auth/logout"),
+  mfaDisable: (code: string) => call<Me>("POST", "/auth/mfa/disable", { code }),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
   deleteAccount: (password: string) => call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password }),

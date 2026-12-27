@@ -82,12 +82,34 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
 }
 
 // Two-step verification, for those who are not made to have it.
-function TwoStep({ me, onStart }: { me: Me; onStart: () => void }) {
+function TwoStep({ me, onStart, onOff }: { me: Me; onStart: () => void; onOff: (me: Me) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const off = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    try {
+      onOff(await api.mfaDisable(code));
+      setAsking(false);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setCode("");
+  };
   return (
     <section className="card">
       <h2>{t("Two-factor authentication")}</h2>
       <p className="muted">{me.mfa_enrolled ? t("On: signing in also asks for a code from your phone.") : t("Off. Turn it on so that your password alone is not enough to get into your account.")}</p>
       {!me.mfa_enrolled && <button type="button" onClick={onStart}>{t("Turn on")}</button>}
+      {me.mfa_enrolled && !me.org?.require_mfa && !asking && <button type="button" className="secondary" onClick={() => setAsking(true)}>{t("Turn off")}</button>}
+      {me.mfa_enrolled && asking && (
+        <form onSubmit={off}>
+          <label>{t("Code from your authenticator app")}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.trim())} required autoFocus /></label>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button type="submit">{t("Turn off")}</button>
+        </form>
+      )}
     </section>
   );
 }
@@ -283,7 +305,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
+        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} onOff={setMe} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
       </main>
     </div>
   );

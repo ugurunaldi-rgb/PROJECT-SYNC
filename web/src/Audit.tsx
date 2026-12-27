@@ -4,7 +4,7 @@ import { locale, t, type Key } from "./i18n";
 
 const labels: Record<string, Key> = {
   "login.password": "Signed in with password", "login.fail": "Failed sign-in", "login.mfa": "MFA verified",
-  "login.mfa_fail": "Invalid MFA code", "mfa.enroll": "MFA set up", "pair.create": "Pair added",
+  "login.mfa_fail": "Invalid MFA code", "mfa.enroll": "MFA set up", "mfa.disable": "Two-step verification turned off", "pair.create": "Pair added",
   "pair.update": "Pair updated", "pair.delete": "Pair deleted", "pair.run": "Run queued",
   "user.create": "User added", "user.update": "User updated", "user.delete": "User deleted",
   "user.reset_mfa": "MFA reset", "user.link": "Google or Microsoft sign-in linked", "user.password": "Password changed",
