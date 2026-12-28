@@ -367,12 +367,14 @@ func TestCheckAndSplit(t *testing.T) {
 	if st.State != Done || st.FilesDone+st.Skipped != 4 || joined("d/big.bin") != "0123456789" {
 		t.Fatalf("split = %+v", st)
 	}
-	if st = run(Request{Split: true}); st.State != Done || st.Skipped != 4 {
-		t.Fatalf("again = %+v", st) // the pieces are already there
-	}
-	put(t, c["a"], "d/big.bin", "abcdefghijk") // another size: a set of its own
-	if st = run(Request{Split: true}); st.State != Done || joined("d/big (2).bin") != "abcdefghijk" || joined("d/big.bin") != "0123456789" {
+	// The same size is not the same file: pieces of another transfer are never
+	// taken for this one's.
+	put(t, c["a"], "d/big.bin", "abcdefghij")
+	if st = run(Request{Split: true}); st.State != Done || joined("d/big (2).bin") != "abcdefghij" || joined("d/big.bin") != "0123456789" {
 		t.Fatalf("second set = %+v", st)
+	}
+	if st = run(Request{Split: true, Conflict: "skip"}); st.State != Done || joined("d/big.bin") != "0123456789" || st.Skipped != 4 {
+		t.Fatalf("skip = %+v", st)
 	}
 	if _, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", Items: []Item{{Path: "d", Dir: true}}, Move: true, Split: true}, "u"); err == nil {
 		t.Fatal("a move in pieces must be refused")

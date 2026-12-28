@@ -22,7 +22,7 @@ export function say(p: Problem) {
 // showHeld says why a transfer was held and starts it the way the person picks.
 export function showHeld(t: Transfer, onError: (e: unknown) => void, then: () => void = () => undefined) {
   const r = t.request, list = t.problems ?? [], more = (t.problem_count ?? list.length) - Math.min(list.length, 5);
-  const big = list.some((p) => p.kind === "file_too_big"), split = big && !r.move;
+  const big = list.some((p) => p.kind === "file_too_big"), split = (big || list.some((p) => p.kind === "needs_plan")) && !r.move;
   const again = (cut: boolean) => {
     if (!take()) return;
     api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: r.conflict, each: r.each, mail: r.mail, split: cut })
@@ -37,23 +37,28 @@ export function showHeld(t: Transfer, onError: (e: unknown) => void, then: () =>
   ], { cancelable: true });
 }
 
-// Before an upload from the phone: what is too large is left out, if the person
-// agrees. null = do not send. A server that cannot tell stops nothing.
-export async function fitting<T>(conn: string, items: T[], size: (t: T) => number, name: (t: T) => string): Promise<T[] | null> {
+// Before an upload from the phone: says what does not fit and asks what to do.
+// null = do not send. split: large files go in pieces. A server that cannot
+// tell stops nothing.
+export async function fitting<T>(conn: string, items: T[], size: (t: T) => number, name: (t: T) => string): Promise<{ items: T[]; split: boolean } | null> {
+  const all = { items, split: false };
   const l = await api.limits(conn).catch(() => undefined);
-  if (!l) return items;
-  const max = l.max_file ?? 0;
+  if (!l) return all;
+  const max = l.max_file ?? 0, paid = l.may_max_file ?? 0;
   const big = items.filter((x) => max > 0 && size(x) > max), rest = items.filter((x) => !big.includes(x));
-  const paid = l.may_max_file ?? 0;
+  const plan = rest.filter((x) => paid > 0 && size(x) > paid);
   const lines = [
     ...big.slice(0, 5).map((x) => say({ kind: "file_too_big", path: name(x), size: size(x), limit: max })!),
-    ...rest.filter((x) => paid > 0 && size(x) > paid).slice(0, 5).map((x) => say({ kind: "needs_plan", path: name(x), size: size(x), limit: paid })!),
+    ...plan.slice(0, 5).map((x) => say({ kind: "needs_plan", path: name(x), size: size(x), limit: paid })!),
   ];
   const total = rest.reduce((n, x) => n + size(x), 0);
   if (l.free_known && total > l.free) lines.push(say({ kind: "no_space", size: total, limit: l.free })!);
-  if (!lines.length) return items;
+  if (!lines.length) return all;
+  const split = big.length > 0 || plan.length > 0;
+  if (split) lines.push("", tx("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name."));
   return new Promise((done) => Alert.alert(tx("This does not fit"), lines.join("\n"), [
     { text: tx("Cancel"), style: "cancel", onPress: () => done(null) },
-    ...(rest.length ? [{ text: big.length ? tx("Send the rest") : tx("Send anyway"), onPress: () => done(rest) }] : []),
+    ...(rest.length ? [{ text: big.length ? tx("Send the rest") : tx("Send anyway"), onPress: () => done({ items: rest, split: false }) }] : []),
+    ...(split ? [{ text: tx("Split and send"), onPress: () => done({ items, split: true }) }] : []),
   ], { cancelable: true, onDismiss: () => done(null) }));
 }

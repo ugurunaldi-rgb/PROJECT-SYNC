@@ -130,13 +130,17 @@ export const authHeaders = () => headers(false);
 // server links the two when the password comes with this.
 let heldLink: string | undefined;
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// within: give up after this many seconds, so that a request that hangs does
+// not keep the Copy button locked for ever.
+async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
   let res: Response;
+  const stop = within ? new AbortController() : undefined;
+  const timer = stop && setTimeout(() => stop.abort(), within! * 1000);
   try {
-    res = await fetch(url(path), { method, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(url(path), { method, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body), signal: stop?.signal });
   } catch {
     throw new Error(`Can't reach ${server.replace(/^https?:\/\//, "")}. Check your internet connection.`);
-  }
+  } finally { clearTimeout(timer); }
   const text = await res.text();
   let data: unknown = undefined;
   try { data = text ? JSON.parse(text) : undefined; } catch { /* not JSON */ }
@@ -209,17 +213,17 @@ export const api = {
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
   startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
-  browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`),
+  browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`, undefined, 120),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
+    call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }, 600),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }, 120),
   deleteFiles: (connection: string, paths: string[], folders: string[] = []) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders }),
   newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
-  uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
+  uploadURL: (conn: string, folder: string, name: string, split = false) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}${split ? "&split=1" : ""}`),
   thumbURL: (conn: string, path: string) => url(`${c(conn)}/thumb?path=${encodeURIComponent(path)}`),
   downloadURL: (conn: string, path: string) => url(`${c(conn)}/download?path=${encodeURIComponent(path)}`),
   pairs: () => call<Pair[]>("GET", "/pairs"),

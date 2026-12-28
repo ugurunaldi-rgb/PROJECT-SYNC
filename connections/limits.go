@@ -3,7 +3,10 @@ package connections
 import (
 	"context"
 	"errors"
+	"sync"
+	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
@@ -46,9 +49,23 @@ var serviceLimits = map[string]transfer.Limits{
 	"yandex": {MaxFile: 50_000_000_000, MayMaxFile: 1_000_000_000},
 }
 
-// Limits tells what connection name accepts, with the room left when the
-// provider says it. A provider that does not answer adds no limit.
-func (m *Manager) Limits(ctx context.Context, name string) (transfer.Limits, error) {
+// planMax keeps what each Box connection's plan takes, for a while: an upload
+// asks for every file.
+var planMax sync.Map // planKey -> planAnswer
+
+type planKey struct {
+	m    *Manager
+	org  int64
+	name string
+}
+
+type planAnswer struct {
+	max int64
+	at  time.Time
+}
+
+// FileLimits tells what connection name accepts of a file and its name.
+func (m *Manager) FileLimits(ctx context.Context, name string) (transfer.Limits, error) {
 	c, err := m.DB.ConnectionByName(ctx, name)
 	if err != nil {
 		return transfer.Limits{}, err
@@ -58,6 +75,11 @@ func (m *Manager) Limits(ctx context.Context, name string) (transfer.Limits, err
 		l = serviceLimits[s] // Amazon's numbers are not another service's
 	}
 	if c.Kind == BoxOAuth {
+		k := planKey{m, pgstate.OrgOf(ctx), name}
+		if v, ok := planMax.Load(k); ok && time.Since(v.(planAnswer).at) < 10*time.Minute {
+			l.MaxFile = v.(planAnswer).max
+			return l, nil
+		}
 		pr, _, err := m.OpenAt(ctx, name, "")
 		if err != nil {
 			return l, err
@@ -67,8 +89,19 @@ func (m *Manager) Limits(ctx context.Context, name string) (transfer.Limits, err
 		}); ok {
 			if n, err := b.MaxUpload(ctx); err == nil {
 				l.MaxFile = n
+				planMax.Store(k, planAnswer{n, time.Now()})
 			}
 		}
+	}
+	return l, nil
+}
+
+// Limits is FileLimits with the room left, when the provider says it. A
+// provider that does not answer adds no limit.
+func (m *Manager) Limits(ctx context.Context, name string) (transfer.Limits, error) {
+	l, err := m.FileLimits(ctx, name)
+	if err != nil {
+		return l, err
 	}
 	sp, known, err := m.Space(ctx, name)
 	if err != nil && !errors.Is(err, context.Canceled) {

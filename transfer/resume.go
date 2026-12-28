@@ -153,13 +153,14 @@ func (m *Manager) claimAll(ctx context.Context) {
 	}
 	for _, s := range list {
 		st := s.Status
+		begun := st.State == Copying || st.FilesDone > 0 || s.Copied > 0
 		st.State, st.Errors, st.Skipped, st.Current = Listing, nil, 0, ""
 		base := context.WithoutCancel(ctx)
 		if m.Scope != nil {
 			base = m.Scope(base, st.Request.Org)
 		}
 		run, cancel := context.WithCancel(base)
-		j := &job{st: st, cancel: cancel, names: s.Names, resumed: true}
+		j := &job{st: st, cancel: cancel, names: s.Names, resumed: true, begun: begun}
 		j.bytes.Store(s.Copied)
 		j.copied.Store(s.Copied)
 		j.claim.Store(s.Copied)

@@ -20,10 +20,18 @@ type Limits struct {
 	InBytes     bool  `json:"-"` // names and paths are counted in bytes, not characters
 	MaxDepth    int   `json:"-"` // folders inside each other
 	FolderItems int   `json:"-"`
-	Daily       int64 `json:"-"` // bytes a day
+	Daily       int64 `json:"-"`                      // bytes a day
 	MayMaxFile  int64 `json:"may_max_file,omitempty"` // larger files need a paid plan there
 	Free        int64 `json:"free"`
 	FreeKnown   bool  `json:"free_known"`
+}
+
+// PieceSize is the size files are cut to when sent in pieces; 0 = not needed.
+func (l Limits) PieceSize() int64 {
+	if l.MayMaxFile > 0 { // what every account there takes, also an unpaid one
+		return l.MayMaxFile
+	}
+	return l.MaxFile
 }
 
 // Problem is one thing of a transfer the destination would not take.
@@ -99,16 +107,74 @@ func check(files []file, l Limits) (out []Problem, n int) {
 type partOf struct {
 	offset int64
 	whole  provider.Object // the original as it was when it was cut
+	there  bool            // nothing to send: sent by this transfer before, or to be skipped
 }
 
 // PartName is the name of piece n (from 1): "video.mp4.001". 7-Zip opens the
 // first one and joins them all, as do "copy /b" and "cat".
 func PartName(name string, n int) string { return fmt.Sprintf("%s.%03d", name, n) }
 
+// FreeSet returns key, or "name (2).ext" and so on, such that none of its n
+// pieces exists at dst: pieces of two files must never stand under one name.
+func FreeSet(ctx context.Context, dst statter, key string, n int) (string, error) {
+	dir, base := path.Split(key)
+	ext := path.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	name := key
+	for try := 2; try <= 101; try++ {
+		taken, err := anyPiece(ctx, dst, name, n)
+		if err != nil || !taken {
+			return name, err
+		}
+		name = fmt.Sprintf("%s%s (%d)%s", dir, stem, try, ext)
+	}
+	return "", errors.New("too many copies with this name at the destination")
+}
+
+func anyPiece(ctx context.Context, dst statter, name string, n int) (bool, error) {
+	for i := 1; i <= n; i++ {
+		switch _, err := dst.Stat(ctx, PartName(name, i)); {
+		case err == nil:
+			return true, nil
+		case !isNotFound(err):
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// Keys under which a transfer remembers its pieces, beside the names keyFor keeps.
+const (
+	setKey   = "\x01set/"   // the name chosen for a file's pieces
+	verKey   = "\x01ver/"   // the original they were cut from
+	pieceKey = "\x01piece/" // a piece that is complete
+)
+
+func (m *Manager) recall(j *job, key string) Name {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.names[key]
+}
+
+func (m *Manager) remember(ctx context.Context, j *job, key string, n Name) {
+	if j.stored.Load() {
+		m.setName(ctx, j, key, n)
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.names == nil {
+		j.names = map[string]Name{}
+	}
+	j.names[key] = n
+}
+
 // split replaces every file larger than size by pieces of at most size bytes.
-// The pieces of one file keep one name: if any of them is taken by something
-// else at the destination, the whole set gets the next free "name (2)".
-func split(ctx context.Context, dst statter, files []file, size int64, keep bool, conflict string) ([]file, error) {
+// Pieces found at the destination are never taken for this file's by their
+// size: only the ones this transfer remembers sending, from an original that
+// has not changed since. Otherwise the set gets a name nothing has, or with
+// "skip" the file is left out.
+func (m *Manager) split(ctx context.Context, j *job, dst statter, files []file, size int64) ([]file, error) {
 	var out []file
 	for _, f := range files {
 		if f.size <= size {
@@ -120,35 +186,47 @@ func split(ctx context.Context, dst statter, files []file, size int64, keep bool
 			return nil, fmt.Errorf("%s: %w", f.display, err)
 		}
 		n := int((whole.Size + size - 1) / size)
-		dir, base := path.Split(f.dstKey)
-		ext := path.Ext(base)
-		stem := strings.TrimSuffix(base, ext)
-		name := f.dstKey
-		for try := 2; conflict != "overwrite" && conflict != "skip"; try++ {
-			free := true
-			for i := 1; free && i <= n; i++ {
-				o, err := dst.Stat(ctx, PartName(name, i))
-				switch {
-				case isNotFound(err):
-				case err != nil:
-					return nil, err
-				default: // a piece of the same size was sent before an interruption
-					free = !keep && o.Size == min(size, whole.Size-int64(i-1)*size)
-				}
+		ver := fmt.Sprintf("%d/%d/%s/%d", whole.Size, whole.ModTime.UnixNano(), whole.ETag, size)
+		name := m.recall(j, setKey+f.dstKey).Key
+		ours := name != "" && m.recall(j, verKey+f.dstKey).Key == ver
+		skip := false
+		if !ours {
+			if j.st.Request.Conflict == "skip" {
+				name = f.dstKey
+				skip, err = anyPiece(ctx, dst, name, n)
+			} else {
+				name, err = FreeSet(ctx, dst, f.dstKey, n)
 			}
-			if free {
-				break
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f.display, err)
 			}
-			if try > 100 {
-				return nil, errors.New("too many copies with this name at the destination")
+			if !skip {
+				m.remember(ctx, j, setKey+f.dstKey, Name{Key: name})
+				m.remember(ctx, j, verKey+f.dstKey, Name{Key: ver})
 			}
-			name = fmt.Sprintf("%s%s (%d)%s", dir, stem, try, ext)
 		}
 		for i := 1; i <= n; i++ {
 			off := int64(i-1) * size
-			out = append(out, file{src: f.src, srcKey: f.srcKey, dstKey: PartName(name, i), size: min(size, whole.Size-off),
-				display: PartName(f.display, i), part: &partOf{off, whole}})
+			key := PartName(name, i)
+			done := ours && m.recall(j, pieceKey+key+"\x01"+ver).Done
+			out = append(out, file{src: f.src, srcKey: f.srcKey, dstKey: key, size: min(size, whole.Size-off),
+				display: PartName(f.display, i), part: &partOf{off, whole, done || skip}})
 		}
 	}
 	return out, nil
+}
+
+// sizeText writes n bytes as people read them.
+func sizeText(n int64) string {
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	v, i := float64(n), 0
+	for v >= 1024 && i < len(units)-1 {
+		v, i = v/1024, i+1
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", v), ".0") + " " + units[i]
+}
+
+// TooLarge is what is said of a file the destination takes no file that large.
+func TooLarge(limit int64) error {
+	return fmt.Errorf("larger than this cloud accepts for one file (%s)", sizeText(limit))
 }

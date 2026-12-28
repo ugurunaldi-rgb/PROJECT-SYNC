@@ -67,6 +67,7 @@ func (db *DB) TransferLog(ctx context.Context, q LogQuery) ([]Transfer, error) {
 	}
 	rows, err := db.pool.Query(ctx, `SELECT id, org_id, COALESCE(by_email, ''), kind, status, started_at, finished_at FROM transfers
 		WHERE ($1 = 0 OR org_id = $1) AND ($2 = '' OR by_email = $2) AND ($3::timestamptz IS NULL OR started_at < $3)
+		  AND status::text NOT LIKE '%"state":"held"%'
 		  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) word WHERE strpos(names, word) = 0)
 		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit)
 	if err != nil {

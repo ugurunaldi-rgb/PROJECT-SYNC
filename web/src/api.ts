@@ -122,6 +122,7 @@ export interface Preview {
 export type Answer = "both" | "skip" | "overwrite";
 export interface TransferOptions { move?: boolean; conflict?: Answer; each?: Record<string, Answer>; mail?: boolean; check?: boolean; split?: boolean }
 // Something the destination would not take (transfer/limits.go).
+export interface Limits { max_file?: number; may_max_file?: number; free: number; free_known: boolean }
 export interface Problem { kind: "file_too_big" | "needs_plan" | "name_too_long" | "path_too_long" | "too_deep" | "folder_full" | "no_space" | "daily_limit"; path?: string; size?: number; limit: number }
 
 export type Role = "admin" | "operator" | "viewer";
@@ -404,10 +405,11 @@ export const api = {
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
   // upload streams one file from the user's computer into folder of conn (XHR for progress).
-  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal) =>
+  limits: (conn: string) => call<Limits>("GET", `/connections/${encodeURIComponent(conn)}/limits`),
+  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal, split = false) =>
     new Promise<{ path: string; size: number; renamed: boolean }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}`);
+      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}${split ? "&split=1" : ""}`);
       xhr.setRequestHeader("X-CloudSync", "1");
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (e) => onProgress(e.loaded);

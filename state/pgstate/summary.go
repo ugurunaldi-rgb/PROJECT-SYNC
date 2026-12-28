@@ -41,7 +41,7 @@ func (db *DB) DueSummaries(ctx context.Context) ([]Summary, error) {
 	out := []Summary{}
 	for _, u := range list {
 		rows, err := db.pool.Query(ctx, `SELECT status FROM transfers WHERE org_id = $1 AND by_email = $2
-			AND finished_at > COALESCE($3, now() - interval '1 day') ORDER BY finished_at DESC`, u.Org, u.Email, u.Before)
+			AND status::text NOT LIKE '%"state":"held"%' AND finished_at > COALESCE($3, now() - interval '1 day') ORDER BY finished_at DESC`, u.Org, u.Email, u.Before)
 		if err != nil {
 			return nil, err
 		}

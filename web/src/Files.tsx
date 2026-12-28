@@ -4,7 +4,7 @@ import { api, browsable, can, type Connection, type Entry, type Pair, type Found
 import { formatBytes } from "./Usage";
 import { connLabel } from "./Connections";
 import { BrandLogo, brandById, brandIdOf, readPicked } from "./brands";
-import { arrived, Transfers } from "./Transfers";
+import { arrived, Transfers, say } from "./Transfers";
 import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { Duplicates } from "./Duplicates";
@@ -286,7 +286,22 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   }, [poll, active]);
 
   // Uploads files from the user's computer, three at a time, each streamed to the cloud.
-  const upload = async (target: Loc, files: LocalFile[]) => {
+  const upload = async (target: Loc, chosen: LocalFile[]) => {
+    // What does not fit is said before anything is sent.
+    let files = chosen, split = false;
+    const l = await api.limits(target.conn).catch(() => undefined);
+    if (l) {
+      const max = l.max_file ?? 0, paid = l.may_max_file ?? 0, cut = paid || max;
+      const large = files.filter((f) => cut > 0 && f.file.size > cut);
+      if (large.length) {
+        const why = large.slice(0, 5).map((f) => say({ kind: paid ? "needs_plan" : "file_too_big", path: f.rel, size: f.file.size, limit: cut }));
+        split = window.confirm([...why, "", t("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name."), "", t("OK: split and send. Cancel: send without splitting.")].join("\n"));
+        if (!split) files = files.filter((f) => !(max > 0 && f.file.size > max));
+      }
+      const total = files.reduce((n, f) => n + f.file.size, 0);
+      if (l.free_known && total > l.free && !window.confirm(say({ kind: "no_space", size: total, limit: l.free }) + "\n" + t("Send anyway"))) return;
+    }
+    if (!files.length) return;
     const batch: Upload[] = files.map((f) => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
     const byID = new Map(batch.map((u, i) => [u.id, files[i]]));
     setUploads((l) => [...l.filter((u) => u.state !== "done"), ...batch]);
@@ -300,7 +315,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
         patch(u.id, { state: "running" });
         try {
           const id = u.id;
-          const r = await api.upload(u.conn, u.folder, f.rel, f.file, (loaded) => patch(id, { loaded }), ctl.signal);
+          const r = await api.upload(u.conn, u.folder, f.rel, f.file, (loaded) => patch(id, { loaded }), ctl.signal, split);
           patch(u.id, { state: "done", loaded: u.size, renamed: r.renamed });
         } catch (e) {
           if (e instanceof Unauthorized) onError(e);

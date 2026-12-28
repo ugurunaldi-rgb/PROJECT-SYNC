@@ -58,8 +58,9 @@ type Request struct {
 	Check bool `json:"check,omitempty"`
 	// Split sends files larger than the destination accepts in pieces.
 	Split bool `json:"split,omitempty"`
-	// HideSpace: the person may not learn how full the destination account is.
-	HideSpace bool `json:"-"`
+	// HideSpace: the person may not learn how full the destination account is
+	// (set by the API).
+	HideSpace bool `json:"hide_space,omitempty"`
 }
 
 // States of a transfer.
@@ -85,13 +86,13 @@ type Status struct {
 	BytesDone int64   `json:"bytes_done"`
 	Current   string  `json:"current,omitempty"`
 	// Names are the files that were copied, the first maxNames of them.
-	Names    []string   `json:"names,omitempty"`
-	Errors   []string   `json:"errors,omitempty"`
+	Names  []string `json:"names,omitempty"`
+	Errors []string `json:"errors,omitempty"`
 	// Problems are the first of ProblemCount things the destination would not take.
-	Problems     []Problem `json:"problems,omitempty"`
-	ProblemCount int       `json:"problem_count,omitempty"`
-	Started  time.Time  `json:"started"`
-	Finished *time.Time `json:"finished,omitempty"`
+	Problems     []Problem  `json:"problems,omitempty"`
+	ProblemCount int        `json:"problem_count,omitempty"`
+	Started      time.Time  `json:"started"`
+	Finished     *time.Time `json:"finished,omitempty"`
 }
 
 // maxNames caps the file names kept of one transfer (the count is always right).
@@ -145,9 +146,11 @@ type job struct {
 	before   atomic.Int64    // files done before an interruption, not seen again yet
 	names    map[string]Name // guarded by mu
 	resumed  bool
-	stored   atomic.Bool // the Store has it
-	canceled atomic.Bool // by the user
-	lost     atomic.Bool // taken over by another process, or deleted
+	begun    bool         // copying had begun before the restart
+	cut      atomic.Int64 // bytes of a piece, when files are sent in pieces
+	stored   atomic.Bool  // the Store has it
+	canceled atomic.Bool  // by the user
+	lost     atomic.Bool  // taken over by another process, or deleted
 	saveMu   sync.Mutex
 	saved    bool // nothing left to save (guarded by saveMu)
 }
@@ -526,20 +529,22 @@ func (m *Manager) fit(ctx context.Context, j *job, dst provider.Provider, files 
 	if r.HideSpace {
 		l.FreeKnown = false
 	}
-	if r.Check && !j.resumed {
+	if r.Check && !j.begun {
 		if problems, n := check(files, l); n > 0 {
 			j.update(func(s *Status) { s.State, s.Problems, s.ProblemCount = Held, problems, n })
 			return nil, true, nil
 		}
 	}
-	if l.MaxFile <= 0 {
-		return files, false, nil
-	}
-	if r.Split {
-		if files, err = split(ctx, dst, files, l.MaxFile, r.Conflict == "both" && !j.resumed, r.Conflict); err != nil {
+	// Pieces are cut to what every account there takes.
+	if cut := l.PieceSize(); r.Split && cut > 0 {
+		j.cut.Store(cut)
+		if files, err = m.split(ctx, j, dst, files, cut); err != nil {
 			return nil, false, err
 		}
 		j.update(func(s *Status) { s.Files = int64(len(files)) })
+		return files, false, nil
+	}
+	if l.MaxFile <= 0 {
 		return files, false, nil
 	}
 	// Not worth sending: the cloud would refuse it at the end.
@@ -547,7 +552,7 @@ func (m *Manager) fit(ctx context.Context, j *job, dst provider.Provider, files 
 		if f.size <= l.MaxFile {
 			return false
 		}
-		j.fail(f.display, fmt.Errorf("larger than the %d bytes this cloud accepts for one file", l.MaxFile))
+		j.fail(f.display, TooLarge(l.MaxFile))
 		return true
 	}), false, nil
 }
@@ -769,6 +774,12 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 			return false, err
 		}
 	}
+	if f.part != nil {
+		if f.part.there {
+			return true, nil
+		}
+		conflict = ""
+	}
 	switch conflict {
 	case "overwrite":
 		key = f.dstKey
@@ -789,16 +800,6 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	default:
 		if f.part != nil { // split chose the names: they belong together
 			key = f.dstKey
-			o, serr := dst.Stat(ctx, key)
-			switch {
-			case isNotFound(serr):
-			case serr != nil:
-				return false, serr
-			case o.Size == f.size:
-				return true, nil
-			default:
-				return false, errors.New("a different file of this name appeared at the destination")
-			}
 			break
 		}
 		if key, same, err = m.keyFor(ctx, j, dst, f, conflict == "both"); err != nil || same {
@@ -841,6 +842,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 				var now provider.Object
 				if now, err = f.src.Stat(ctx, f.srcKey); err == nil && changed(before, now) {
 					err = errors.New("the original was changed while it was being copied")
+					m.logErr("remove piece", dst.Delete(context.WithoutCancel(ctx), key, ""))
 				}
 			}
 			if err == nil && size >= 0 && put.Size >= 0 && put.Size != size {
@@ -854,6 +856,11 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		release()
 		if err == nil {
 			j.copied.Add(moved)
+			if f.part != nil {
+				v := f.part.whole
+				ver := fmt.Sprintf("%d/%d/%s/%d", v.Size, v.ModTime.UnixNano(), v.ETag, j.cut.Load())
+				m.remember(ctx, j, pieceKey+key+"\x01"+ver, Name{Key: key, Done: true})
+			}
 			if j.st.Request.Move {
 				if err = removeOriginal(ctx, dst, key, f, before); err != nil {
 					return false, err

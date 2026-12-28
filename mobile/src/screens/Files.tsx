@@ -446,7 +446,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const resume = (t: Transfer, fresh?: boolean) => {
     const r = t.request;
     if (!take()) return;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail }).then(async () => { list.current?.scrollToOffset({ offset: 0, animated: true }); await poll(); }, onError).finally(give);
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail, split: r.split }).then(async () => { list.current?.scrollToOffset({ offset: 0, animated: true }); await poll(); }, onError).finally(give);
   };
 
   // Press and hold a row, then drag it down onto "To here".
@@ -489,12 +489,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   })).current;
 
   const sendFiles = async (conn: string, folder: string, chosen: Picked[]) => {
-    const files = await fitting(conn, chosen, (a) => a.size, (a) => a.name);
-    if (!files) return;
+    const fit = await fitting(conn, chosen, (a) => a.size, (a) => a.name);
+    if (!fit) return;
+    const { items: files, split } = fit;
     const name = files.length === 1 ? files[0]!.name : tx("{0} items", [files.length]);
     setUpload({ name, pct: 0 });
     const { done, failed } = await sendMany(files, (a) => a.size,
-      (a, progress) => new File(a.uri).upload(api.uploadURL(conn, folder, a.name), {
+      (a, progress) => new File(a.uri).upload(api.uploadURL(conn, folder, a.name, split), {
         httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
         onProgress: ({ bytesSent }) => progress(bytesSent),
       }),

@@ -137,11 +137,12 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
 
   const send = async (to: Loc, chosen: Item[]) => {
     setNews("");
-    const files = await fitting(to.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
-    if (!files) return;
+    const fit = await fitting(to.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
+    if (!fit) return;
+    const { items: files, split } = fit;
     setSending({ done: 0, of: files.length, pct: 0 });
     const { done, failed } = await sendMany(files, (x) => x.file.size ?? 0,
-      (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel), {
+      (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel, split), {
         httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
         onProgress: ({ bytesSent }) => progress(bytesSent),
       }),

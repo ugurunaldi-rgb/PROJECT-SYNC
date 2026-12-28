@@ -319,7 +319,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				},
 				Finished: func(st transfer.Status) {
 					_ = db.Notify(context.Background(), st.Request.Org, "transfers")
-					if mails != nil {
+					if mails != nil && st.State != transfer.Held {
 						go func() {
 							// what the person chose to hear about; unknown people get all
 							if u, err := db.UserByEmail(context.Background(), st.By); err == nil && (st.Request.Mail == nil || !*st.Request.Mail) && !wantsMail(u.MailTell, st.State) {

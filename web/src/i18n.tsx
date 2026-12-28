@@ -33,6 +33,8 @@ export function t(key: Key, vars?: Vars): string {
 
 // tServer translates a text that came from the server (unknown ones stay as they are).
 export const tServer = (s: string) => {
+  const big = /^(?:(.*): )?larger than this cloud accepts for one file \((.+)\)/.exec(s);
+  if (big) return (big[1] ? big[1] + ": " : "") + t("Larger than this cloud accepts for one file ({limit}).", { limit: big[2] });
   const limit = /^(?:(.*): )?monthly limit reached: .*free ([\d.]+) GB per month \(([\d.]+) GB used\)/.exec(s);
   if (limit) return (limit[1] ? limit[1] + ": " : "") + t("This would pass the free {limit} GB per month ({used} GB used). It continues on the first of next month.", { limit: limit[2], used: limit[3] });
   const busy = /^too many transfers at once: (\d+)/.exec(s);

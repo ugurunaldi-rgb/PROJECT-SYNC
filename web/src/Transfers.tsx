@@ -12,7 +12,7 @@ export const stateClass: Record<Transfer["state"], string> = {
   listing: "queued", copying: "running", done: "ok", partial: "reauth", failed: "error", canceled: "", held: "reauth",
 };
 
-function say(p: Problem) {
+export function say(p: Problem) {
   const name = p.path?.split("/").pop() ?? "", size = formatBytes(p.size ?? 0);
   switch (p.kind) {
     case "file_too_big": return t("{name} is {size}; this cloud takes files up to {limit}.", { name, size, limit: formatBytes(p.limit) });
@@ -30,6 +30,7 @@ function say(p: Problem) {
 function Held({ x, operate, onError }: { x: Transfer; operate: boolean; onError: (e: unknown) => void }) {
   const [busy, setBusy] = useState(false);
   const list = x.problems ?? [], r = x.request, big = list.some((p) => p.kind === "file_too_big");
+  const cuttable = !r.move && (big || list.some((p) => p.kind === "needs_plan"));
   const more = (x.problem_count ?? list.length) - Math.min(list.length, 5);
   const again = (split: boolean) => {
     setBusy(true);
@@ -41,9 +42,9 @@ function Held({ x, operate, onError }: { x: Transfer; operate: boolean; onError:
       <ul>{list.slice(0, 5).map((p, i) => <li key={i}>{say(p)}</li>)}</ul>
       {more > 0 && <p>{t("…and {n} more.", { n: more })}</p>}
       <p className="muted">{t("Nothing has been copied yet.")}</p>
-      {big && !r.move && <p className="muted">{t("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name.")}</p>}
+      {cuttable && <p className="muted">{t("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name.")}</p>}
       {operate && <button type="button" className="secondary" disabled={busy} onClick={() => again(false)}>{big ? t("Send the rest") : t("Send anyway")}</button>}
-      {operate && big && !r.move && <button type="button" disabled={busy} onClick={() => again(true)}>{t("Split and send")}</button>}
+      {operate && cuttable && <button type="button" disabled={busy} onClick={() => again(true)}>{t("Split and send")}</button>}
     </div>
   );
 }
