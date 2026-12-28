@@ -44,7 +44,8 @@ func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, 
 	return true
 }
 
-// deleteFiles puts files (not folders) in the cloud's recycle bin.
+// deleteFiles puts files, and folders with what is in them, in the cloud's
+// recycle bin.
 func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
@@ -52,39 +53,71 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Connection string   `json:"connection"`
 		Paths      []string `json:"paths"`
+		Folders    []string `json:"folders"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || len(in.Paths) == 0 || len(in.Paths) > 100 {
-		fail(w, http.StatusBadRequest, "give a connection and 1 to 100 files")
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || len(in.Paths)+len(in.Folders) == 0 || len(in.Paths)+len(in.Folders) > 100 {
+		fail(w, http.StatusBadRequest, "give a connection and 1 to 100 files or folders")
 		return
 	}
-	items := make([]transfer.Item, len(in.Paths))
-	for i, p := range in.Paths {
-		items[i].Path = p
+	var items []transfer.Item
+	for _, p := range in.Paths {
+		items = append(items, transfer.Item{Path: p})
+	}
+	for i, p := range in.Folders {
+		// never the whole cloud, and no ".." on the way
+		clean, ok := cleanRel(strings.Trim(p, "/"))
+		if !ok || clean == "." {
+			fail(w, http.StatusBadRequest, "invalid folder")
+			return
+		}
+		in.Folders[i] = clean
+		items = append(items, transfer.Item{Path: clean, Dir: true})
 	}
 	if !s.mayRemove(w, r, in.Connection, items) {
 		return
 	}
-	files := make([]opened, len(in.Paths)) // all are found before any is removed
-	for i, p := range in.Paths {
+	type gone struct {
+		name, action string
+		remove       func() error
+	}
+	var list []gone // all are found before any is removed
+	for _, p := range in.Paths {
 		o, ok := s.openFile(w, r, place{in.Connection, p}, pgstate.AccessWrite)
 		if !ok {
 			return
 		}
-		files[i] = o
+		list = append(list, gone{p, "file.delete", func() error { return o.pr.Delete(r.Context(), o.rel, "") }})
+	}
+	for _, p := range in.Folders {
+		a, ok, err := s.right(r, in.Connection)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		pr, rel, err := s.Conns.OpenAt(r.Context(), in.Connection, p)
+		if !s.openOK(w, err) {
+			return
+		}
+		fr, can := pr.(provider.FolderRemover)
+		// not the folder a person is limited to, and not a cloud's own top
+		if !can || strings.Trim(rel, "/") == "" || ok && strings.Trim(a.Root, "/") == p {
+			fail(w, http.StatusBadRequest, "this folder cannot be deleted")
+			return
+		}
+		list = append(list, gone{p, "folder.delete", func() error { return fr.RemoveFolder(r.Context(), rel) }})
 	}
 	deleted := 0
-	for i, o := range files {
-		if err := o.pr.Delete(r.Context(), o.rel, ""); err != nil {
-			fail(w, http.StatusBadGateway, "deleted "+strconv.Itoa(deleted)+" of "+strconv.Itoa(len(files))+": "+err.Error())
+	for _, g := range list {
+		if err := g.remove(); err != nil {
+			fail(w, http.StatusBadGateway, "deleted "+strconv.Itoa(deleted)+" of "+strconv.Itoa(len(list))+": "+err.Error())
 			return
 		}
 		deleted++
-		s.audit1(r, "file.delete", in.Connection+":/"+in.Paths[i])
+		s.audit1(r, g.action, in.Connection+":/"+g.name)
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": deleted})
 }
 
-// makeFolder makes one empty folder.
 func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return

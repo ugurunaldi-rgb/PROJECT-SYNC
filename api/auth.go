@@ -222,6 +222,7 @@ type meResponse struct {
 	NoPassword bool `json:"no_password,omitempty"`
 	// MailTell: which endings of a transfer are mailed to this user.
 	MailTell string `json:"mail_tell,omitempty"`
+	TermsDue bool   `json:"terms_due,omitempty"`
 	// Staff is the rank in the site's own team, see site.go.
 	Staff string       `json:"staff,omitempty"`
 	Org   *pgstate.Org `json:"org,omitempty"`
@@ -231,7 +232,7 @@ type meResponse struct {
 }
 
 func meOf(u pgstate.User, org pgstate.Org, mfaOK bool) meResponse {
-	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff, MailTell: u.MailTell}
+	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff, MailTell: u.MailTell, TermsDue: u.TermsDue}
 }
 
 // appClient reports a request from the mobile apps.
@@ -522,6 +523,41 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 	_ = s.DB.Audit(r.Context(), u.Email, "mfa.disable", "", clientIP(r))
 	u.MFAEnrolled = false
 	writeJSON(w, 200, meOf(*u, org, true))
+}
+
+// acceptTerms records that the person read and accepted the terms: for the
+// account (cloud ""), or for one cloud before it is connected.
+func (s *Server) acceptTerms(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil {
+		fail(w, http.StatusBadRequest, "not a user session")
+		return
+	}
+	var in struct {
+		Cloud   string `json:"cloud"`
+		Version string `json:"version"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if in.Version == "" || len(in.Version) > 20 || len(in.Cloud) > 100 {
+		fail(w, http.StatusBadRequest, "give the version of the terms")
+		return
+	}
+	if err := s.DB.Accept(r.Context(), p.user.ID, in.Cloud, in.Version); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.audit1(r, "terms.accept", in.Cloud)
+	if in.Cloud == "" {
+		p.user.TermsDue = false
+	}
+	org, err := s.DB.Org(r.Context(), p.user.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, meOf(*p.user, org, true))
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {

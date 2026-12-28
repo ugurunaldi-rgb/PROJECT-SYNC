@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ConnSecret } from "./api";
+import { useCloudTerms } from "./extras";
 import { t } from "./i18n";
 import { address, services, type Service } from "./services";
 import { ServiceMark } from "./CloudLogo";
@@ -76,8 +77,8 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
     }
   };
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const { askTerms, termsDialog } = useCloudTerms((e) => setError((e as Error).message));
+  const submit = async () => {
     setBusy(true);
     setError("");
     try {
@@ -108,7 +109,9 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
   const [manual, setManual] = useState(!s.signIn);
   const askField = s.ask && <label>{t(s.ask.label)}<input value={f.ask ?? ""} onChange={set("ask")} required placeholder={s.ask.placeholder} autoComplete="off" spellCheck={false} /></label>;
   return (
-    <form onSubmit={manual ? submit : (e) => { e.preventDefault(); if (!busy) void signIn(); }} className="service-form">
+    <>
+    {termsDialog}
+    <form onSubmit={(e) => { e.preventDefault(); if (manual) askTerms(s.name, submit); else if (!busy) askTerms(s.name, signIn, true); }} className="service-form">
       <h3>{t("Sign in to {name}", { name: s.name })}</h3>
       {!manual ? (
         <>
@@ -168,5 +171,6 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
       <button type="submit" disabled={busy}>{busy ? t("Connecting…") : t("Connect and save")}</button>
       </>)}
     </form>
+    </>
   );
 }

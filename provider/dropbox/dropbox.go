@@ -440,6 +440,9 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return s.rpc(ctx, "/files/delete_v2", in, nil)
 }
 
+// RemoveFolder: the same call as for a file takes the folder's content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error { return s.Delete(ctx, p, "") }
+
 func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
 	var res struct {
 		Metadata meta `json:"metadata"`

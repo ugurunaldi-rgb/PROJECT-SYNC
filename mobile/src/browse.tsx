@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { api, services, type Connection, type Entry } from "./api";
 import { colors } from "./ui";
+import { inOrder, useCloudOrder } from "./extras";
 
 // Choosing a cloud and a folder in it, shared by Files and Syncs.
 
@@ -67,11 +68,12 @@ export function Tile({ conn, size = 48, on }: { conn?: Pick<Connection, "kind" |
 }
 
 export function Tiles({ conns, value, onChange, onAdd }: { conns: Connection[]; value: string; onChange: (c: Connection) => void; onAdd?: () => void }) {
+  const { order } = useCloudOrder(); // the person's own order, the same everywhere
   // Two clouds with the same logo: only their names tell them apart.
   const named = new Set(conns.map((c) => c.meta?.service ?? c.kind)).size < conns.length;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={[st.tiles, named && { gap: 12 }]}>
-      {conns.map((c) => (
+      {inOrder(conns, order).map((c) => (
         <Pressable key={c.name} accessibilityRole="button" accessibilityLabel={c.name} accessibilityState={{ selected: c.name === value }} onPress={() => onChange(c)} style={{ alignItems: "center" }}>
           <Tile conn={c} on={c.name === value} />
           {named && <Text numberOfLines={1} ellipsizeMode="middle" style={st.tileName}>{c.name}</Text>}

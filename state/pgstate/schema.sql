@@ -260,6 +260,15 @@ CREATE INDEX IF NOT EXISTS share_links_org ON share_links(org_id);
 -- v18: transfers is the record of who moved what. Uploads, downloads and the
 -- runs of syncs get a row too (kind); names is what the search looks through.
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS by_email text;
+
+-- what a person accepted and when; cloud '' = the terms of the account itself
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_due boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS consents (
+    user_id  bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    cloud    text NOT NULL,
+    version  text NOT NULL,
+    at       timestamptz NOT NULL DEFAULT now()
+);
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS kind     text NOT NULL DEFAULT 'copy';
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS names    text NOT NULL DEFAULT '';
 UPDATE transfers SET by_email = COALESCE(substring(status::text from '"by":"([^"]*)"'), '') WHERE by_email IS NULL;

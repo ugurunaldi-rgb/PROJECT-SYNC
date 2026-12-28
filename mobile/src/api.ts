@@ -44,9 +44,14 @@ export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 export class Unauthorized extends Error {}
 
+export interface Share { id: number; connection: string; path: string; dir: boolean; url: string; expires_at?: string }
+export interface Copies { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] }
+export interface DuplicateScan { groups: Copies[]; total: number; more: string[]; failed: string[] }
+export interface PhotoScan { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] }
+
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
-export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; no_password?: boolean; mail_tell?: string; org?: Org; session_token?: string }
+export interface Me { email: string; role: Role; mfa_enrolled: boolean; mfa_ok: boolean; terms_due?: boolean; no_password?: boolean; mail_tell?: string; org?: Org; session_token?: string }
 export type ConnKind = string;
 export interface Connection {
   name: string; kind: ConnKind; meta: Record<string, string>; created_at: string; used_by: string[];
@@ -174,6 +179,17 @@ export const api = {
   me: () => call<Me>("GET", "/auth/me"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
+  mfaDisable: (code: string) => call<Me>("POST", "/auth/mfa/disable", { code }),
+  acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
+  space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `${c(conn)}/space`),
+  size: (conn: string, path: string) => call<{ bytes: number; files: number; partial?: boolean }>("GET", `${c(conn)}/size?path=${encodeURIComponent(path)}`),
+  share: (connection: string, path: string, dir: boolean, days: number) => call<{ url: string; expires_at?: string }>("POST", "/shares", { connection, path, dir, days }),
+  shares: () => call<{ shares: Share[] }>("GET", "/shares"),
+  closeShare: (id: number) => call<void>("DELETE", `/shares/${id}`),
+  duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
+  deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
+    call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
+  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
   setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell, lang: appLang() }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
   async deleteAccount(password: string) {
@@ -195,7 +211,7 @@ export const api = {
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
-  deleteFiles: (connection: string, paths: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths }),
+  deleteFiles: (connection: string, paths: string[], folders: string[] = []) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders }),
   newFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
   cancelTransfer: (id: string) => call<void>("POST", `/transfers/${encodeURIComponent(id)}/cancel`),
   uploadURL: (conn: string, folder: string, name: string) => url(`${c(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`),
@@ -205,9 +221,9 @@ export const api = {
   createPair: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   updatePair: (pair: Pair) => {
     const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only } = pair;
     return call<Pair>("PUT", p(name), { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side });
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only });
   },
   removePair: (name: string) => call<void>("DELETE", p(name)),
   runPair: (name: string, approveDeletes = false) => call<{ queued: boolean }>("POST", `${p(name)}/run${approveDeletes ? "?allow_deletes=true" : ""}`),

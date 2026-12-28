@@ -456,6 +456,9 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return s.call(ctx, http.MethodDelete, s.itemURL(s.full(p)), nil, map[string]string{"If-Match": ifMatch}, nil)
 }
 
+// RemoveFolder: the same call as for a file takes the folder's content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error { return s.Delete(ctx, p, "") }
+
 // ensureFolder returns the id of folder full, creating missing levels.
 func (s *Store) ensureFolder(ctx context.Context, full string) (string, error) {
 	var it item

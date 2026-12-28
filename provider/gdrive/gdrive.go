@@ -415,6 +415,16 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return mapErr(err)
 }
 
+// RemoveFolder trashes the folder; Drive takes its content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error {
+	id, err := s.folderID(ctx, s.full(p), false)
+	if err != nil {
+		return err
+	}
+	_, err = s.svc.Files.Update(id, &drive.File{Trashed: true}).Context(ctx).SupportsAllDrives(true).Fields("id").Do()
+	return mapErr(err)
+}
+
 // Move renames and re-parents server-side; an existing target is trashed first.
 func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
 	src, err := s.lookup(ctx, from)

@@ -102,7 +102,7 @@ func (db *DB) signUp(ctx context.Context, orgName, kind, email, passwordHash, pr
 			return err
 		}
 		var err error
-		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO users (email, password_hash, role, org_id) VALUES ($1, $2, 'admin', $3) RETURNING `+userCols,
+		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO users (email, password_hash, role, org_id, terms_due) VALUES ($1, $2, 'admin', $3, true) RETURNING `+userCols,
 			NormalizeEmail(email), passwordHash, o.ID))
 		if err == nil && provider != "" {
 			_, err = tx.Exec(ctx, "INSERT INTO user_identities (provider, subject, user_id) VALUES ($1, $2, $3)", provider, subject, u.ID)

@@ -9,7 +9,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Role, type Transfer, type TransferOptions } from "../api";
+import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Entry, type Pair, type Role, type Transfer, type TransferOptions } from "../api";
 import { Crumbs, FolderRow, useBack, Glyph, parent, st as bs, Tile, Tiles, topOf, useFolder, type Loc } from "../browse";
 import { useLive } from "../live";
 import Search from "./Search";
@@ -18,6 +18,9 @@ import { pickFiles, sendMany, type Picked } from "../upload";
 import History from "./History";
 import { useShow } from "../nav";
 import NewFolder from "../NewFolder";
+import Tools, { ShareSheet } from "../Tools";
+import { inOrder, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
+import { planPool } from "../pool";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
 // The Files screen has two sides, as on the website: the cloud files come from
@@ -176,7 +179,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe }: { item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size }: { size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
@@ -195,13 +198,13 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe }: { i
             <Text style={[bs.itemName, look === "large" && { fontSize: 18 }]} numberOfLines={look === "small" ? 1 : 2}>{item.name}</Text>
             {look === "detail" && !!item.modified && <Text style={st.size}>{new Date(item.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</Text>}
           </View>
-          {!item.dir && item.size > 0 && look !== "small" && <Text style={st.size}>{fmtBytes(item.size)}</Text>}
+          {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -233,6 +236,17 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const root = cur?.root ?? "";
   const f = useFolder(from, onError);
 
+  const { order: cloudOrder, move: moveCloud } = useCloudOrder();
+  const spaces = useSpaces((conns ?? []).map((c) => c.name), fmtBytes);
+  const sizes = useSizes(from.conn, (f.entries ?? []).filter((e) => e.dir && e.size <= 0).map((e) => e.path));
+  const sizeOf = (e: Entry) => (e.dir && e.size <= 0 ? sizes.text(e.path, fmtBytes) : e.size > 0 ? fmtBytes(e.size) : "");
+  const [sharing, setSharing] = useState<Entry | null>(null);
+  const [pool, setPool] = useState(false); // several clouds used as one space
+  useEffect(() => { SecureStore.getItemAsync("pool").then((v) => setPool(v === "1")); }, []);
+  const [pairs, setPairs] = useState<Pair[]>([]);
+  const loadPairs = useCallback(() => api.pairs().then(setPairs, () => undefined), []);
+  useEffect(() => { loadPairs(); }, [loadPairs]);
+  useLive(["pairs"], loadPairs);
   const loadConns = useCallback(() => api.connections().then((r) => {
     const cs = r.connections.filter((c) => browsable(c.kind));
     setConns(cs);
@@ -258,6 +272,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useEffect(() => { loadSynced(); }, [loadSynced]);
   useLive(["pairs"], loadSynced);
   useLive(["transfers"], () => { poll(); f.load(true); loadSynced(); });
+  // Sizes and used space change when a transfer ends, not while it runs.
+  const ended_ = transfers.filter((t) => t.finished).length;
+  useEffect(() => { sizes.forget(); for (const c of conns ?? []) spaces.reload(c.name); }, [ended_]);
   useShow((a) => {
     if ("records" in a) setHistory(true);
     else setSide((s) => ({ ...s, from: a.open }));
@@ -345,17 +362,72 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
   ]);
-  const erase = () => Alert.alert(tx("Delete {0} file(s) from {1}?", [picked.length, from.conn]), tx("They go to that cloud's recycle bin."), [
+  const erase = () => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, from.conn]),
+    picked.slice(0, 5).map((e) => e.name).join(", ") + (picked.length > 5 ? "…" : "") + "\n\n" + (picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They go to that cloud's recycle bin.") : tx("They go to that cloud's recycle bin.")), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: async () => {
       try {
-        const paths = picked.map((e) => e.path);
-        for (let i = 0; i < paths.length; i += 100) await api.deleteFiles(from.conn, paths.slice(i, i + 100));
+        for (let i = 0; i < picked.length; i += 100) {
+          const part = picked.slice(i, i + 100);
+          await api.deleteFiles(from.conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path));
+        }
         setTicked(new Map());
       }
       catch (e) { onError(e); }
+      sizes.forget();
+      spaces.reload(from.conn);
       f.load(true);
     } },
   ]);
+
+  // Several clouds as one space: each file or folder goes whole to the cloud
+  // with the most room left.
+  const poolable = (conns ?? []).filter((c) => c.access !== "read" && (spaces.spaces[c.name]?.total ?? 0) > 0);
+  const members = poolable.filter((c) => c.name !== from.conn);
+  const keepPool = (v: boolean) => { setPool(v); SecureStore.setItemAsync("pool", v ? "1" : "").catch(onError); };
+  const sendPooled = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setStarting(true);
+    try {
+      const items = await Promise.all(picked.map(async (e) => {
+        if (!e.dir) return { path: e.path, dir: false, bytes: e.size };
+        const s = await api.size(from.conn, e.path);
+        return { path: e.path, dir: true, bytes: s.partial ? null : s.bytes };
+      }));
+      const rooms = [];
+      for (const c of members) {
+        const sp = await api.space(c.name);
+        if (sp.known && sp.total) rooms.push({ conn: c.name, path: c.root ?? "", free: sp.total - (sp.used ?? 0) });
+      }
+      const plan = planPool(items.filter((i) => i.bytes !== null), rooms);
+      for (const g of plan.groups) await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { conflict: "both" });
+      const left = [...items.filter((i) => i.bytes === null), ...plan.left];
+      if (left.length) onError(new Error(tx("Not sent, no cloud has room or the size could not be measured: {0}", [left.map((i) => i.path.split("/").pop()).join(", ")])));
+      setTicked(new Map());
+      await poll();
+    } catch (e) { onError(e); } finally { busy.current = false; setStarting(false); }
+  };
+
+  // Automatic backup: a nightly one-way sync of the ticked folder into the
+  // chosen one. Off until it is turned on; nothing is deleted there.
+  const folder = picked.length === 1 && picked[0]!.dir ? picked[0]!.path : null;
+  const backupTo = folder !== null && to ? [to.path, folder.split("/").pop()].filter(Boolean).join("/") : "";
+  const tail = (uri: string) => uri.replace(/^[a-z0-9]+:\/\/[^/]*\//i, "").replace(/\/$/, "");
+  const backup = folder === null || !to ? undefined : pairs.find((p) => p.source_connection === from.conn && p.destination_connection === to.conn && tail(p.source) === folder && tail(p.destination) === backupTo);
+  const toggleBackup = async () => {
+    if (folder === null || !to) return;
+    try {
+      if (backup) await api.updatePair({ ...backup, enabled: !backup.enabled });
+      else {
+        const base = tx("Backup of {0}", [folder.split("/").pop()]).replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+        let name = base;
+        for (let i = 2; pairs.some((p) => p.name === name); i++) name = `${base} ${i}`;
+        await api.createPair({ name, source: "", destination: "", source_connection: from.conn, source_folder: folder, destination_connection: to.conn, destination_folder: backupTo,
+          every_seconds: 0, cron: `CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 2 * * *`, enabled: true, max_delete: -1, delete_missing: false, mode: "mirror" });
+      }
+      loadPairs();
+    } catch (e) { onError(e); }
+  };
 
   // The same copy again: files already there are skipped, so it goes on from
   // where it stopped.
@@ -505,7 +577,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         contentContainerStyle={{ paddingBottom: count ? 44 : 16 }}
         data={shown}
         keyExtractor={(e) => e.path}
-        extraData={[ticked, look]}
+        extraData={[ticked, look, sizes]}
         refreshControl={<RefreshControl enabled={!drag} refreshing={f.refreshing} onRefresh={f.refresh} {...refreshColors} />}
         ListHeaderComponent={
           <>
@@ -516,8 +588,15 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} />
               <View>
                 <View style={st.head}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
+                <View style={[st.head, { flexWrap: "wrap", gap: 16 }]}>
+                  {!!spaces.spaces[from.conn] && <Muted style={{ fontSize: 13 }}>{spaces.spaces[from.conn]!.text}</Muted>}
+                  <SiteLink conn={cur} />
+                  {conns.length > 1 && ([-1, 1] as const).map((by) => <Pressable key={by} accessibilityRole="button" accessibilityLabel={tx(by < 0 ? "Move {0} left" : "Move {0} right", [from.conn])} hitSlop={10} onPress={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), from.conn, by)}><Text style={st.link}>{by < 0 ? "◀" : "▶"}</Text></Pressable>)}
+                </View>
                 <Crumbs path={from.path} root={root} onOpen={open} />
               </View>
+              {upload && <View style={{ gap: 8, paddingHorizontal: 16 }}><Muted>{tx("Uploading {0}…", [upload.name])}</Muted><Progress pct={upload.pct} /></View>}
+              {operate && cur?.access !== "read" && <View style={{ paddingHorizontal: 16 }}><Button kind="secondary" title={tx("Upload from this phone")} onPress={doUpload} disabled={!!upload} /></View>}
               {operate && cur?.trash && cur.access !== "read" && <View style={{ paddingHorizontal: 16 }}><NewFolder key={`${from.conn}/${from.path}`} conn={from.conn} path={from.path} onDone={() => f.load(true)} /></View>}
               {operate && !!f.entries?.length && (
                 <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
@@ -541,16 +620,15 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} />}
+        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
-              {upload && <View style={{ gap: 8 }}><Muted>{tx("Uploading {0}…", [upload.name])}</Muted><Progress pct={upload.pct} /></View>}
-              {operate && cur?.access !== "read" && !count && <Button kind="secondary" title={tx("Upload from this phone")} onPress={doUpload} disabled={!!upload} />}
             </View>
             <View style={{ padding: 16, gap: 20 }}>
               <Finished list={[...transfers.filter((t) => t.finished), ...synced].sort((a, b) => b.started.localeCompare(a.started))} synced={new Set(synced.map((t) => t.id))} conns={conns} onContinue={operate ? resume : undefined} />
               <Button kind="secondary" title={tx("History")} onPress={() => setHistory(true)} />
+              <Tools conns={conns} operate={operate} onError={onError} />
               {!active && !count && <PrivacyNote style={{ textAlign: "center" }} />}
             </View>
           </>
@@ -558,7 +636,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={1} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => ask()} disabled={!ready} busy={starting} />
+          <Button lines={1} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -587,14 +665,18 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>{tx("Move instead")}</Text></Pressable>}
-              {cur?.trash && cur.access !== "read" && picked.every((e) => !e.dir) && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
+              {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
+              {count === 1 && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setSharing(picked[0]!)}><Text style={[st.small, st.under]}>{tx("Share")}</Text></Pressable>}
             </View>
           )}
+          {folder !== null && ready && !also && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
+          {!also && (pool || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </View>
       )}
       {choosing && to && <Target conns={conns.filter((c) => c.access !== "read" && (choosing === "to" || c.name !== from.conn))} at={choosing === "also" ? also ?? target(conns.filter((c) => c.name !== to.conn), from.conn) ?? to : to} onClose={() => setChoosing(false)}
         onPick={(l) => { if (choosing === "also") setAlso(l); else setSide((s) => ({ ...s, to: l })); setChoosing(false); }} onError={onError} />}
+      {sharing && <ShareSheet conn={from.conn} path={sharing.path} dir={sharing.dir} onClose={() => setSharing(null)} />}
       {searching && <Search onClose={() => setSearching(false)} onOpen={(x) => {
         setSearching(false);
         setSide((s) => ({ ...s, from: { conn: x.connection, path: x.dir ? x.path : parent(x.path) } }));
