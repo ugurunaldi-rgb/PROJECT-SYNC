@@ -377,7 +377,12 @@ func limitBody(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r) // file uploads stream to the cloud (any size)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		n := int64(64 << 10)
+		// A copy names up to 1000 files.
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/transfers" || r.URL.Path == "/api/v1/transfers/clashes") {
+			n = 4 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, n)
 		h.ServeHTTP(w, r)
 	})
 }
