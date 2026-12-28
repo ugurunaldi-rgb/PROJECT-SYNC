@@ -1,3 +1,4 @@
+import { PcBackup } from "./PcBackup";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Pair, type Role } from "./api";
@@ -132,6 +133,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           </ul>
         )}
       </section>
+      {operate && <PcBackup conns={conns.filter((c) => c.access !== "read")} onError={onError} />}
       <PrivacyNote />
       {adding && conns.length > 0 && <NewSync conns={conns} onError={onError} onCreated={() => { setAdding(false); setNotice(t("Sync created")); load(); }} />}
     </>

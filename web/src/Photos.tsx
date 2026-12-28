@@ -128,7 +128,7 @@ export function Photos({ clouds, sources, brandOf, onCopy, onError }: {
                 {list.map((p) => (
                   <li key={p.path}><label>
                     <input type="checkbox" checked={ticked.has(keyOf(p))} onChange={(e) => set([keyOf(p)], e.target.checked)} />
-                    {look !== "small" && /\.(jpe?g|png|gif)$/i.test(p.name) && p.size <= 12 * 1024 * 1024 && <img loading="lazy" alt="" src={`/api/v1/connections/${encodeURIComponent(p.conn)}/thumb?path=${encodeURIComponent(p.path)}`} />}
+                    {look !== "small" && /\.(jpe?g|png|gif)$/i.test(p.name) && p.size <= 12 * 1024 * 1024 && <img loading="lazy" alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} src={`/api/v1/connections/${encodeURIComponent(p.conn)}/thumb?path=${encodeURIComponent(p.path)}`} />}
                     <span>{p.name}</span>
                     {look === "detail" && p.modified && <span className="muted">{new Date(p.modified).toLocaleString()}</span>}
                     <span className="muted">{p.size >= 0 ? formatBytes(p.size) : ""}</span>
