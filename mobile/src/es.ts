@@ -539,5 +539,7 @@ const es: Record<string, string> = {
   "Back up phone folders": "Copia de carpetas del teléfono",
   "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Los archivos nuevos y modificados se envían al tocar Copiar. No se ejecuta solo en segundo plano y no se borra nada.",
   "Back up": "Copiar",
+  "These look like one file seen through two connections, so nothing was deleted.": "Parecen un solo archivo visto por dos conexiones; no se borró nada.",
+  "The two files are not the same, so nothing was deleted.": "Los dos archivos no son iguales; no se borró nada.",
 };
 export default es;

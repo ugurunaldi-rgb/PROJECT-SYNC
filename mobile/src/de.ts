@@ -539,5 +539,7 @@ const de: Record<string, string> = {
   "Back up phone folders": "Handy-Ordner sichern",
   "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Neue und geänderte Dateien werden gesendet, wenn Sie auf Sichern tippen. Es läuft nicht von selbst im Hintergrund, und nichts wird gelöscht.",
   "Back up": "Sichern",
+  "These look like one file seen through two connections, so nothing was deleted.": "Das scheint eine Datei über zwei Verbindungen zu sein, nichts wurde gelöscht.",
+  "The two files are not the same, so nothing was deleted.": "Die beiden Dateien sind nicht gleich, nichts wurde gelöscht.",
 };
 export default de;

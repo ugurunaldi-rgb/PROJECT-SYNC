@@ -539,5 +539,7 @@ const it: Record<string, string> = {
   "Back up phone folders": "Backup delle cartelle del telefono",
   "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "I file nuovi e modificati vengono inviati quando tocchi Backup. Non parte da solo in background e non si elimina nulla.",
   "Back up": "Backup",
+  "These look like one file seen through two connections, so nothing was deleted.": "Sembra un unico file visto da due collegamenti: non è stato eliminato nulla.",
+  "The two files are not the same, so nothing was deleted.": "I due file non sono uguali: non è stato eliminato nulla.",
 };
 export default it;

@@ -200,5 +200,7 @@ const tr: Record<string, string> = {
   "Back up phone folders": "Telefon klasörlerini yedekle",
   "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Yedekle'ye dokunduğunuzda yeni ve değişen dosyalar gönderilir. Arka planda kendiliğinden çalışmaz ve hiçbir şey silinmez.",
   "Back up": "Yedekle",
+  "These look like one file seen through two connections, so nothing was deleted.": "Bunlar iki bağlantıdan görünen tek bir dosyaya benziyor, hiçbir şey silinmedi.",
+  "The two files are not the same, so nothing was deleted.": "İki dosya aynı değil, hiçbir şey silinmedi.",
 };
 export default tr;

@@ -14,6 +14,8 @@ export function plain(m: string) {
   if (/already in this folder/i.test(m)) return tx("It is already in this folder. Choose another one.");
   if (/into itself/i.test(m)) return tx("A folder cannot be copied into itself.");
   if (/file not found/i.test(m)) return tx("The file is no longer there. Pull down to refresh.");
+  if (/through two connections/i.test(m)) return tx("These look like one file seen through two connections, so nothing was deleted.");
+  if (/two files are not the same/i.test(m)) return tx("The two files are not the same, so nothing was deleted.");
   if (/too many deletes/i.test(m)) return tx("Stopped: this would delete an unusual number of files.");
   return m;
 }
