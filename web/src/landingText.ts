@@ -31,6 +31,10 @@ const en = {
       ["Record", "We keep the file name, size and time, so the next run can skip what has not changed. Never the content."],
     ],
   },
+  get: {
+    h2: "Get the app", android: "Download for Android",
+    note: "Test version. Your phone will ask you to allow the install. No iPhone app yet: use the site.",
+  },
   promise: {
     h2: "Our promise to early members",
     p: "It is free today, up to 50 GB a month, with every feature open. If paid plans come later, we tell you beforehand, nothing is charged by itself, and the first members keep a discount for life.",
@@ -91,6 +95,10 @@ const tr: LandingText = {
       ["Kaydedin", "Sonraki çalışmada değişmeyenleri atlamak için dosya adını, boyutunu ve zamanını tutarız. İçeriği asla."],
     ],
   },
+  get: {
+    h2: "Uygulamayı indirin", android: "Android için indir",
+    note: "Test sürümü. Telefonunuz kurulum için izin isteyecek. iPhone uygulaması henüz yok; siteyi kullanın.",
+  },
   promise: {
     h2: "İlk üyelere sözümüz",
     p: "Bugün ücretsiz: ayda 50 GB'a kadar, bütün özellikler açık. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz ve ilk üyeler ömür boyu indirimli kalır.",
@@ -148,6 +156,10 @@ const es: LandingText = {
       ["Verifica", "Al llegar el archivo se comparan tamaño y suma de comprobación. Si algo difiere, se copia de nuevo."],
       ["Registra", "Guardamos nombre, tamaño y hora para que la próxima vez se salte lo que no ha cambiado. Nunca el contenido."],
     ],
+  },
+  get: {
+    h2: "Descarga la aplicación", android: "Descargar para Android",
+    note: "Versión de prueba. Tu teléfono pedirá permiso para instalarla. Aún no hay app para iPhone: usa la web.",
   },
   promise: {
     h2: "Nuestra promesa a los primeros usuarios",
@@ -207,6 +219,10 @@ const it: LandingText = {
       ["Registra", "Teniamo nome, dimensione e orario del file, così la volta dopo si salta ciò che non è cambiato. Mai il contenuto."],
     ],
   },
+  get: {
+    h2: "Scarica l'app", android: "Scarica per Android",
+    note: "Versione di prova. Il telefono chiederà il permesso di installarla. Non c'è ancora l'app per iPhone: usa il sito.",
+  },
   promise: {
     h2: "La nostra promessa ai primi iscritti",
     p: "Oggi è gratis, fino a 50 GB al mese, con tutte le funzioni. Se in futuro arriveranno piani a pagamento, te lo diciamo prima, nulla viene addebitato da solo e i primi iscritti mantengono uno sconto a vita.",
@@ -264,6 +280,10 @@ const de: LandingText = {
       ["Prüfen", "Ist die Datei angekommen, werden Größe und Prüfsumme verglichen. Weicht etwas ab, wird sie erneut kopiert."],
       ["Merken", "Wir speichern Dateiname, Größe und Zeit, damit der nächste Lauf Unverändertes überspringt. Nie den Inhalt."],
     ],
+  },
+  get: {
+    h2: "App herunterladen", android: "Für Android herunterladen",
+    note: "Testversion. Ihr Telefon fragt vor der Installation nach Erlaubnis. Noch keine iPhone-App: Nutzen Sie die Website.",
   },
   promise: {
     h2: "Unser Versprechen an die ersten Mitglieder",
