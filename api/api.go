@@ -318,6 +318,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/shares/{id}", s.need(auth.Operate, s.closeShare))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
+	api.Handle("PUT /api/v1/transfers/{id}/support", s.need(auth.Read, s.transferSupport))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/clashes", s.need(auth.Operate, s.transferClashes))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
@@ -343,6 +344,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))
 	api.Handle("GET /api/v1/site/log", s.site(pgstate.StaffOwner, s.siteLog))
 	api.Handle("GET /api/v1/site/users/{id}/sign-ins", s.site(pgstate.StaffOperator, s.siteSignIns))
+	api.Handle("GET /api/v1/site/users/{id}", s.site(pgstate.StaffOperator, s.siteCard))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))

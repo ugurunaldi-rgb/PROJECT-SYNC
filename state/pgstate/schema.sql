@@ -230,6 +230,8 @@ CREATE TABLE IF NOT EXISTS transfers (
 CREATE INDEX IF NOT EXISTS transfers_open ON transfers(beat) WHERE finished_at IS NULL;
 CREATE INDEX IF NOT EXISTS transfers_started ON transfers(started_at DESC);
 CREATE INDEX IF NOT EXISTS transfers_org ON transfers(org_id);
+-- until when the team may see the names in this transfer: its owner said so
+ALTER TABLE transfers ADD COLUMN IF NOT EXISTS shared_until timestamptz;
 -- Destination names chosen while copying ("name (2).txt"), kept until the
 -- transfer ends so that a resumed one does not copy those files again.
 CREATE TABLE IF NOT EXISTS transfer_names (

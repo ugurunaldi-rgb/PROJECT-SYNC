@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/record"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
+	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
 
 // The site panel: what the site's own team sees and does across all accounts.
@@ -17,7 +20,8 @@ import (
 // count. Two-step verification is required, and everything is logged.
 //
 //	GET    /api/v1/site/users?q=&before=ID&team=1    operator
-//	GET    /api/v1/site/transfers?q=&user=&before=   operator  who moved what; names, no contents
+//	GET    /api/v1/site/transfers?q=&user=&before=   operator  who moved how much; names only if shared
+//	GET    /api/v1/site/users/{id}                   operator  one user's card
 //	PUT    /api/v1/site/users/{id}/blocked  {blocked}                operator
 //	POST   /api/v1/site/users/{id}/reset-mfa                         admin
 //	DELETE /api/v1/site/users/{id}                                   admin
@@ -89,7 +93,61 @@ func (s *Server) siteTransfers(w http.ResponseWriter, r *http.Request) {
 	if q.Get("before") == "" { // once per search, not for every page
 		s.siteAudit(r, "records", strings.TrimSpace(user+" "+q.Get("q")))
 	}
-	s.writeRecord(w, r, pgstate.LogQuery{By: user})
+	s.writeRecord(w, r, pgstate.LogQuery{By: user, Ref: strings.TrimSpace(q.Get("q"))}, teamView)
+}
+
+// teamView is an entry as the team sees it: number, counts, clouds and times,
+// no names, unless its owner shared it. It lists what is let through, so that
+// a new field stays hidden until it is added here.
+func teamView(e record.Entry) record.Entry {
+	if e.Shared != nil {
+		return e
+	}
+	return record.Entry{Kind: e.Kind, Status: transfer.Status{ID: e.ID, By: e.By, State: e.State, Files: e.Files, FilesDone: e.FilesDone,
+		Skipped: e.Skipped, Bytes: e.Bytes, BytesDone: e.BytesDone, Started: e.Started, Finished: e.Finished,
+		Request: transfer.Request{Items: []transfer.Item{}, Move: e.Request.Move,
+			SrcConn: e.Request.SrcConn, DstConn: e.Request.DstConn}}}
+}
+
+// cardTransfers is how many of a user's transfers their card holds.
+const cardTransfers = 20
+
+// siteCard is everything the team may know about one user.
+func (s *Server) siteCard(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	u, err := s.DB.UserByID(r.Context(), id)
+	if errors.Is(err, pgstate.ErrUserNotFound) {
+		fail(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	clouds, err := s.DB.Clouds(r.Context(), u.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	month, total, err := s.DB.MovedBytes(r.Context(), u.OrgID, pgstate.MonthStart(time.Now()))
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	list, err := record.List(r.Context(), s.DB, pgstate.LogQuery{Org: u.OrgID, By: u.Email, Limit: cardTransfers})
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	for i := range list {
+		list[i] = teamView(list[i])
+	}
+	s.siteAudit(r, "card", u.Email)
+	writeJSON(w, 200, map[string]any{"clouds": clouds, "month_bytes": month, "total_bytes": total, "transfers": list})
 }
 
 func (s *Server) siteLog(w http.ResponseWriter, r *http.Request) {

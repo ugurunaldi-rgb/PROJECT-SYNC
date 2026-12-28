@@ -22,12 +22,47 @@ import (
 const historyPage = 50
 
 func (s *Server) transferHistory(w http.ResponseWriter, r *http.Request) {
-	s.writeRecord(w, r, pgstate.LogQuery{Org: pgstate.OrgOf(r.Context()), By: actorOf(r)})
+	s.writeRecord(w, r, pgstate.LogQuery{Org: pgstate.OrgOf(r.Context()), By: actorOf(r), Q: r.URL.Query().Get("q")}, nil)
+}
+
+// supportFor is how long "share with support" lasts.
+const supportFor = 72 * time.Hour
+
+// PUT /api/v1/transfers/{id}/support {share} lets the site's team see the
+// names in one of the caller's own transfers for a while, or takes it back.
+func (s *Server) transferSupport(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Share bool `json:"share"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	var until *time.Time
+	action := "support.stop"
+	if in.Share {
+		t := time.Now().Add(supportFor).UTC()
+		until, action = &t, "support.share"
+	}
+	id := r.PathValue("id")
+	found, err := s.DB.ShareTransfer(r.Context(), pgstate.OrgOf(r.Context()), actorOf(r), id, until)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !found {
+		fail(w, http.StatusNotFound, "no such transfer")
+		return
+	}
+	if err := s.DB.Audit(r.Context(), actorOf(r), action, id, clientIP(r)); err != nil {
+		log.Printf("audit: %v", err)
+	}
+	writeJSON(w, 200, map[string]any{"shared_until": until})
 }
 
 // writeRecord answers with the entries q selects, narrowed by the request's
-// q and before. "more" tells that older ones follow.
-func (s *Server) writeRecord(w http.ResponseWriter, r *http.Request, q pgstate.LogQuery) {
+// before; view, when given, changes each one first. "more" tells that older
+// ones follow.
+func (s *Server) writeRecord(w http.ResponseWriter, r *http.Request, q pgstate.LogQuery, view func(record.Entry) record.Entry) {
 	if v := r.URL.Query().Get("before"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
 		if err != nil {
@@ -36,7 +71,7 @@ func (s *Server) writeRecord(w http.ResponseWriter, r *http.Request, q pgstate.L
 		}
 		q.Before = t
 	}
-	q.Q, q.Limit = r.URL.Query().Get("q"), historyPage+1
+	q.Limit = historyPage + 1
 	list, err := record.List(r.Context(), s.DB, q)
 	if err != nil {
 		s.internal(w, err)
@@ -45,6 +80,11 @@ func (s *Server) writeRecord(w http.ResponseWriter, r *http.Request, q pgstate.L
 	more := len(list) > historyPage
 	if more {
 		list = list[:historyPage]
+	}
+	if view != nil {
+		for i := range list {
+			list[i] = view(list[i])
+		}
 	}
 	writeJSON(w, 200, map[string]any{"transfers": list, "more": more})
 }

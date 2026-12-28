@@ -111,7 +111,7 @@ func TestSitePanelIsForTheTeam(t *testing.T) {
 	}
 }
 
-// The team sees every account and who moved which file, but no contents.
+// The team sees every account and how much each moved, but no file names.
 func TestSiteUsersAndRecords(t *testing.T) {
 	srv := setup(t)
 	op, _ := newStaff(t, srv, "operator")
@@ -139,18 +139,56 @@ func TestSiteUsersAndRecords(t *testing.T) {
 		}
 	}
 
+	// The team sees that something moved, never what: no name in any answer.
 	const records = "/api/v1/site/transfers"
-	if got := moved(t, op, records+"?q="+word); !slices.Equal(got, []string{"upload " + word + " Tatil.jpg", "upload " + word + " Acme.pdf"}) {
-		t.Errorf("everybody's records: %v", got)
+	bossRecords := records + "?user=" + url.QueryEscape(bossEmail)
+	card := siteUser(t, bossEmail)
+	hidden := func(when string) {
+		t.Helper()
+		for _, p := range []string{records, bossRecords, card} {
+			code, out := op.do("GET", p, nil)
+			if code != 200 || strings.Contains(fmt.Sprint(out), word) {
+				t.Errorf("%s, %s: %d %v", when, p, code, out)
+			}
+		}
 	}
-	if got := moved(t, op, records+"?q="+word+"&user="+url.QueryEscape(bossEmail)); !slices.Equal(got, []string{"upload " + word + " Acme.pdf"}) {
-		t.Errorf("one person's records: %v", got)
+	hidden("at first")
+	_, out := op.do("GET", bossRecords, nil)
+	list := out["transfers"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("one person's records: %v", list)
 	}
-	_, out := op.do("GET", records+"?q="+word, nil)
-	if by := out["transfers"].([]any)[0].(map[string]any)["by"]; by != soloEmail {
-		t.Errorf("by: %v", by)
+	entry := list[0].(map[string]any)
+	id := entry["id"].(string)
+	if entry["by"] != bossEmail || entry["bytes_done"] == 0.0 || entry["files_done"] != 1.0 {
+		t.Errorf("the entry: %v", entry)
 	}
-	// The team may look at names, not into the clouds.
+	// by number, not by name
+	if _, out := op.do("GET", records+"?q="+id[:8], nil); len(out["transfers"].([]any)) != 1 {
+		t.Errorf("by number: %v", out)
+	}
+	if _, out := op.do("GET", records+"?q="+word, nil); len(out["transfers"].([]any)) != 0 {
+		t.Errorf("by name: %v", out)
+	}
+	if _, out := op.do("GET", card, nil); len(out["transfers"].([]any)) != 1 || out["total_bytes"] == nil || out["clouds"] == nil {
+		t.Errorf("the card: %v", out)
+	}
+	// Only its owner may share a transfer, and take it back.
+	support := "/api/v1/transfers/" + id + "/support"
+	if code, _ := solo.do("PUT", support, map[string]any{"share": true}); code != 404 {
+		t.Errorf("another user shares it: %d", code)
+	}
+	if code, out := boss.do("PUT", support, map[string]any{"share": true}); code != 200 || out["shared_until"] == nil {
+		t.Fatalf("share: %d %v", code, out)
+	}
+	if _, out := op.do("GET", bossRecords, nil); !strings.Contains(fmt.Sprint(out), word) {
+		t.Errorf("shared, but hidden: %v", out)
+	}
+	if code, _ := boss.do("PUT", support, map[string]any{"share": false}); code != 200 {
+		t.Errorf("take back: %d", code)
+	}
+	hidden("taken back")
+	// The team does not look into the clouds either.
 	if code, _ := op.do("GET", "/api/v1/connections/drive/download?path="+url.QueryEscape(folder+"/"+word+" Acme.pdf"), nil); code == 200 {
 		if got := moved(t, op, "/api/v1/transfers/history?q="+word); len(got) != 1 {
 			t.Errorf("download from the operator's own cloud: %v", got)
