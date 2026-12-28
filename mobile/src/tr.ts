@@ -191,5 +191,9 @@ const tr: Record<string, string> = {
   "Previous month": "Önceki ay",
   "Next month": "Sonraki ay",
   "Nothing on these days.": "Bu günlerde kayıt yok.",
+  "Select the extra copies": "Fazla kopyaları seç",
+  "Delete {0} selected": "Seçilen {0} dosyayı sil",
+  "Delete {0} extra copies?": "{0} fazla kopya silinsin mi?",
+  "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Her dosyanın bir kopyası kalır. OneDrive, Google Drive, Dropbox ve Box silinenleri bir süre çöp kutusunda tutar; diğer depolar kalıcı siler.",
 };
 export default tr;

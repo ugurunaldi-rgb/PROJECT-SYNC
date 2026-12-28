@@ -530,5 +530,9 @@ const es: Record<string, string> = {
   "Previous month": "Mes anterior",
   "Next month": "Mes siguiente",
   "Nothing on these days.": "Nada en estos días.",
+  "Select the extra copies": "Seleccionar copias sobrantes",
+  "Delete {0} selected": "Eliminar {0} seleccionados",
+  "Delete {0} extra copies?": "¿Eliminar {0} copias sobrantes?",
+  "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Queda una copia de cada archivo. OneDrive, Google Drive, Dropbox y Box guardan lo eliminado un tiempo en su papelera; otros almacenamientos lo borran para siempre.",
 };
 export default es;

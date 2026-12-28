@@ -69,6 +69,37 @@ function Duplicates({ conns, onClose, onError }: { conns: Connection[]; onClose:
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.duplicates().then(setScan, (e) => { onError(e); onClose(); }); }, []);
   const canDelete = (n: string) => conns.find((c) => c.name === n)?.access !== "read";
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const keyOf = (f: { connection: string; path: string }) => `${f.connection}\u0000${f.path}`;
+  const shown = scan?.groups.slice(0, 100) ?? [];
+  // One copy of every group: all but the first that may be deleted.
+  const extras = () => setTicked(new Set(shown.flatMap((g) => g.files.slice(1).filter((f) => canDelete(f.connection)).map(keyOf))));
+  // A copy of each group always stays.
+  const toggle = (g: Copies, k: string) => setTicked((x) => {
+    const n = new Set(x);
+    if (n.has(k)) n.delete(k);
+    else if (g.files.filter((f) => !n.has(keyOf(f))).length > 1) n.add(k);
+    return n;
+  });
+  const removeTicked = () => Alert.alert(tx("Delete {0} extra copies?", [ticked.size]), tx("One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good."), [
+    { text: tx("Cancel"), style: "cancel" },
+    { text: tx("Delete"), style: "destructive", onPress: async () => {
+      setBusy(true);
+      const gone = new Set<string>();
+      let failed: unknown;
+      for (const g of shown) {
+        const keep = g.files.find((f) => !ticked.has(keyOf(f)));
+        for (const f of g.files) {
+          if (!keep || !ticked.has(keyOf(f))) continue;
+          try { await api.deleteDuplicate(keep, f); gone.add(keyOf(f)); } catch (e) { failed = e; }
+        }
+      }
+      setScan((s) => s && { ...s, groups: s.groups.map((x) => ({ ...x, files: x.files.filter((f) => !gone.has(keyOf(f))) })).filter((x) => x.files.length > 1) });
+      setTicked(new Set());
+      if (failed) onError(failed);
+      setBusy(false);
+    } },
+  ]);
   const remove = (g: Copies, i: number) => {
     const file = g.files[i]!, keep = g.files[i ? 0 : 1]!;
     Alert.alert(tx("Delete {0} from {1}?", [file.name, place(file.connection, file.path)]), tx("A copy stays in {0}. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.", [place(keep.connection, keep.path)]), [
@@ -83,11 +114,14 @@ function Duplicates({ conns, onClose, onError }: { conns: Connection[]; onClose:
     <Sheet title={tx("Find duplicate files")} onClose={onClose}>
       {!scan && <Muted>{tx("Looking through your clouds… this can take a few minutes.")}</Muted>}
       {scan?.groups.length === 0 && <Muted>{tx("No duplicate files found.")}</Muted>}
-      {scan?.groups.slice(0, 100).map((g, n) => (
+      {!!shown.length && <Button kind="secondary" title={tx("Select the extra copies")} disabled={busy} onPress={extras} />}
+      {ticked.size > 0 && <Button title={tx("Delete {0} selected", [ticked.size])} busy={busy} onPress={removeTicked} />}
+      {shown.map((g, n) => (
         <View key={n} style={st.item}>
           <Text style={st.text}>{g.files[0]!.name} · {fmtBytes(g.size)}{g.sure ? "" : " · " + tx("same name and size; checked before deleting")}</Text>
           {g.files.map((f, i) => (
             <View key={i} style={st.row}>
+              {canDelete(f.connection) && <Pressable accessibilityRole="checkbox" accessibilityLabel={f.path} accessibilityState={{ checked: ticked.has(keyOf(f)) }} hitSlop={12} disabled={busy} onPress={() => toggle(g, keyOf(f))}><Text style={{ color: colors.ink, fontSize: 20 }}>{ticked.has(keyOf(f)) ? "☑" : "☐"}</Text></Pressable>}
               <Muted style={{ flex: 1 }}>{place(f.connection, f.path)}</Muted>
               {canDelete(f.connection) && <Button small kind="secondary" title={tx("Delete")} disabled={busy} onPress={() => remove(g, i)} />}
             </View>

@@ -905,4 +905,7 @@ export default {
   "Previous month": "Önceki ay",
   "Next month": "Sonraki ay",
   "Nothing on these days.": "Bu günlerde kayıt yok.",
+  "Select the extra copies": "Fazla kopyaları seç",
+  "Delete {n} selected": "Seçilen {n} dosyayı sil",
+  "Delete {n} extra copies? One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "{n} fazla kopya silinsin mi? Her dosyanın bir kopyası kalır. OneDrive, Google Drive, Dropbox ve Box silinenleri bir süre çöp kutusunda tutar; diğer depolar kalıcı siler.",
 } as const;

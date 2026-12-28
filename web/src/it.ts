@@ -854,6 +854,9 @@ const it: Record<keyof typeof tr, string> = {
   "Previous month": "Mese precedente",
   "Next month": "Mese successivo",
   "Nothing on these days.": "Niente in questi giorni.",
+  "Select the extra copies": "Seleziona le copie in più",
+  "Delete {n} selected": "Elimina {n} selezionati",
+  "Delete {n} extra copies? One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Eliminare {n} copie in più? Resta una copia di ogni file. OneDrive, Google Drive, Dropbox e Box tengono i file eliminati nel cestino per un po'; gli altri archivi li cancellano per sempre.",
 };
 
 export default it;
