@@ -817,6 +817,7 @@ const de: Record<keyof typeof tr, string> = {
   "{n} min {m} s": "{n} Min. {m} s",
   "{n} h {m} min": "{n} Std. {m} Min.",
   "in {time} · average {speed}/s": "in {time} · im Schnitt {speed}/s",
+  "View: {view}": "Ansicht: {view}",
 };
 
 export default de;

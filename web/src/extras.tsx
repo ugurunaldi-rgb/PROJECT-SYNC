@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Connection, type Entry, type Me } from "./api";
-import { t, type Key } from "./i18n";
+import { locale, t, type Key } from "./i18n";
 
 // Small things the file, cloud and sync screens share.
 
@@ -68,6 +68,19 @@ export function OrderBar({ order, back, onChange }: { order: Order; back: boolea
         <button key={v} type="button" className="link" aria-pressed={order === v} onClick={() => onChange(v, order === v && !back)}>{t(label)}{order === v ? (back ? " ↑" : " ↓") : ""}</button>
       ))}
     </div>
+  );
+}
+
+// One small button that says what is chosen; under it the order, then the look.
+export function ViewMenu({ order, back, onOrder, looks, look, onLook }: { order: Order; back: boolean; onOrder: (o: Order, back: boolean) => void; looks: [string, Key][]; look: string; onLook: (v: string) => void }) {
+  const name = (list: [string, Key][], v: string) => t(list.find(([x]) => x === v)![1]);
+  const label = `${name(orders, order)}${back ? " ↑" : ""}, ${name(looks, look).toLocaleLowerCase(locale())}`;
+  return (
+    <details className="view-menu">
+      <summary aria-label={t("View: {view}", { view: label })}>{label}</summary>
+      <OrderBar order={order} back={back} onChange={onOrder} />
+      <div className="order-bar looks" role="radiogroup">{looks.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={look === v} className={look === v ? "link on" : "link"} onClick={() => onLook(v)}>{t(l)}</button>)}</div>
+    </details>
   );
 }
 

@@ -372,3 +372,7 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .tree-row .modified { white-space: nowrap; }
 .looks button.on { font-weight: 700; }
 @media (max-width: 700px) { .tree-row .modified { display: none; } }
+.view-menu summary { display: inline-block; cursor: pointer; border: 1px solid currentColor; border-radius: 16px; padding: 3px 12px; font-size: 14px; list-style: none; }
+.view-menu summary::after { content: " ▾"; }
+.view-menu[open] summary::after { content: " ▴"; }
+.view-menu .order-bar:first-of-type { margin-top: 8px; }

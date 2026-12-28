@@ -509,5 +509,6 @@ const de: Record<string, string> = {
   "{0} min {1} s": "{0} Min. {1} s",
   "{0} h {1} min": "{0} Std. {1} Min.",
   "{0} file(s), {1} in {2} · average {3}/s": "{0} Datei(en), {1} in {2} · im Schnitt {3}/s",
+  "View: {0}": "Ansicht: {0}",
 };
 export default de;

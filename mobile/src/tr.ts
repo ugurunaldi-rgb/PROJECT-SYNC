@@ -170,5 +170,6 @@ const tr: Record<string, string> = {
   "{0} min {1} s": "{0} dk {1} sn",
   "{0} h {1} min": "{0} sa {1} dk",
   "{0} file(s), {1} in {2} · average {3}/s": "{0} dosya, {1} · süre {2} · ortalama hız {3}/sn",
+  "View: {0}": "Görünüm: {0}",
 };
 export default tr;

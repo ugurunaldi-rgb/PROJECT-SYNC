@@ -1,5 +1,5 @@
 import { useSwipeTick, type Swipe } from "../swipeTick";
-import { Looks, thumb, useLook, type Look } from "../view";
+import { thumb, useLook, ViewMenu, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { speedReport } from "../report";
 import { plain } from "../plain";
@@ -197,7 +197,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
                 <Button title={tx("Add a folder")} onPress={add} />
               </>
             )}
-            {here && entries.length > 0 && <Looks look={look} />}
+            {here && entries.length > 0 && <ViewMenu look={look} />}
             {here && entries.length > 0 && (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => !sending && setSel(picked.length === entries.length ? new Set() : new Set(entries.map((e) => e.uri)))}>
                 <Text style={st.all}>{picked.length === entries.length ? tx("Clear all") : tx("Select all")}</Text>

@@ -1,6 +1,6 @@
 import { useSwipeTick, type Swipe } from "../swipeTick";
 import { SameNames } from "../SameNames";
-import { thumb, Looks, useLook, type Look } from "../view";
+import { thumb, useLook, ViewMenu, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { speedReport, transferReport } from "../report";
 import { plain } from "../plain";
@@ -630,14 +630,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 </Pressable>
               )}
             </View>
-            {(f.entries?.length ?? 0) > 0 && <View style={[st.fill, st.orders]}><Looks look={look} /></View>}
-            {(f.entries?.length ?? 0) > 1 && (
+            {(f.entries?.length ?? 0) > 0 && (
               <View style={[st.fill, st.orders]}>
-                {orders.map(([v, en]) => [v, tx(en)] as const).map(([v, l]) => (
-                  <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: order === v }} hitSlop={8} onPress={() => { const r = v === order && !back; setOrder(v); setBack(r); SecureStore.setItemAsync("order", (r ? "-" : "") + v).catch(onError); }}>
-                    <Text style={[st.order, order === v && st.orderOn]}>{l}{order === v ? (back ? " ↑" : " ↓") : ""}</Text>
-                  </Pressable>
-                ))}
+                <ViewMenu look={look} sort={(f.entries?.length ?? 0) > 1 ? { orders, by: order, back, pick: (v) => { const r = v === order && !back; setOrder(v as Order); setBack(r); SecureStore.setItemAsync("order", (r ? "-" : "") + v).catch(onError); } } : undefined} />
               </View>
             )}
             {from.path !== root && <View style={st.fill}><FolderRow up name={tx("Parent folder")} onPress={() => open(parent(from.path))} /></View>}
@@ -731,8 +726,6 @@ const st = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4 },
   fill: { backgroundColor: colors.card },
   orders: { flexDirection: "row", flexWrap: "wrap", gap: 18, paddingHorizontal: 16, paddingVertical: 8 },
-  order: { color: colors.muted, fontSize: 14, fontWeight: "600" },
-  orderOn: { color: colors.sun },
   sourceEnd: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 },
   entry: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   size: { color: colors.muted, fontSize: 13 },
