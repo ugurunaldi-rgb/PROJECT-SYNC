@@ -849,6 +849,11 @@ const it: Record<keyof typeof tr, string> = {
   "Choose folder": "Scegli cartella",
   "Still looking in {clouds}…": "Ricerca ancora in corso in {clouds}…",
   "View": "Vista",
+  "All days": "Tutti i giorni",
+  "Between two dates": "Tra due date",
+  "Previous month": "Mese precedente",
+  "Next month": "Mese successivo",
+  "Nothing on these days.": "Niente in questi giorni.",
 };
 
 export default it;

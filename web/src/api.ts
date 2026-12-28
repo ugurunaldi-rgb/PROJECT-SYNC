@@ -404,7 +404,7 @@ export const api = {
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
-  record: (q: string, before?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before })),
+  record: (q: string, before?: string, from?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before, from })),
   startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
     call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,

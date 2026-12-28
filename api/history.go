@@ -71,6 +71,14 @@ func (s *Server) writeRecord(w http.ResponseWriter, r *http.Request, q pgstate.L
 		}
 		q.Before = t
 	}
+	if v := r.URL.Query().Get("from"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			fail(w, http.StatusBadRequest, "from must be a time")
+			return
+		}
+		q.From = t
+	}
 	q.Limit = historyPage + 1
 	list, err := record.List(r.Context(), s.DB, q)
 	if err != nil {

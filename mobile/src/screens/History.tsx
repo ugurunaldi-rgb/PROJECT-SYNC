@@ -7,6 +7,7 @@ import { File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, fmtBytes, type LogEntry, type LogPage } from "../api";
 import { Badge, Button, colors, H1, Muted, s as ui } from "../ui";
+import { bounds, Calendar, type Days } from "../Calendar";
 
 // What this person moved in the last 90 days (web/src/History.tsx).
 
@@ -23,6 +24,8 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState("");
+  const [days, setDays] = useState<Days>(null);
+  const [from, end] = bounds(days);
   const latest = useRef(0); // answers to older questions are dropped
   // Errors show here: the app's own line is behind this window.
   const failed = useCallback((e: unknown) => { setError(plain((e as Error).message)); onError(e); }, [onError]);
@@ -30,13 +33,13 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
     const n = ++latest.current;
     setPage(null);
     setError("");
-    api.record(q).then((r) => { if (n === latest.current) setPage(r); }, failed);
-  }, [q, failed]);
+    api.record(q, end, from).then((r) => { if (n === latest.current) setPage(r); }, failed);
+  }, [q, from, end, failed]);
   const more = async () => {
     const n = latest.current;
     setBusy(true);
     try {
-      const r = await api.record(q, page!.transfers[page!.transfers.length - 1].started);
+      const r = await api.record(q, page!.transfers[page!.transfers.length - 1].started, from);
       if (n === latest.current) setPage((p) => ({ transfers: [...p!.transfers, ...r.transfers], more: r.more }));
     } catch (e) { failed(e); } finally { setBusy(false); }
   };
@@ -54,7 +57,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
     try {
       let all = page!.transfers, older = page!.more;
       for (let i = 0; older && i < 40; i++) {
-        const r = await api.record(q, all[all.length - 1].started);
+        const r = await api.record(q, all[all.length - 1].started, from);
         all = [...all, ...r.transfers];
         older = r.more;
       }
@@ -81,6 +84,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
           <Muted>{tx("What you moved in the last 90 days. Only you see this list here; the files themselves are not kept.")}</Muted>
           <TextInput style={ui.input} value={typed} placeholder={tx("File or folder name")} placeholderTextColor={colors.muted} returnKeyType="search"
             onChangeText={(v) => { setTyped(v); if (!v) setQ(""); }} onSubmitEditing={() => setQ(typed.trim())} />
+          <Calendar days={days} onChange={setDays} />
           {!!page?.transfers.length && <Button small kind="secondary" title={tx("Save or share this list")} onPress={save} />}
           {error ? <Muted style={{ color: colors.err }}>{error}</Muted> : null}
         </View>
@@ -88,7 +92,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
           data={page?.transfers ?? []}
           keyExtractor={(x) => x.id}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
-          ListEmptyComponent={!page ? (error ? undefined : <ActivityIndicator color={colors.sun} style={{ margin: 24 }} />) : <Muted>{q ? tx("Nothing found for {0}.", [q]) : tx("Nothing has been moved yet.")}</Muted>}
+          ListEmptyComponent={!page ? (error ? undefined : <ActivityIndicator color={colors.sun} style={{ margin: 24 }} />) : <Muted>{q ? tx("Nothing found for {0}.", [q]) : days ? tx("Nothing on these days.") : tx("Nothing has been moved yet.")}</Muted>}
           renderItem={({ item: x }) => {
             const names = x.request.items.map((i) => i.path.split("/").pop() || i.path);
             const total = Math.max(x.kind === "sync" ? x.files_done : 0, names.length);

@@ -186,5 +186,10 @@ const tr: Record<string, string> = {
   "Search in {0}": "{0} içinde ara",
   "Look in": "Nerede aransın",
   "Still looking in {0}…": "{0} hâlâ aranıyor…",
+  "All days": "Tüm günler",
+  "Between two dates": "İki tarih arası",
+  "Previous month": "Önceki ay",
+  "Next month": "Sonraki ay",
+  "Nothing on these days.": "Bu günlerde kayıt yok.",
 };
 export default tr;

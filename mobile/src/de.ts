@@ -525,5 +525,10 @@ const de: Record<string, string> = {
   "Search in {0}": "In {0} suchen",
   "Look in": "Suchen in",
   "Still looking in {0}…": "Suche in {0} läuft noch…",
+  "All days": "Alle Tage",
+  "Between two dates": "Zwischen zwei Daten",
+  "Previous month": "Voriger Monat",
+  "Next month": "Nächster Monat",
+  "Nothing on these days.": "An diesen Tagen nichts.",
 };
 export default de;

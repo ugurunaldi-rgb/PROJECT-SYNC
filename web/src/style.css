@@ -395,3 +395,10 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .photos-large li label { flex-direction: column; text-align: center; overflow-wrap: anywhere; }
 .photos-large li img { width: 130px; height: 130px; }
 .photo-go { position: sticky; bottom: 8px; }
+
+/* The record's calendar. */
+.cal-box { max-width: 320px; margin-bottom: 12px; }
+.cal-head { display: flex; justify-content: space-between; margin: 8px 0; }
+.cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-days button { padding: 6px 0; background: none; border: 0; color: inherit; border-radius: 8px; cursor: pointer; }
+.cal-days button.on { background: var(--sun, #ffc83d); color: #111; }

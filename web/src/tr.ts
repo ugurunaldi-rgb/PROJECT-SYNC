@@ -900,4 +900,9 @@ export default {
   "Choose folder": "Klasör seç",
   "Still looking in {clouds}…": "{clouds} hâlâ aranıyor…",
   "View": "Görünüm",
+  "All days": "Tüm günler",
+  "Between two dates": "İki tarih arası",
+  "Previous month": "Önceki ay",
+  "Next month": "Sonraki ay",
+  "Nothing on these days.": "Bu günlerde kayıt yok.",
 } as const;

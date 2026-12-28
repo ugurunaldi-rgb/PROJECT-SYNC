@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, Unauthorized, type LogEntry, type LogPage } from "./api";
 import { useLive } from "./live";
+import { bounds, Calendar, type Days } from "./Calendar";
 import { stateClass, stateLabel } from "./Transfers";
 import { formatBytes } from "./Usage";
 import { locale, t, tServer, type Key } from "./i18n";
@@ -38,7 +39,12 @@ export default function History({ site, onError }: { site?: { user: string; onUs
   const [busy, setBusy] = useState(false);
   const user = site?.user;
   const latest = useRef(0); // answers to older questions are dropped
-  const fetch = useCallback((before?: string) => (user === undefined ? api.record(q, before) : api.siteTransfers(q, user, before)), [q, user]);
+  const [days, setDays] = useState<Days>(null);
+  const fetch = useCallback((before?: string) => {
+    if (user !== undefined) return api.siteTransfers(q, user, before);
+    const [from, end] = bounds(days);
+    return api.record(q, before ?? end, from);
+  }, [q, user, days]);
   const first = useCallback(() => {
     const n = ++latest.current;
     fetch().then((r) => { if (n === latest.current) setPage(r); }, onError);
@@ -77,8 +83,9 @@ export default function History({ site, onError }: { site?: { user: string; onUs
         <button type="submit">{t("Search")}</button>
         {user && <button type="button" className="chip" onClick={() => site!.onUser("")} aria-label={t("Show everyone again")}>{user}<span aria-hidden>✕</span></button>}
       </form>
+      {!site && <Calendar days={days} onChange={setDays} />}
       {!page ? <p className="muted">{t("Loading…")}</p> : list.length === 0 ? (
-        <p className="muted">{q ? t("Nothing found for {q}.", { q }) : t("Nothing has been moved yet.")}</p>
+        <p className="muted">{q ? t("Nothing found for {q}.", { q }) : days ? t("Nothing on these days.") : t("Nothing has been moved yet.")}</p>
       ) : (
         <ol className="log">
           {list.map((x) => {

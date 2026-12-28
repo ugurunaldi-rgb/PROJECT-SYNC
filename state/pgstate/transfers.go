@@ -58,6 +58,7 @@ type LogQuery struct {
 	Q      string    // words that all occur in the names; "" = all
 	Ref    string    // start of the number, or part of a cloud's name; "" = all. For the team, who do not search names
 	Before time.Time // only older ones; zero = from the latest on
+	From   time.Time // none older than this; zero = no lower end
 	Limit  int       // 0 = no limit
 }
 
@@ -67,14 +68,19 @@ func (db *DB) TransferLog(ctx context.Context, q LogQuery) ([]Transfer, error) {
 	if !q.Before.IsZero() {
 		before = &q.Before
 	}
+	var from *time.Time
+	if !q.From.IsZero() {
+		from = &q.From
+	}
 	rows, err := db.pool.Query(ctx, `SELECT id, org_id, COALESCE(by_email, ''), kind, status, started_at, finished_at, shared_until FROM transfers
 		WHERE ($1 = 0 OR org_id = $1) AND ($2 = '' OR by_email = $2) AND ($3::timestamptz IS NULL OR started_at < $3)
+		  AND ($7::timestamptz IS NULL OR started_at >= $7)
 		  AND status::text NOT LIKE '%"state":"held"%'
 		  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) word WHERE strpos(names, word) = 0)
 		  AND ($6 = '' OR strpos(id, $6) = 1
 		    OR strpos(lower(status->'request'->>'source_connection'), $6) > 0
 		    OR strpos(lower(status->'request'->>'destination_connection'), $6) > 0)
-		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit, strings.ToLower(q.Ref))
+		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit, strings.ToLower(q.Ref), from)
 	if err != nil {
 		return nil, err
 	}
