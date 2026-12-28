@@ -242,7 +242,14 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	suffix := "=d"
 	if it.Type == "VIDEO" {
 		suffix = "=dv"
-		if st := it.File.Meta.Video.Status; st != "" && st != "READY" {
+		switch st := it.File.Meta.Video.Status; st {
+		case "", "READY":
+		case "FAILED":
+			return nil, provider.Object{}, fmt.Errorf("%w: Google Photos could not process the video %s", provider.ErrUnsupported, p)
+		default:
+			s.mu.Lock()
+			s.items = nil // the status is part of the list: ask again next time
+			s.mu.Unlock()
 			return nil, provider.Object{}, fmt.Errorf("%w: Google Photos is still preparing the video %s; try again later", provider.ErrRetryable, p)
 		}
 	}

@@ -13,6 +13,38 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
+// A video Google is still preparing is asked about again; a failed one is not.
+func TestVideoStatus(t *testing.T) {
+	var srv *httptest.Server
+	status := "PROCESSING"
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sessions/s1":
+			io.WriteString(w, `{"mediaItemsSet":true}`)
+		case "/mediaItems":
+			fmt.Fprintf(w, `{"mediaItems":[{"id":"v","type":"VIDEO","mediaFile":{"baseUrl":"%s/b/v","filename":"v.mp4","mediaFileMetadata":{"videoMetadata":{"processingStatus":%q}}}}]}`, srv.URL, status)
+		default:
+			io.WriteString(w, "video")
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	s := New(srv.Client(), srv.URL, "s1")
+	if _, _, err := s.Get(ctx, "v.mp4", nil); !errors.Is(err, provider.ErrRetryable) {
+		t.Fatalf("processing: %v", err)
+	}
+	status = "READY"
+	r, _, err := s.Get(ctx, "v.mp4", nil)
+	if err != nil {
+		t.Fatalf("ready: %v", err)
+	}
+	r.Close()
+	status = "FAILED"
+	if _, _, err := New(srv.Client(), srv.URL, "s1").Get(ctx, "v.mp4", nil); !errors.Is(err, provider.ErrUnsupported) || errors.Is(err, provider.ErrRetryable) {
+		t.Errorf("failed: %v", err)
+	}
+}
+
 // Two pages of picked items, two of them with the same name, and a video.
 func TestPicked(t *testing.T) {
 	var srv *httptest.Server
