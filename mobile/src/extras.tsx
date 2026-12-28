@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
+import * as WebBrowser from "expo-web-browser";
 import { api, getServer, type Connection, type Me } from "./api";
 import { tx } from "./i18n";
 import { Button, colors, H1, H2, Muted } from "./ui";
@@ -216,3 +217,28 @@ export const st = StyleSheet.create({
   info: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: colors.ink, alignItems: "center", justifyContent: "center" },
   infoMark: { color: colors.ink, fontSize: 15, fontWeight: "700", fontStyle: "italic" },
 });
+
+// Google Photos shows only what the person picks on Google's own page.
+export function PickPhotos({ name, onPicked, onError }: { name: string; onPicked: () => void; onError: (e: unknown) => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const done = useRef(onPicked);
+  done.current = onPicked;
+  useEffect(() => {
+    if (!waiting) return;
+    const until = Date.now() + 10 * 60_000;
+    const timer = setInterval(() => {
+      api.picked(name).then((r) => {
+        if (r.picked) { setWaiting(false); done.current(); }
+        else if (Date.now() > until) setWaiting(false);
+      }, () => undefined); // no network while the browser is in front: ask again
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [waiting, name]);
+  const pick = () => api.pickStart(name).then((r) => { setWaiting(true); return WebBrowser.openBrowserAsync(r.url); }).catch(onError);
+  return (
+    <View style={{ gap: 6, flexBasis: "100%" }}>
+      <Button small title={tx("Pick photos")} onPress={pick} />
+      <Muted style={{ fontSize: 13 }}>{waiting ? tx("Waiting for your choice in Google Photos…") : tx("Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.")}</Muted>
+    </View>
+  );
+}

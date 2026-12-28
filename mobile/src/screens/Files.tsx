@@ -20,7 +20,7 @@ import History from "./History";
 import { useShow } from "../nav";
 import NewFolder from "../NewFolder";
 import Tools, { ShareSheet } from "../Tools";
-import { inOrder, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
+import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool } from "../pool";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
@@ -620,6 +620,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
                 <View style={[st.head, { flexWrap: "wrap", gap: 16 }]}>
                   {!!spaces.spaces[from.conn] && <Muted style={{ fontSize: 13 }}>{spaces.spaces[from.conn]!.text}</Muted>}
                   <SiteLink conn={cur} />
+                  {operate && cur?.kind === "gphotos_oauth" && <PickPhotos key={from.conn} name={from.conn} onPicked={() => f.load(true)} onError={onError} />}
                   {conns.length > 1 && ([-1, 1] as const).map((by) => <Pressable key={by} accessibilityRole="button" accessibilityLabel={tx(by < 0 ? "Move {0} left" : "Move {0} right", [from.conn])} hitSlop={10} onPress={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), from.conn, by)}><Text style={st.link}>{by < 0 ? "◀" : "▶"}</Text></Pressable>)}
                 </View>
                 <Crumbs path={from.path} root={root} onOpen={open} />

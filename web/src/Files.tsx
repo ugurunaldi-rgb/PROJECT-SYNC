@@ -12,7 +12,7 @@ import { Photos } from "./Photos";
 import { planPool, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, tServer, type Key } from "./i18n";
-import { Dialog, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
+import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
 import { NewFolder } from "./Browse";
 
 // The Files screen has two sides: the source cloud on the left, the target
@@ -575,6 +575,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
               </span>
             </div>
             <SiteLink conn={c} />
+            {c.kind === "gphotos_oauth" && operate && <PickPhotos name={c.name} onPicked={() => refresh(c.name)} onError={onError} />}
             <ViewMenu order={sort.by} back={sort.back} onOrder={(by, back) => setSort({ by, back })} looks={looks} look={look} onLook={(v) => { setLook(v as Look); localStorage.setItem("ps-look", v); }} />
             {at === "src" && operate && Array.isArray(lists[keyOf(c.name, root)]) && (lists[keyOf(c.name, root)] as Entry[]).length > 0 && (() => {
               const top = lists[keyOf(c.name, root)] as Entry[];

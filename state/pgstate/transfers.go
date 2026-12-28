@@ -137,6 +137,13 @@ func (db *DB) Clouds(ctx context.Context, org int64) ([]Cloud, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Cloud])
 }
 
+// Copying reports whether a copy from connection conn is still running.
+func (db *DB) Copying(ctx context.Context, conn string) (busy bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM transfers WHERE org_id = $1 AND finished_at IS NULL
+		AND status->'request'->>'source_connection' = $2)`, OrgOf(ctx), conn).Scan(&busy)
+	return busy, err
+}
+
 // ReleaseTransfers gives up runner's unfinished transfers (clean shutdown).
 func (db *DB) ReleaseTransfers(ctx context.Context, runner string) error {
 	_, err := db.pool.Exec(ctx, "UPDATE transfers SET beat = NULL WHERE runner = $1 AND finished_at IS NULL", runner)

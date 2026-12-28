@@ -517,5 +517,8 @@ const es: Record<string, string> = {
   "shared with support until {0}": "compartida con soporte hasta {0}",
   "Stop sharing": "Dejar de compartir",
   "Share with support": "Compartir con soporte",
+  "Pick photos": "Elegir fotos",
+  "Waiting for your choice in Google Photos…": "Esperando tu elección en Google Fotos…",
+  "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Solo se muestra lo que eliges. Google no incluye en la copia el lugar de la foto y reduce los vídeos.",
 };
 export default es;

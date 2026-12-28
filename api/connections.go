@@ -99,6 +99,9 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 			}
 			v.Access, v.Root, v.UsedBy = a.Level, a.Root, []string{}
 		}
+		if connections.ReadOnly(c.Kind) {
+			v.Access = pgstate.AccessRead
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
@@ -306,6 +309,12 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind = connections.GDriveOAuth
+	case "google_photos":
+		if !s.Conns.GoogleEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Google sign-in is not configured on the server")
+			return
+		}
+		kind = connections.GPhotosOAuth
 	case "dropbox":
 		if !s.Conns.DropboxEnabled() {
 			fail(w, http.StatusServiceUnavailable, "Dropbox sign-in is not configured on the server")
@@ -319,7 +328,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = connections.BoxOAuth
 	default:
-		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "dropbox" or "box"`)
+		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "google_photos", "dropbox" or "box"`)
 		return
 	}
 	u, err := s.Conns.StartSignIn(r.Context(), kind, in.Name, actorOf(r))

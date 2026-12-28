@@ -6,6 +6,7 @@ import type { Connection } from "./api";
 export const brand: Record<string, { color: string; tint: string }> = {
   onedrive_oauth: { color: "#0078d4", tint: "#e6f2fb" },
   gdrive_oauth: { color: "#1a73e8", tint: "#eef4fe" },
+  gphotos_oauth: { color: "#d9480f", tint: "#fdf0e8" },
   dropbox_oauth: { color: "#0061ff", tint: "#e8f0ff" },
   box_oauth: { color: "#0061d5", tint: "#e8f0fc" },
   s3_keys: { color: "#e07b00", tint: "#fff4e5" },
@@ -43,6 +44,14 @@ export function Mark({ kind }: { kind?: string }) {
           <path d="M9.5 8.2a5.6 5.6 0 0 1 10 2.6 3.8 3.8 0 0 1 .5 7.6H9.8z" fill="#0364b8" />
           <path d="M3.6 18.4a3.6 3.6 0 0 1 .3-7.2 5.7 5.7 0 0 1 10.5-1.4 4.6 4.6 0 0 1 6 5.4l-1.4 3.2z" fill="#1490df" />
           <path d="M3.6 18.4h16.1a3 3 0 0 0 1.2-.3L14 13.6l-6.3 2.3z" fill="#28a8ea" />
+        </g>
+      );
+    case "gphotos_oauth": // a plain picture, not Google's mark
+      return (
+        <g>
+          <rect x="1" y="3" width="22" height="18" rx="3" fill="#d9480f" />
+          <circle cx="8" cy="9" r="2.2" fill="#fff" />
+          <path d="m3.5 18.5 6-6 3.5 3.5 3-3 4.5 5.5z" fill="#fff" />
         </g>
       );
     case "gdrive_oauth":

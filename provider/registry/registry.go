@@ -81,6 +81,8 @@ func Validate(uri string) error {
 		return nil
 	case "box":
 		return nil
+	case "gphotos":
+		return nil
 	case "ftp", "sftp", "webdav":
 		if u.Host != "root" {
 			return fmt.Errorf("%s URIs start with %s://root/", u.Scheme, u.Scheme)

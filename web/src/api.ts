@@ -27,7 +27,7 @@ export interface Pair {
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "gphotos_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login";
 
 export interface Connection {
   name: string;
@@ -46,7 +46,7 @@ export interface Connection {
 export interface Access { connection: string; level: "read" | "write"; root: string }
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
-export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
+export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "google_photos" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", gphotos_oauth: "google_photos", dropbox_oauth: "dropbox", box_oauth: "box" };
 export const checkable = ({ kind: k, meta }: Pick<Connection, "kind" | "meta">) => k === "onedrive_app" || k === "ftp_login" || k === "sftp_login" || k === "webdav_login" || k in signInKind
   || (k === "s3_keys" || k === "azblob_connstr" || k === "gcs_service_account") && !!(meta.service || meta.endpoint || meta.bucket);
 
@@ -71,7 +71,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", webdav_login: "webdav://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", gphotos_oauth: "gphotos://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", webdav_login: "webdav://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -237,7 +237,7 @@ export interface SiteCard { clouds: { name: string; kind: string }[] | null; mon
 export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "gphotos_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
 
 export class Unauthorized extends Error {}
 
@@ -387,7 +387,7 @@ export const api = {
     call<{ url: string; handle: string }>("POST", "/connections/nextcloud/start", { name, address }),
   nextcloudPoll: (handle: string) => call<{ done: boolean }>("POST", "/connections/nextcloud/poll", { handle }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") =>
+  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
@@ -447,6 +447,8 @@ export const api = {
   siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
   siteEmail: (id: number, email: string) => call<void>("PUT", `/site/users/${id}/email`, { email }),
   siteSendReset: (id: number) => call<void>("POST", `/site/users/${id}/send-reset`),
+  pickStart: (name: string) => call<{ url: string }>("POST", `/connections/${encodeURIComponent(name)}/picker`),
+  picked: (name: string) => call<{ picked: boolean }>("GET", `/connections/${encodeURIComponent(name)}/picker`),
   siteCard: (id: number) => call<SiteCard>("GET", `/site/users/${id}`),
   shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
   siteSignIns: (id: number) => call<{ entries: AuditEntry[] }>("GET", `/site/users/${id}/sign-ins`),

@@ -49,6 +49,7 @@ const (
 	GCSAccount    = "gcs_service_account" // Google Cloud service account key and/or impersonation (MVP-SPEC §6)
 	DropboxOAuth  = "dropbox_oauth"       // a user's Dropbox sign-in (refresh token)
 	BoxOAuth      = "box_oauth"           // a user's Box sign-in (rotating refresh token)
+	GPhotosOAuth  = "gphotos_oauth"       // Google Photos, picked by the user; a source only
 	FTPLogin      = "ftp_login"           // FTP / FTPS server, user name and password
 	SFTPLogin     = "sftp_login"          // SFTP (SSH) server, password or private key
 	WebDAVLogin   = "webdav_login"        // WebDAV server (Nextcloud, pCloud, NAS...), user name and (app) password
@@ -65,6 +66,8 @@ func Scheme(kind string) string {
 		return "az"
 	case GDriveOAuth:
 		return "gdrive"
+	case GPhotosOAuth:
+		return "gphotos"
 	case DropboxOAuth:
 		return "dropbox"
 	case BoxOAuth:
@@ -189,6 +192,7 @@ type Manager struct {
 	AllowPrivateHosts bool
 	B2API             string // Backblaze's sign-in API ("" = Backblaze; tests use a fake)
 	logins            loginFlows
+	PhotosAPI         string // replaces Google Photos' address (tests)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -321,7 +325,7 @@ func Validate(in Input) error {
 		return validateRemote(in)
 	case WebDAVLogin:
 		return validateWebDAV(in)
-	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth:
+	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, GPhotosOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
 		return fmt.Errorf("unknown kind %q", in.Kind)
@@ -461,6 +465,8 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 			opts = append(opts, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/"))
 		}
 		return gdrive.Open(ctx, u.Host, u.Path, opts...)
+	case GPhotosOAuth:
+		return m.photos(ctx, c, sec)
 	case DropboxOAuth:
 		if m.Dropbox.ClientID == "" {
 			return nil, errors.New("Dropbox connections need CLOUDSYNC_DROPBOX_APP_KEY/SECRET on the worker")
@@ -666,6 +672,11 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 			return c, errors.New("Google sign-in is not configured on the server")
 		}
 		ts = m.refreshing(ctx, c, sec, m.googleConfig())
+	case GPhotosOAuth:
+		if m.Google.ClientID == "" {
+			return c, errors.New("Google sign-in is not configured on the server")
+		}
+		ts = m.refreshing(ctx, c, sec, m.photosConfig())
 	case DropboxOAuth:
 		if m.Dropbox.ClientID == "" {
 			return c, errors.New("Dropbox sign-in is not configured on the server")

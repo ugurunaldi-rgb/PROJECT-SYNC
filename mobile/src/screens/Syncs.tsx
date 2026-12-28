@@ -141,7 +141,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   useBack(() => { if (!adding) return false; setAdding(false); return true; }, [adding]);
   const operate = can.operate(role);
   const load = useCallback(() => api.pairs().then(setPairs, onError), [onError]);
-  const loadConns = useCallback(() => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError), [onError]);
+  const loadConns = useCallback(() => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind) && c.kind !== "gphotos_oauth")), onError), [onError]);
   useEffect(() => { load(); loadConns(); }, [load, loadConns]);
   useLive(["pairs"], load);
   useLive(["connections"], loadConns);

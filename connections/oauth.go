@@ -52,7 +52,7 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 		if !m.OAuthEnabled() {
 			return "", errors.New("Microsoft sign-in is not configured (CLOUDSYNC_MS_CLIENT_ID, CLOUDSYNC_MS_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
 		}
-	case GDriveOAuth:
+	case GDriveOAuth, GPhotosOAuth:
 		if !m.GoogleEnabled() {
 			return "", errors.New("Google sign-in is not configured (CLOUDSYNC_GOOGLE_CLIENT_ID, CLOUDSYNC_GOOGLE_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
 		}
@@ -86,7 +86,7 @@ func (m *Manager) StartReconnect(ctx context.Context, name, actor string) (strin
 		if !m.OAuthEnabled() {
 			return "", errors.New("Microsoft sign-in is not configured on the server")
 		}
-	case GDriveOAuth:
+	case GDriveOAuth, GPhotosOAuth:
 		if !m.GoogleEnabled() {
 			return "", errors.New("Google sign-in is not configured on the server")
 		}
@@ -132,14 +132,18 @@ func (m *Manager) startSignIn(ctx context.Context, kind, name, actor string, met
 		return m.dropboxConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
 			oauth2.SetAuthURLParam("token_access_type", "offline"), oauth2.SetAuthURLParam("force_reapprove", "true")), nil
 	}
-	if kind == GDriveOAuth {
-		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: GDriveOAuth, Actor: actor,
+	if kind == GDriveOAuth || kind == GPhotosOAuth {
+		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: kind, Actor: actor,
 			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
 		if err != nil {
 			return "", err
 		}
 		// offline + consent: Google returns a refresh token on every sign-in.
-		return m.googleConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.AccessTypeOffline,
+		cfg := m.googleConfig()
+		if kind == GPhotosOAuth {
+			cfg = m.photosConfig()
+		}
+		return cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.AccessTypeOffline,
 			oauth2.SetAuthURLParam("prompt", "consent select_account")), nil
 	}
 	tenant := meta["tenant_id"]
@@ -179,6 +183,8 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	switch st.Kind {
 	case GDriveOAuth:
 		cfg, idp, lookup = m.googleConfig(), "Google", m.googleAccount
+	case GPhotosOAuth: // the picker scope does not tell who signed in
+		cfg, idp, lookup = m.photosConfig(), "Google", func(context.Context, *http.Client) string { return "" }
 	case BoxOAuth:
 		cfg, idp, lookup = m.boxConfig(), "Box", func(ctx context.Context, hc *http.Client) string {
 			return box.Account(ctx, hc, boxAPI(m.BoxAPI))

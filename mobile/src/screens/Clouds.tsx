@@ -12,6 +12,7 @@ import { Badge, Button, Card, colors, H2, Muted, Notice, refreshColors } from ".
 const providers = [
   { id: "microsoft", label: "Microsoft OneDrive", kind: "onedrive_oauth", base: "OneDrive", key: "microsoft_sign_in" },
   { id: "google", label: "Google Drive", kind: "gdrive_oauth", base: "Google Drive", key: "google_sign_in" },
+  { id: "google_photos", label: "Google Photos", kind: "gphotos_oauth", base: "Google Photos", key: "google_sign_in" },
   { id: "dropbox", label: "Dropbox", kind: "dropbox_oauth", base: "Dropbox", key: "dropbox_sign_in" },
   { id: "box", label: "Box", kind: "box_oauth", base: "Box", key: "box_sign_in" },
 ] as const;

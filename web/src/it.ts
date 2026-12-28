@@ -835,6 +835,10 @@ const it: Record<keyof typeof tr, string> = {
   "Send {email} a link to choose a new password?": "Inviare a {email} un link per scegliere una nuova password?",
   "Link sent": "Link inviato",
   "Send password link": "Invia link password",
+  "Pick photos": "Scegli foto",
+  "Waiting for your choice in Google Photos…": "In attesa della tua scelta in Google Foto…",
+  "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Si vede solo ciò che scegli. Google non include il luogo della foto e riduce i video.",
+  "Google Photos (Google sign-in)": "Google Foto (accesso Google)",
 };
 
 export default it;

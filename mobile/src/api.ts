@@ -86,11 +86,11 @@ export const can = {
   manage: (r: Role) => r === "admin",
 };
 
-const browsableKinds = ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"];
+const browsableKinds = ["onedrive_oauth", "gdrive_oauth", "gphotos_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"];
 export const browsable = (k: ConnKind) => browsableKinds.includes(k);
 
 export const kindLabel: Record<string, string> = {
-  onedrive_oauth: "OneDrive", onedrive_app: "Microsoft 365", gdrive_oauth: "Google Drive", dropbox_oauth: "Dropbox", box_oauth: "Box",
+  onedrive_oauth: "OneDrive", onedrive_app: "Microsoft 365", gdrive_oauth: "Google Drive", gphotos_oauth: "Google Photos", dropbox_oauth: "Dropbox", box_oauth: "Box",
   s3_keys: "Amazon S3", s3_role: "Amazon S3", gcs_service_account: "Google Cloud Storage", azblob_connstr: "Azure Blob Storage",
   ftp_login: "FTP server", sftp_login: "SFTP server", webdav_login: "WebDAV server", encryption_key: "Encryption key",
 };
@@ -106,7 +106,7 @@ export const services: Partial<Record<string, ReturnType<typeof service>>> = {
   oracle: service("Oracle Cloud", "#c74634", "O"), alibaba: service("Alibaba Cloud OSS", "#ff6a00", "OSS"), s3_other: service("MinIO / S3", "#c72c48", "S3"),
 };
 export const connLabel = (c: Pick<Connection, "kind" | "meta">) => services[c.meta?.service]?.name ?? kindLabel[c.kind] ?? c.kind;
-export const signInKind: Record<string, "microsoft" | "google" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
+export const signInKind: Record<string, "microsoft" | "google" | "google_photos" | "dropbox" | "box"> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", gphotos_oauth: "google_photos", dropbox_oauth: "dropbox", box_oauth: "box" };
 
 export function fmtBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -211,11 +211,13 @@ export const api = {
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
   search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
+  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`, undefined, 120),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
   shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
+  pickStart: (name: string) => call<{ url: string }>("POST", `/connections/${encodeURIComponent(name)}/picker`),
+  picked: (name: string) => call<{ picked: boolean }>("GET", `/connections/${encodeURIComponent(name)}/picker`),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }, 600),

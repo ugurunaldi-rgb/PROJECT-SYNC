@@ -300,6 +300,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("POST /api/v1/connections/{name}/picker", s.need(auth.Operate, s.pickStart))
+	api.Handle("GET /api/v1/connections/{name}/picker", s.need(auth.Read, s.pickState))
 	api.Handle("POST /api/v1/files/delete", s.need(auth.Operate, s.deleteFiles))
 	api.Handle("POST /api/v1/files/folder", s.need(auth.Operate, s.makeFolder))
 	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))

@@ -23,6 +23,37 @@ export function cloudSite(c: Pick<Connection, "kind" | "meta">): string {
   return known[c.kind] ?? "";
 }
 
+// Google Photos shows only what the person picks on Google's own page.
+export function PickPhotos({ name, onPicked, onError }: { name: string; onPicked: () => void; onError: (e: unknown) => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const done = useRef(onPicked);
+  done.current = onPicked;
+  useEffect(() => {
+    if (!waiting) return;
+    const until = Date.now() + 10 * 60_000;
+    const timer = setInterval(() => {
+      api.picked(name).then((r) => {
+        if (r.picked) { setWaiting(false); done.current(); }
+        else if (Date.now() > until) setWaiting(false);
+      }, (e) => { setWaiting(false); onError(e); });
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [waiting, name, onError]);
+  const pick = () => {
+    const page = window.open("", "_blank"); // opened at once: later it would be blocked as a pop-up
+    api.pickStart(name).then((r) => {
+      if (page) { page.opener = null; page.location.href = r.url; } else window.location.assign(r.url);
+      setWaiting(true);
+    }, (e) => { page?.close(); onError(e); });
+  };
+  return (
+    <p>
+      <button type="button" onClick={pick}>{t("Pick photos")}</button>
+      <span className="muted small"> {waiting ? t("Waiting for your choice in Google Photos…") : t("Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.")}</span>
+    </p>
+  );
+}
+
 export function SiteLink({ conn }: { conn: Pick<Connection, "kind" | "meta"> }) {
   const url = cloudSite(conn);
   return url ? <a className="site-link" href={url} target="_blank" rel="noreferrer">{t("Open website")} ↗</a> : null;

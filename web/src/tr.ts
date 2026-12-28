@@ -886,4 +886,8 @@ export default {
   "Send {email} a link to choose a new password?": "{email} adresine yeni şifre belirleme bağlantısı gönderilsin mi?",
   "Link sent": "Bağlantı gönderildi",
   "Send password link": "Şifre bağlantısı gönder",
+  "Pick photos": "Fotoğraf seç",
+  "Waiting for your choice in Google Photos…": "Google Fotoğraflar'da seçiminiz bekleniyor…",
+  "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Yalnızca seçtikleriniz görünür. Google kopyaya fotoğrafın çekildiği yeri koymaz ve videoları küçültür.",
+  "Google Photos (Google sign-in)": "Google Fotoğraflar (Google ile giriş)",
 } as const;

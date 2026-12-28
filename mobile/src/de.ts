@@ -517,5 +517,8 @@ const de: Record<string, string> = {
   "shared with support until {0}": "mit dem Support geteilt bis {0}",
   "Stop sharing": "Teilen beenden",
   "Share with support": "Mit Support teilen",
+  "Pick photos": "Fotos auswählen",
+  "Waiting for your choice in Google Photos…": "Warte auf deine Auswahl in Google Fotos…",
+  "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Nur deine Auswahl wird gezeigt. Google lässt den Aufnahmeort weg und verkleinert Videos.",
 };
 export default de;

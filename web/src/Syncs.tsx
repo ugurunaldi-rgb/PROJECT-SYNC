@@ -88,10 +88,10 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
   const [notice, setNotice] = useState("");
   const load = useCallback(() => api.pairs().then(setPairs, onError), [onError]);
   useLive(["pairs"], load);
-  useLive(["connections"], () => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError));
+  useLive(["connections"], () => api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind) && c.kind !== "gphotos_oauth")), onError));
   useEffect(() => {
     load();
-    api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind))), onError);
+    api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind) && c.kind !== "gphotos_oauth")), onError);
     const id = setInterval(load, 15000);
     return () => clearInterval(id);
   }, [load, onError]);

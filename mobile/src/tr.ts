@@ -178,5 +178,8 @@ const tr: Record<string, string> = {
   "shared with support until {0}": "destek ile paylaşıldı, {0} tarihine kadar",
   "Stop sharing": "Paylaşımı durdur",
   "Share with support": "Destek ile paylaş",
+  "Pick photos": "Fotoğraf seç",
+  "Waiting for your choice in Google Photos…": "Google Fotoğraflar'da seçiminiz bekleniyor…",
+  "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Yalnızca seçtikleriniz görünür. Google kopyaya fotoğrafın çekildiği yeri koymaz ve videoları küçültür.",
 };
 export default tr;
