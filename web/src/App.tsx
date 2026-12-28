@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, can, Unauthorized, type Me, type Org } from "./api";
+import { api, can, Unauthorized, type Me, type Org, type Found } from "./api";
 import { AuthPage, MFA } from "./Login";
 import Brand from "./Brand";
 import Landing from "./Landing";
@@ -19,13 +19,14 @@ import Files from "./Files";
 import Syncs from "./Syncs";
 import Guide from "./Guide";
 import History from "./History";
+import { Search } from "./Search";
 import Site, { type SiteTab } from "./Site";
 import AllowanceBar from "./Allowance";
 import { appLang, rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { unprefixed } from "./landingText";
 
-type Tab = "files" | "clouds" | "syncs" | "history" | SiteTab | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
+type Tab = "files" | "search" | "clouds" | "syncs" | "history" | SiteTab | "org" | "pairs" | "connections" | "usage" | "users" | "audit" | "account";
 
 function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
@@ -200,7 +201,7 @@ const adminPath = "/admin";
 const legacyAdminPath = "/yonetim";
 
 // Icons for the customer app's tabs (a bottom bar on phones).
-const tabIcon: Partial<Record<Tab, string>> = { files: "📂", clouds: "☁️", syncs: "🔄", history: "🕘", account: "👤" };
+const tabIcon: Partial<Record<Tab, string>> = { files: "📂", search: "🔎", clouds: "☁️", syncs: "🔄", history: "🕘", account: "👤" };
 
 export default function App() {
   const path = usePath();
@@ -210,6 +211,7 @@ export default function App() {
   const [enrolling, setEnrolling] = useState(false); // setting up two-step verification
   const { askTerms, termsDialog } = useCloudTerms((e) => handle(e));
   const [looked, setLooked] = useState(""); // whose transfers the site panel shows
+  const [found, setFound] = useState<Found | null>(null); // picked on the Search tab, to show in Files
 
   useEffect(() => {
     api.me().then(setMe, () => setMe(null));
@@ -278,7 +280,7 @@ export default function App() {
   }
   const tabs: [Tab, Key][] = inSite ? [["site-users", "Users"], ["site-transfers", "Transfers"]]
     : inAdmin ? [["pairs", "Sync pairs"], ["connections", "Connections"], ["usage", "Usage"]]
-    : [["files", "Files"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["history", "History"], ["account", "My account"]];
+    : [["files", "Files"], ["search", "Search"], ["clouds", "My clouds"], ["syncs", "Syncs"], ["history", "History"], ["account", "My account"]];
   if (inSite && me.staff === "owner") tabs.push(["site-team", "Team"]);
   if (inAdmin && can.manage(me.role) && company) tabs.push(["users", "Users and permissions"], ["audit", "Audit log"], ["org", "Account settings"]);
   const shown = tabs.some(([id]) => id === tab) ? (tab as Tab) : tabs[0][0];
@@ -313,7 +315,8 @@ export default function App() {
         {shown === "files" && can.manage(me.role) && <AllowanceBar warn onError={handle} />}
         {(shown === "usage" || shown === "account") && can.manage(me.role) && <AllowanceBar onError={handle} />}
         {termsDialog}
-        {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} />}
+        {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} found={found} onShown={() => setFound(null)} />}
+        {shown === "search" && <Search onShow={(f) => { setFound(f); setTab("files"); }} onError={handle} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
         {shown === "history" && <History onError={handle} />}

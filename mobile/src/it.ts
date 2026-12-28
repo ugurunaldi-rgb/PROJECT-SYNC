@@ -520,5 +520,8 @@ const it: Record<string, string> = {
   "Pick photos": "Scegli foto",
   "Waiting for your choice in Google Photos…": "In attesa della tua scelta in Google Foto…",
   "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Si vede solo ciò che scegli. Google non include il luogo della foto e riduce i video.",
+  "All clouds": "Tutti i cloud",
+  "{0} did not finish in time. Try again, or search one cloud at a time.": "{0} non ha finito in tempo. Riprovi o cerchi in un solo cloud.",
+  "Search in {0}": "Cerca in {0}",
 };
 export default it;

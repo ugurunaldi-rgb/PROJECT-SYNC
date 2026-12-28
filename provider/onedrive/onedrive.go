@@ -617,7 +617,7 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 	for page := 0; u != "" && page < searchPages && len(out) < limit; page++ {
 		var col collection
 		if err := s.call(ctx, http.MethodGet, u, nil, nil, &col); err != nil {
-			return nil, err
+			return out, err // what was found before stays
 		}
 		for _, it := range col.Value {
 			if it.Folder == nil && it.File == nil || !provider.NameContains(it.Name, name) {

@@ -209,7 +209,7 @@ export const api = {
   connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: Record<string, string>) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
-  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[] }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
   startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),

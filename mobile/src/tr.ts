@@ -181,5 +181,8 @@ const tr: Record<string, string> = {
   "Pick photos": "Fotoğraf seç",
   "Waiting for your choice in Google Photos…": "Google Fotoğraflar'da seçiminiz bekleniyor…",
   "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Yalnızca seçtikleriniz görünür. Google kopyaya fotoğrafın çekildiği yeri koymaz ve videoları küçültür.",
+  "All clouds": "Tüm bulutlar",
+  "{0} did not finish in time. Try again, or search one cloud at a time.": "{0} araması zamanında bitmedi. Yeniden deneyin ya da tek bir bulutta arayın.",
+  "Search in {0}": "{0} içinde ara",
 };
 export default tr;

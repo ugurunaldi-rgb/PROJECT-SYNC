@@ -839,6 +839,11 @@ const it: Record<keyof typeof tr, string> = {
   "Waiting for your choice in Google Photos…": "In attesa della tua scelta in Google Foto…",
   "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Si vede solo ciò che scegli. Google non include il luogo della foto e riduce i video.",
   "Google Photos (Google sign-in)": "Google Foto (accesso Google)",
+  "Where to search": "Dove cercare",
+  "All clouds": "Tutti i cloud",
+  "No answer yet for {q}.": "Ancora nessuna risposta per {q}.",
+  "The search took too long. Try again, or search one cloud at a time.": "La ricerca ha impiegato troppo. Riprovi o cerchi in un solo cloud.",
+  "{clouds} did not finish in time. Try again, or search one cloud at a time.": "{clouds} non ha finito in tempo. Riprovi o cerchi in un solo cloud.",
 };
 
 export default it;

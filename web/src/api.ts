@@ -246,8 +246,10 @@ export const can = {
   manage: (r: Role) => r === "admin",
 };
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// within gives up after so many seconds: a request must not wait for ever.
+async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
+    signal: within ? AbortSignal.timeout(within * 1000) : undefined,
     method,
     credentials: "same-origin",
     headers: {
@@ -427,7 +429,7 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
-  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
   photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>

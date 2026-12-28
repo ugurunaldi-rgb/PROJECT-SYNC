@@ -19,13 +19,14 @@ import { SignIn, TwoStep } from "./src/screens/Auth";
 import { TermsGate } from "./src/extras";
 import Files from "./src/screens/Files";
 import Phone from "./src/screens/Phone";
+import Search from "./src/screens/Search";
 import Clouds from "./src/screens/Clouds";
 import Syncs from "./src/screens/Syncs";
 import Account from "./src/screens/Account";
 
-type Tab = "files" | "phone" | "clouds" | "syncs" | "account";
+type Tab = "files" | "search" | "phone" | "clouds" | "syncs" | "account";
 const tabs: [Tab, string, number][] = [
-  ["files", "Files", require("./assets/tab-files.png")], ["phone", "Phone", require("./assets/tab-phone.png")],
+  ["files", "Files", require("./assets/tab-files.png")], ["search", "Search", require("./assets/tab-search.png")], ["phone", "Phone", require("./assets/tab-phone.png")],
   ["clouds", "Clouds", require("./assets/tab-clouds.png")],
   ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["account", "Account", require("./assets/tab-account.png")],
 ];
@@ -104,6 +105,7 @@ function Main() {
       {error.includes(tx("Reconnect")) && tab !== "clouds" ? <Pressable accessibilityRole="button" onPress={() => { setError(""); setTab("clouds"); }}><Text style={[st.error, { fontWeight: "700", textDecorationLine: "underline" }]}>{tx("Reconnect")} ›</Text></Pressable> : null}
       <View style={{ flex: 1 }}>
         {tab === "files" && <Files role={me.role} onConnect={() => setTab("clouds")} onError={onError} />}
+        {tab === "search" && <Search onOpen={(x) => { setTab("files"); show({ open: { conn: x.connection, path: x.dir ? x.path : x.path.split("/").slice(0, -1).join("/") } }); }} />}
         {tab === "phone" && <Phone role={me.role} onError={onError} />}
         {tab === "clouds" && <Clouds role={me.role} onError={onError} />}
         {tab === "syncs" && <Syncs role={me.role} onError={onError} />}

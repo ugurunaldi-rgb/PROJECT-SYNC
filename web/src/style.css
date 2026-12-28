@@ -323,6 +323,9 @@ input::placeholder { color: var(--mut); opacity: .85; }
 .search form { display: flex; gap: 10px; }
 .search input { flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 10px; font-size: 16px; }
 .search form button { min-height: 48px; padding: 0 24px; border-radius: 10px; font-size: 16px; }
+.search-in { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.search-in button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 10px; background: transparent; color: inherit; border: 2px solid var(--bd2); }
+.search-in button[aria-pressed="true"] { border-color: var(--sun, #ffd02f); font-weight: 700; }
 .found > p { margin: 14px 0 6px; }
 .found ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
 .found li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--bd2); }

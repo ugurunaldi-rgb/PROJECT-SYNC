@@ -890,4 +890,9 @@ export default {
   "Waiting for your choice in Google Photos…": "Google Fotoğraflar'da seçiminiz bekleniyor…",
   "Only what you pick is shown. Google leaves the place a photo was taken out of the copy, and makes videos smaller.": "Yalnızca seçtikleriniz görünür. Google kopyaya fotoğrafın çekildiği yeri koymaz ve videoları küçültür.",
   "Google Photos (Google sign-in)": "Google Fotoğraflar (Google ile giriş)",
+  "Where to search": "Nerede aransın",
+  "All clouds": "Tüm bulutlar",
+  "No answer yet for {q}.": "{q} için henüz yanıt yok.",
+  "The search took too long. Try again, or search one cloud at a time.": "Arama çok uzun sürdü. Yeniden deneyin ya da tek bir bulutta arayın.",
+  "{clouds} did not finish in time. Try again, or search one cloud at a time.": "{clouds} araması zamanında bitmedi. Yeniden deneyin ya da tek bir bulutta arayın.",
 } as const;

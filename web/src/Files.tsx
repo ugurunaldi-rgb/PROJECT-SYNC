@@ -135,7 +135,7 @@ const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { u
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);
 
-export default function Files({ role, onError, onConnect }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "dropbox") => void }) {
+export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState({ src: "", dst: "" }); // the cloud shown on each side
@@ -385,6 +385,9 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     setSel({ conn: f.connection, paths: new Set([f.path]) });
     document.querySelector(".sides")?.scrollIntoView({ block: "start" });
   };
+  useEffect(() => { // picked on the Search tab: shown once the clouds are known
+    if (found && conns) { choose(found); onShown?.(); }
+  }, [found, conns]);
   // targetsFor adds the kept second target to the one chosen now.
   const targetsFor = (to: Loc) => (also && keyOf(also.conn, also.path) !== keyOf(to.conn, to.path) ? [also, to] : [to]);
   // send starts one transfer per target; they run side by side.
@@ -655,7 +658,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}
       <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, [{ conn: x.request.destination_connection, path: x.request.destination_path }])} running />
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
-      {conns.length > 0 && <Search brandOf={brandOf} canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
+      {conns.length > 0 && <Search canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
       {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} brandOf={brandOf} onError={onError}
         onCopy={(conn, paths, to) => send({ conn, items: paths.map((path) => ({ path, dir: false })) }, [to])} />}
