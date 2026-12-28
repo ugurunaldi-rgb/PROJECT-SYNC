@@ -82,6 +82,8 @@ type Server struct {
 	// refused.
 	PublicURL string
 	SendReset func(to, link, lang string) error
+	// SendMoved tells the old address that the account has a new one.
+	SendMoved func(old, email string) error
 	hub       hub
 }
 
