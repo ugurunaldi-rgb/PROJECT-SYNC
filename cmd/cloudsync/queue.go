@@ -310,7 +310,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
 			}
-			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
+			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Limits: conns.Limits, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
 				MaxRunning: func(org int64) int {
 					if org == pgstate.DefaultOrg {
 						return 0

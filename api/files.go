@@ -115,9 +115,11 @@ func (s *Server) startTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Org = pgstate.OrgOf(r.Context())
-	if _, ok := s.allowed(w, r, in.DstConn, in.DstPath, pgstate.AccessWrite); !ok {
+	a, ok := s.allowed(w, r, in.DstConn, in.DstPath, pgstate.AccessWrite)
+	if !ok {
 		return
 	}
+	in.HideSpace = a.Root != ""
 	for _, it := range in.Items {
 		if _, ok := s.allowed(w, r, in.SrcConn, it.Path, pgstate.AccessRead); !ok {
 			return
@@ -198,6 +200,35 @@ func (s *Server) space(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 	default:
 		writeJSON(w, 200, map[string]any{"known": known, "used": sp.Used, "total": sp.Total})
+	}
+}
+
+// limits tells what a connection accepts, to warn before an upload.
+func (s *Server) limits(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	name := r.PathValue("name")
+	a, ok, err := s.right(r, name)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !ok {
+		fail(w, http.StatusForbidden, errNoAccess.Error())
+		return
+	}
+	l, err := s.Conns.Limits(r.Context(), name)
+	switch {
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		if a.Root != "" { // only that folder is theirs to know about
+			l.Free, l.FreeKnown = 0, false
+		}
+		writeJSON(w, 200, l)
 	}
 }
 

@@ -53,6 +53,13 @@ type Request struct {
 	// "skip", "overwrite" or "both".
 	Each map[string]string `json:"each,omitempty"`
 	Mail *bool             `json:"mail,omitempty"` // mail at the end; nil = as before (yes)
+	// Check holds the transfer, copying nothing, if the destination would not
+	// take all of it (state Held, Status.Problems).
+	Check bool `json:"check,omitempty"`
+	// Split sends files larger than the destination accepts in pieces.
+	Split bool `json:"split,omitempty"`
+	// HideSpace: the person may not learn how full the destination account is.
+	HideSpace bool `json:"-"`
 }
 
 // States of a transfer.
@@ -80,6 +87,9 @@ type Status struct {
 	// Names are the files that were copied, the first maxNames of them.
 	Names    []string   `json:"names,omitempty"`
 	Errors   []string   `json:"errors,omitempty"`
+	// Problems are the first of ProblemCount things the destination would not take.
+	Problems     []Problem `json:"problems,omitempty"`
+	ProblemCount int       `json:"problem_count,omitempty"`
 	Started  time.Time  `json:"started"`
 	Finished *time.Time `json:"finished,omitempty"`
 }
@@ -93,6 +103,8 @@ type Manager struct {
 	Workers int          // parallel files per transfer (default 8, at most bigFiles big ones)
 	Keep    int          // finished transfers remembered (default 50)
 	Slots   *slots.Slots // files copied at one time by all transfers together; nil = no limit
+	// Limits tells what connection conn accepts; may be nil.
+	Limits func(ctx context.Context, conn string) (Limits, error)
 	// Meter records what a finished transfer moved (billing); may be nil.
 	Meter func(ctx context.Context, bytes, files int64) error
 	Logf  func(format string, args ...any)
@@ -186,6 +198,9 @@ func validate(r Request) error {
 		return bad("nothing to transfer")
 	case len(r.Items) > 1000:
 		return bad("at most 1000 items per transfer")
+	}
+	if r.Move && r.Split {
+		return bad("a move cannot be sent in pieces; copy instead")
 	}
 	if r.Conflict != "" && r.Conflict != "both" && r.Conflict != "skip" && r.Conflict != "overwrite" {
 		return bad("conflict: both, skip, overwrite or nothing")
@@ -364,7 +379,7 @@ func (m *Manager) alreadyRunning(r Request, by string) *job {
 		o := st.Request
 		if st.Finished == nil && !j.canceled.Load() && st.By == by && o.Org == r.Org && o.SrcConn == r.SrcConn && o.DstConn == r.DstConn &&
 			strings.Trim(o.DstPath, "/") == strings.Trim(r.DstPath, "/") && o.Move == r.Move && o.Conflict == r.Conflict &&
-			slices.Equal(o.Items, r.Items) && maps.Equal(o.Each, r.Each) {
+			o.Split == r.Split && slices.Equal(o.Items, r.Items) && maps.Equal(o.Each, r.Each) {
 			return j
 		}
 	}
@@ -479,16 +494,62 @@ type file struct {
 	dstKey  string
 	size    int64
 	display string
+	part    *partOf // nil = the whole file
 }
 
 // run copies j's files. dst is nil for a resumed transfer: it is opened here.
 func (m *Manager) run(ctx context.Context, j *job, dst provider.Provider, dstRel string) {
 	files, dst, err := m.prepare(ctx, j, dst, dstRel)
+	held := false
 	if err == nil {
+		files, held, err = m.fit(ctx, j, dst, files)
+	}
+	if err == nil && !held {
 		j.update(func(s *Status) { s.State = Copying })
 		m.copyAll(ctx, j, dst, files)
 	}
 	m.finish(ctx, j, err)
+}
+
+// fit holds the transfer (when asked to check first), cuts large files into
+// pieces (when asked to) or leaves out the ones that cannot be taken.
+func (m *Manager) fit(ctx context.Context, j *job, dst provider.Provider, files []file) ([]file, bool, error) {
+	r := j.st.Request
+	if m.Limits == nil {
+		return files, false, nil
+	}
+	l, err := m.Limits(ctx, r.DstConn)
+	if err != nil { // the copy itself will say what is wrong
+		m.logErr("limits", err)
+		return files, false, nil
+	}
+	if r.HideSpace {
+		l.FreeKnown = false
+	}
+	if r.Check && !j.resumed {
+		if problems, n := check(files, l); n > 0 {
+			j.update(func(s *Status) { s.State, s.Problems, s.ProblemCount = Held, problems, n })
+			return nil, true, nil
+		}
+	}
+	if l.MaxFile <= 0 {
+		return files, false, nil
+	}
+	if r.Split {
+		if files, err = split(ctx, dst, files, l.MaxFile, r.Conflict == "both" && !j.resumed, r.Conflict); err != nil {
+			return nil, false, err
+		}
+		j.update(func(s *Status) { s.Files = int64(len(files)) })
+		return files, false, nil
+	}
+	// Not worth sending: the cloud would refuse it at the end.
+	return slices.DeleteFunc(files, func(f file) bool {
+		if f.size <= l.MaxFile {
+			return false
+		}
+		j.fail(f.display, fmt.Errorf("larger than the %d bytes this cloud accepts for one file", l.MaxFile))
+		return true
+	}), false, nil
 }
 
 // prepare lists what to copy. A resumed transfer often starts while the
@@ -535,6 +596,8 @@ func (m *Manager) finish(ctx context.Context, j *job, err error) {
 	case err != nil:
 		state = Failed
 		j.fail("", err)
+	case st.State == Held:
+		state = Held
 	case len(st.Errors) > 0 || st.FilesDone+st.Skipped < st.Files:
 		state = Partial
 	}
@@ -699,7 +762,9 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 	if v, ok := j.st.Request.Each[f.display]; ok {
 		conflict = v
 	}
-	if j.st.Request.Move || conflict == "overwrite" {
+	if f.part != nil {
+		before = f.part.whole
+	} else if j.st.Request.Move || conflict == "overwrite" {
 		if before, err = f.src.Stat(ctx, f.srcKey); err != nil {
 			return false, err
 		}
@@ -711,7 +776,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		if serr != nil && !isNotFound(serr) {
 			return false, serr
 		}
-		if serr == nil && sameFile(before, there) {
+		if serr == nil && f.part == nil && sameFile(before, there) {
 			return true, nil // one account connected twice: nothing to do, and nothing to remove
 		}
 	case "skip":
@@ -722,6 +787,20 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		key = f.dstKey
 	default:
+		if f.part != nil { // split chose the names: they belong together
+			key = f.dstKey
+			o, serr := dst.Stat(ctx, key)
+			switch {
+			case isNotFound(serr):
+			case serr != nil:
+				return false, serr
+			case o.Size == f.size:
+				return true, nil
+			default:
+				return false, errors.New("a different file of this name appeared at the destination")
+			}
+			break
+		}
 		if key, same, err = m.keyFor(ctx, j, dst, f, conflict == "both"); err != nil || same {
 			return same, err
 		}
@@ -744,16 +823,26 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		var rc io.ReadCloser
 		var o provider.Object
-		rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
+		if f.part != nil {
+			rc, o, err = f.src.Get(ctx, f.srcKey, &provider.Range{Offset: f.part.offset, Length: f.size})
+		} else {
+			rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
+		}
 		if err == nil {
 			size := f.size
-			if o.Size >= 0 && o.Size != size {
+			if f.part == nil && o.Size >= 0 && o.Size != size {
 				size = o.Size
 			}
 			c := &counter{r: rc, n: &j.bytes}
 			var put provider.Object
 			put, err = dst.Put(ctx, key, c, provider.PutMeta{Size: size})
 			rc.Close()
+			if err == nil && f.part != nil { // pieces of two versions would not join
+				var now provider.Object
+				if now, err = f.src.Stat(ctx, f.srcKey); err == nil && changed(before, now) {
+					err = errors.New("the original was changed while it was being copied")
+				}
+			}
 			if err == nil && size >= 0 && put.Size >= 0 && put.Size != size {
 				err = fmt.Errorf("size mismatch after upload: %d != %d", put.Size, size)
 			}

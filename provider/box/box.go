@@ -630,3 +630,12 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	}
 	return provider.Space{Used: u.Used, Total: u.Amount}, nil
 }
+
+// MaxUpload is the largest file the user's Box plan accepts.
+func (s *Store) MaxUpload(ctx context.Context) (int64, error) {
+	var u struct {
+		Max int64 `json:"max_upload_size"`
+	}
+	err := s.call(ctx, http.MethodGet, s.API+"/users/me?fields=max_upload_size", nil, nil, &u)
+	return u.Max, err
+}

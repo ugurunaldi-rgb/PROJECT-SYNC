@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -74,6 +75,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	size := r.ContentLength
 	if size < 0 {
 		size = -1
+	}
+	if l, err := s.Conns.Limits(r.Context(), conn); err == nil && l.MaxFile > 0 && size > l.MaxFile {
+		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("this cloud accepts files up to %d bytes", l.MaxFile))
+		return
 	}
 	cr := &countingReader{r: r.Body}
 	o, err := dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})

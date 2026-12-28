@@ -327,3 +327,69 @@ func TestSameRequestWhileRunning(t *testing.T) {
 		t.Fatal("a finished transfer can be asked for again")
 	}
 }
+
+// A transfer asked to check first copies nothing when something would not fit,
+// and says what; asked to split, it sends pieces that join back to the file.
+func TestCheckAndSplit(t *testing.T) {
+	m, c, _ := setup()
+	m.Limits = func(context.Context, string) (Limits, error) {
+		return Limits{MaxFile: 4, Free: 100, FreeKnown: true}, nil
+	}
+	put(t, c["a"], "d/big.bin", "0123456789")
+	put(t, c["a"], "d/small", "ab")
+	run := func(r Request) Status {
+		t.Helper()
+		r.SrcConn, r.DstConn, r.Items = "a", "b", []Item{{Path: "d", Dir: true}}
+		st, err := m.Start(context.Background(), r, "u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wait(t, m, st.ID)
+	}
+	st := run(Request{Check: true})
+	if st.State != Held || st.ProblemCount != 1 || st.Problems[0].Kind != "file_too_big" || st.Problems[0].Path != "d/big.bin" || st.FilesDone != 0 {
+		t.Fatalf("held = %+v", st)
+	}
+	if _, err := c["b"].Stat(context.Background(), "d/small"); err == nil {
+		t.Fatal("a held transfer copied a file")
+	}
+	st = run(Request{}) // without the large one
+	if st.State != Partial || st.FilesDone != 1 {
+		t.Fatalf("skip = %+v", st)
+	}
+	joined := func(name string) (s string) {
+		for i := 1; i <= 3; i++ {
+			s += read(t, c["b"], PartName(name, i))
+		}
+		return s
+	}
+	st = run(Request{Split: true})
+	if st.State != Done || st.FilesDone+st.Skipped != 4 || joined("d/big.bin") != "0123456789" {
+		t.Fatalf("split = %+v", st)
+	}
+	if st = run(Request{Split: true}); st.State != Done || st.Skipped != 4 {
+		t.Fatalf("again = %+v", st) // the pieces are already there
+	}
+	put(t, c["a"], "d/big.bin", "abcdefghijk") // another size: a set of its own
+	if st = run(Request{Split: true}); st.State != Done || joined("d/big (2).bin") != "abcdefghijk" || joined("d/big.bin") != "0123456789" {
+		t.Fatalf("second set = %+v", st)
+	}
+	if _, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", Items: []Item{{Path: "d", Dir: true}}, Move: true, Split: true}, "u"); err == nil {
+		t.Fatal("a move in pieces must be refused")
+	}
+}
+
+func TestCheckLimits(t *testing.T) {
+	f := []file{{dstKey: "a/b/" + strings.Repeat("ç", 6), display: "x", size: 3}}
+	got, n := check(f, Limits{MaxName: 5, MaxPath: 20, MaxDepth: 1, FreeKnown: true, Free: 2})
+	var kinds []string
+	for _, p := range got {
+		kinds = append(kinds, p.Kind)
+	}
+	if n != 3 || !slices.Equal(kinds, []string{"name_too_long", "too_deep", "no_space"}) {
+		t.Fatalf("problems = %v (%d)", kinds, n)
+	}
+	if _, n := check(f, Limits{MaxName: 6, InBytes: true}); n != 1 {
+		t.Fatal("in bytes the name is twice as long")
+	}
+}

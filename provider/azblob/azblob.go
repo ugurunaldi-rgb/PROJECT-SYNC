@@ -214,8 +214,10 @@ func (s *Store) Put(ctx context.Context, path string, r io.Reader, meta provider
 		hdr.BlobContentType = &meta.ContentType
 	}
 	bc := s.blob(path)
+	// A blob has at most 50,000 blocks: with the default 1 MiB a file over
+	// about 48 GiB would fail at its end.
 	up, err := bc.UploadStream(ctx, io.TeeReader(r, h), &blockblob.UploadStreamOptions{
-		HTTPHeaders: &hdr, AccessConditions: ifMatch(meta.IfMatch)})
+		BlockSize: max(1<<20, meta.Size/49_000+1), HTTPHeaders: &hdr, AccessConditions: ifMatch(meta.IfMatch)})
 	if err != nil {
 		return provider.Object{}, mapErr(err)
 	}

@@ -89,7 +89,7 @@ type rt func(*http.Request) (*http.Response, error)
 func (f rt) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func (s *Store) Capabilities() provider.Caps {
-	return provider.Caps{Delta: true, Hashes: []provider.HashType{HashContent}, MaxObjectSize: 350 << 30,
+	return provider.Caps{Delta: true, Hashes: []provider.HashType{HashContent}, MaxObjectSize: 1<<41 - 1<<22,
 		ServerSideCopy: true, ConditionalPut: true, ReportsModTime: true}
 }
 
