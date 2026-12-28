@@ -502,5 +502,6 @@ const de: Record<string, string> = {
   "Move {0} left": "{0} nach links",
   "Move {0} right": "{0} nach rechts",
   "Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.": "Deine Kontoeinstellungen verlangen es, daher kann es hier nicht ausgeschaltet werden. Ein Admin kann das auf der Website unter Kontoeinstellungen ändern.",
+  "Started, checking…": "Gestartet, wird geprüft…", "Already running": "Läuft bereits", "This copy is already running. You can follow it at the top.": "Dieser Kopiervorgang läuft bereits. Du kannst ihn oben verfolgen.",
 };
 export default de;

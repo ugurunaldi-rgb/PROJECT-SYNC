@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -310,6 +311,12 @@ func (m *Manager) Start(ctx context.Context, r Request, by string) (Status, erro
 		cancel()
 		return Status{}, ErrStopping
 	}
+	if same := m.alreadyRunning(r, by); same != nil {
+		st := same.snapshot()
+		m.mu.Unlock()
+		cancel()
+		return st, nil
+	}
 	if m.MaxRunning != nil {
 		if limit := m.MaxRunning(r.Org); limit > 0 && m.running(r.Org) >= limit {
 			m.mu.Unlock()
@@ -346,6 +353,22 @@ func (m *Manager) forget(j *job) {
 			return
 		}
 	}
+}
+
+// alreadyRunning returns by's unfinished transfer that asks for exactly what r
+// asks for, or nil: a second tap or a repeated request must not copy twice (the
+// second copy would only add " (2)" files). Callers hold m.mu.
+func (m *Manager) alreadyRunning(r Request, by string) *job {
+	for _, j := range m.jobs {
+		st := j.snapshot()
+		o := st.Request
+		if st.Finished == nil && !j.canceled.Load() && st.By == by && o.Org == r.Org && o.SrcConn == r.SrcConn && o.DstConn == r.DstConn &&
+			strings.Trim(o.DstPath, "/") == strings.Trim(r.DstPath, "/") && o.Move == r.Move && o.Conflict == r.Conflict &&
+			slices.Equal(o.Items, r.Items) && maps.Equal(o.Each, r.Each) {
+			return j
+		}
+	}
+	return nil
 }
 
 // running counts org's unfinished transfers. Callers hold m.mu.

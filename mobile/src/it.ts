@@ -502,5 +502,6 @@ const it: Record<string, string> = {
   "Move {0} left": "Sposta {0} a sinistra",
   "Move {0} right": "Sposta {0} a destra",
   "Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.": "Le impostazioni del tuo account lo richiedono, quindi non si può disattivare qui. Un amministratore può cambiarlo sul sito, nelle Impostazioni account.",
+  "Started, checking…": "Avviato, controllo in corso…", "Already running": "Già in corso", "This copy is already running. You can follow it at the top.": "Questa copia è già in corso. Puoi seguirla in alto.",
 };
 export default it;

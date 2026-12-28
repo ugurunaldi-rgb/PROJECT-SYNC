@@ -4,7 +4,7 @@ import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
@@ -21,6 +21,7 @@ import NewFolder from "../NewFolder";
 import Tools, { ShareSheet } from "../Tools";
 import { inOrder, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool } from "../pool";
+import { give, take, useStarting } from "../starting";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
 // The Files screen has two sides, as on the website: the cloud files come from
@@ -212,6 +213,7 @@ const dragging: boolean = false;
 
 export default function Files({ role, onConnect, onError }: { role: Role; onConnect: () => void; onError: (e: unknown) => void }) {
   const operate = can.operate(role);
+  const tall = useWindowDimensions().height;
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState<{ from: Loc; to: Loc | null }>({ from: { conn: "", path: "" }, to: null });
   // 23: what is ticked stays ticked from folder to folder, within one cloud.
@@ -226,7 +228,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const [searching, setSearching] = useState(false);
   const [drag, setDrag] = useState(false);
   const [over, setOver] = useState(false); // the dragged files are above "To here"
-  const [starting, setStarting] = useState(false);
+  const starting = useStarting();
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [upload, setUpload] = useState<{ name: string; pct: number } | null>(null);
   const list = useRef<FlatList<Entry>>(null);
@@ -318,16 +320,18 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // A second place goes away when its cloud does, or becomes the source's.
   useEffect(() => { if (also && conns && (also.conn === from.conn || !conns.some((c) => c.name === also.conn))) setAlso(null); }, [also, conns, from.conn]);
 
-  const busy = useRef(false); // a second tap can come before the button is drawn as busy
   const [mail, setMail] = useState(false); // 20: off until asked for
   const [mailChosen, setMailChosen] = useState(false); // a choice made under Account
   useEffect(() => { api.me().then((m) => setMailChosen(!!m.mail_tell), () => undefined); }, []);
   // 38: names already taken at the destination are asked about, when the
   // server can do what is chosen.
   const move = async (options: TransferOptions = {}) => {
-    if (!to || busy.current) return;
-    busy.current = true;
-    setStarting(true);
+    if (!to || !take()) return;
+    await start(options);
+  };
+  // start is called with the lock taken and gives it back.
+  const start = async (options: TransferOptions) => {
+    if (!to) return give();
     let started = 0;
     try {
       for (const l of targets) {
@@ -340,23 +344,31 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } catch (e) {
       if (started) { setTicked(new Map()); await poll(); }
       onError(started ? new Error(tx("The copy to {0} is running. The second one did not start: {1}", [targets[0].conn, (e as Error).message])) : e);
-    } finally { busy.current = false; setStarting(false); }
+    } finally { give(); }
   };
+  // The same items to the same place while the first copy still runs would
+  // only make " (2)" files.
+  const twice = () => targets.some((l) => running.some((t) => t.request.source_connection === from.conn && t.request.destination_connection === l.conn && t.request.destination_path === l.path
+    && t.request.items.length === picked.length && picked.every((e) => t.request.items.some((i) => i.path === e.path))));
 
   const [clash, setClash] = useState<{ names: string[]; options: TransferOptions } | null>(null);
   const ask = async (options: TransferOptions = {}) => {
-    if (!to || busy.current) return;
-    busy.current = true;
-    setStarting(true);
+    if (!to) return;
+    if (twice()) return Alert.alert(tx("Already running"), tx("This copy is already running. You can follow it at the top."));
+    if (!take()) return;
     const taken = new Set<string>();
     try {
       for (const l of targets) { // "Replace" acts on every target, so each is looked at
+        // Listing everything under a folder takes long. A name can only be
+        // taken inside an item whose own name is already there, so one look at
+        // the destination folder usually answers it.
+        const there = new Set((await api.browse(l.conn, l.path)).entries.map((e) => e.name.toLowerCase()));
+        if (!picked.some((e) => there.has(e.name.toLowerCase()))) continue;
         for (const n of (await api.clashes(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path)).names) taken.add(n);
       }
-    } catch (e) { busy.current = false; setStarting(false); onError(e); return; } // never copy without asking
-    busy.current = false;
-    setStarting(false);
-    if (!taken.size) return move(options);
+    } catch (e) { give(); onError(e); return; } // never copy without asking
+    if (!taken.size) return start(options);
+    give();
     setClash({ names: [...taken], options });
   };
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [
@@ -385,9 +397,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const members = poolable.filter((c) => c.name !== from.conn);
   const keepPool = (v: boolean) => { setPool(v); SecureStore.setItemAsync("pool", v ? "1" : "").catch(onError); };
   const sendPooled = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    setStarting(true);
+    if (!take()) return;
     try {
       const items = await Promise.all(picked.map(async (e) => {
         if (!e.dir) return { path: e.path, dir: false, bytes: e.size };
@@ -405,7 +415,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       if (left.length) onError(new Error(tx("Not sent, no cloud has room or the size could not be measured: {0}", [left.map((i) => i.path.split("/").pop()).join(", ")])));
       setTicked(new Map());
       await poll();
-    } catch (e) { onError(e); } finally { busy.current = false; setStarting(false); }
+    } catch (e) { onError(e); } finally { give(); }
   };
 
   // Automatic backup: a nightly one-way sync of the ticked folder into the
@@ -433,7 +443,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // where it stopped.
   const resume = (t: Transfer, fresh?: boolean) => {
     const r = t.request;
-    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail }).then(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); poll(); }, onError);
+    if (!take()) return;
+    api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: fresh ? "overwrite" : r.conflict, each: fresh ? undefined : r.each, mail: r.mail }).then(async () => { list.current?.scrollToOffset({ offset: 0, animated: true }); await poll(); }, onError).finally(give);
   };
 
   // Press and hold a row, then drag it down onto "To here".
@@ -587,7 +598,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <View style={{ paddingHorizontal: 16 }}><Button small kind="secondary" title={tx("Search all clouds")} onPress={() => setSearching(true)} /></View>
               <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} />
               <View>
-                <View style={st.head}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
+                <View style={[st.head, { flexWrap: "wrap" }]}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
                 <View style={[st.head, { flexWrap: "wrap", gap: 16 }]}>
                   {!!spaces.spaces[from.conn] && <Muted style={{ fontSize: 13 }}>{spaces.spaces[from.conn]!.text}</Muted>}
                   <SiteLink conn={cur} />
@@ -636,12 +647,15 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={1} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={1} ellipsize="middle" busyTitle={tx("Started, checking…")} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
       {operate && (
-        <View ref={drop} collapsable={false} style={[st.target, count > 0 && { paddingTop: 36 }, over && st.over]}>
+        // Never more than this much of the screen: the options scroll, so that
+        // the files and the Copy button stay in view on a small phone or with large text.
+        <View ref={drop} collapsable={false} style={[st.targetBox, { maxHeight: tall * 0.36 }, over && st.over]}>
+        <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
           <Text style={st.sideLabel}>{tx("To here")}</Text>
           {to ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("To {0}, {1}. Change", [to.conn, to.path || tx("Home")])} onPress={() => setChoosing("to")} style={({ pressed }) => [ui.row, pressed && ui.pressed]}>
@@ -672,6 +686,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {folder !== null && ready && !also && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
           {!also && (pool || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
+        </ScrollView>
         </View>
       )}
       {choosing && to && <Target conns={conns.filter((c) => c.access !== "read" && (choosing === "to" || c.name !== from.conn))} at={choosing === "also" ? also ?? target(conns.filter((c) => c.name !== to.conn), from.conn) ?? to : to} onClose={() => setChoosing(false)}
@@ -702,7 +717,7 @@ const st = StyleSheet.create({
   source: { backgroundColor: colors.card, paddingTop: 14, paddingBottom: 8, gap: 8 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4 },
   fill: { backgroundColor: colors.card },
-  orders: { flexDirection: "row", gap: 18, paddingHorizontal: 16, paddingVertical: 8 },
+  orders: { flexDirection: "row", flexWrap: "wrap", gap: 18, paddingHorizontal: 16, paddingVertical: 8 },
   order: { color: colors.muted, fontSize: 14, fontWeight: "600" },
   orderOn: { color: colors.sun },
   sourceEnd: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 },
@@ -719,7 +734,8 @@ const st = StyleSheet.create({
   over: { borderWidth: 3, borderColor: colors.sun },
   ghost: { position: "absolute", left: 0, top: 0, width: 140, backgroundColor: colors.sun, borderRadius: 10, padding: 10 },
   ghostText: { color: colors.bg, fontWeight: "700", textAlign: "center" },
-  target: { backgroundColor: colors.blue, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 8 },
+  targetBox: { backgroundColor: colors.blue, flexShrink: 0 },
+  target: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 8 },
   toName: { color: colors.ink, fontSize: 18, fontWeight: "700" },
   small: { color: colors.ink, fontSize: 13, lineHeight: 18 },
   under: { textDecorationLine: "underline" },

@@ -29,15 +29,16 @@ export function PrivacyNote({ style }: { style?: StyleProp<TextStyle> }) {
 }
 
 type Kind = "primary" | "secondary" | "danger";
-export function Button({ title, onPress, kind = "primary", disabled, busy, small, lines, icon, style }: {
-  title: string; onPress: () => void; kind?: Kind; disabled?: boolean; busy?: boolean; small?: boolean; lines?: number; icon?: ImageSourcePropType; style?: StyleProp<ViewStyle>;
+export function Button({ title, onPress, kind = "primary", disabled, busy, busyTitle, small, lines, ellipsize, icon, style }: {
+  title: string; onPress: () => void; kind?: Kind; disabled?: boolean; busy?: boolean; busyTitle?: string; small?: boolean; lines?: number; ellipsize?: "middle" | "tail"; icon?: ImageSourcePropType; style?: StyleProp<ViewStyle>;
 }) {
   const ink = { primary: colors.bg, secondary: colors.ink, danger: colors.err }[kind];
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }} onPress={onPress} disabled={disabled || busy}
       style={({ pressed }) => [s.btn, small && s.btnSmall, kind === "primary" ? s.primary : s.outline, (disabled || busy) && (kind === "primary" ? s.primaryOff : s.disabled), pressed && s.pressed, style]}>
       {icon && !busy && <Image source={icon} style={s.btnIcon} />}
-      {busy ? <ActivityIndicator color={ink} /> : <Text numberOfLines={lines} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{typeof title === "string" ? tx(title) : title}</Text>}
+      {busy && <ActivityIndicator color={ink} />}
+      {(!busy || !!busyTitle) && <Text numberOfLines={busy ? 1 : lines} ellipsizeMode={ellipsize} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{busy ? busyTitle : tx(title)}</Text>}
     </Pressable>
   );
 }
@@ -91,7 +92,7 @@ export const s = StyleSheet.create({
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.8 },
   btnIcon: { width: 20, height: 20 },
-  btnText: { fontWeight: "700", fontSize: 16 },
+  btnText: { fontWeight: "700", fontSize: 16, flexShrink: 1, textAlign: "center" },
   btnTextSmall: { fontSize: 14, fontWeight: "600" },
   badge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 2, borderRadius: 10, fontSize: 12, fontWeight: "600", overflow: "hidden" },
   error: { color: colors.err, fontSize: 14, lineHeight: 20 },

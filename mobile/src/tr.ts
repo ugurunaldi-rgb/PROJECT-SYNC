@@ -163,5 +163,6 @@ const tr: Record<string, string> = {
   "Move {0} left": "{0} sola al",
   "Move {0} right": "{0} sağa al",
   "Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.": "Hesap ayarlarınız bunu zorunlu tutuyor, bu yüzden buradan kapatılamıyor. Bir yönetici bunu web sitesinde Hesap ayarları altında değiştirebilir.",
+  "Started, checking…": "Başladı, kontrol ediliyor…", "Already running": "Zaten çalışıyor", "This copy is already running. You can follow it at the top.": "Bu kopya zaten çalışıyor. Yukarıdan izleyebilirsiniz.",
 };
 export default tr;

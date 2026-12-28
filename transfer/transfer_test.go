@@ -3,6 +3,7 @@ package transfer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -185,8 +186,10 @@ func TestMaxRunningPerTenant(t *testing.T) {
 		}
 		return 1
 	}
+	n := 0 // each asks for another folder: the same request would get the running one
 	start := func(org int64) (Status, error) {
-		return m.Start(context.Background(), Request{SrcConn: "a", Items: []Item{{Path: "x"}}, DstConn: "b", Org: org}, "u")
+		n++
+		return m.Start(context.Background(), Request{SrcConn: "a", Items: []Item{{Path: "x"}}, DstConn: "b", DstPath: fmt.Sprint(n), Org: org}, "u")
 	}
 	first, err := start(2)
 	if err != nil {
@@ -289,5 +292,38 @@ func TestRefusedNamesLeftOut(t *testing.T) {
 	}
 	if got := read(t, c["a"], "Docs/Thumbs.db"); got != "cache" {
 		t.Fatalf("left behind: %q", got)
+	}
+}
+
+// A second tap or a repeated request while the copy runs gets the running
+// transfer back; anything else asked for is a transfer of its own.
+func TestSameRequestWhileRunning(t *testing.T) {
+	m, c, _ := setup()
+	m.Meter = nil
+	put(t, c["a"], "x", "xx")
+	s := stuck{c["a"], make(chan struct{})}
+	c["a"] = s
+	start := func(by, to string) Status {
+		t.Helper()
+		st, err := m.Start(context.Background(), Request{SrcConn: "a", Items: []Item{{Path: "x"}}, DstConn: "b", DstPath: to}, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	first := start("u", "f")
+	if again := start("u", "/f/"); again.ID != first.ID {
+		t.Fatal("the same request started a second transfer")
+	}
+	other, user := start("u", "g"), start("v", "f")
+	if other.ID == first.ID || user.ID == first.ID {
+		t.Fatal("another folder or person must get their own transfer")
+	}
+	close(s.free)
+	wait(t, m, first.ID)
+	wait(t, m, other.ID)
+	wait(t, m, user.ID)
+	if after := start("u", "f"); after.ID == first.ID {
+		t.Fatal("a finished transfer can be asked for again")
 	}
 }
