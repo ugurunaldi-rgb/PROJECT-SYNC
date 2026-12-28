@@ -7,7 +7,9 @@ import { locale, t, tServer, type Key } from "./i18n";
 
 // The record of what was moved: which files, from where to where, when. A
 // signed-in person sees their own. With "site" it is everybody's, for the
-// site's own team (Site.tsx).
+// site's own team (Site.tsx), which gets no names unless the owner shared them.
+
+export const ref = (x: LogEntry) => x.id.slice(0, 8);
 
 const kindLabel: Record<LogEntry["kind"], Key> = { copy: "Transfer", upload: "Uploaded", download: "Downloaded", sync: "Sync" };
 const place = (conn: string, path = "") => [conn, ...path.split("/")].filter(Boolean).join(" / ");
@@ -18,6 +20,7 @@ const names = (x: LogEntry) => x.request.items.map((i) => i.path.split("/").pop(
 // Names shows the first files; the rest unfolds.
 function Names({ x }: { x: LogEntry }) {
   const all = names(x), few = 3;
+  if (all.length === 0) return <strong>{t("{n} files", { n: x.files.toLocaleString(locale()) })}</strong>;
   const total = Math.max(x.kind === "sync" ? x.files_done : 0, all.length);
   if (total <= few) return <strong title={x.request.items.map((i) => i.path).join("\n")}>{all.join(", ")}</strong>;
   return (
@@ -56,6 +59,11 @@ export default function History({ site, onError }: { site?: { user: string; onUs
       setBusy(false);
     }
   };
+  const share = (x: LogEntry) => {
+    const on = !x.shared_until;
+    if (on && !window.confirm(t("Share operation {ref} with support? For 3 days our team can see the file and folder names in it. It never sees what is in the files.", { ref: ref(x) }))) return;
+    api.shareSupport(x.id, on).then(first, onError);
+  };
   const search = (e: FormEvent) => { e.preventDefault(); setQ(typed.trim()); };
 
   let day = "";
@@ -63,9 +71,9 @@ export default function History({ site, onError }: { site?: { user: string; onUs
   return (
     <section className="card">
       <h2>{site ? t("Everyone's transfers") : t("My transfers")}</h2>
-      <p className="muted">{site ? t("Who moved which file, and when. File contents are not kept and can't be seen here.") : t("What you moved in the last 90 days. Only you see this list here; the files themselves are not kept.")}</p>
+      <p className="muted">{site ? t("Who moved how much, from where to where, and when. File names are not shown here unless their owner shares an operation with support.") : t("What you moved in the last 90 days. Only you see this list here; the files themselves are not kept.")}</p>
       <form className="log-search" role="search" onSubmit={search}>
-        <input type="search" value={typed} onChange={(e) => { setTyped(e.target.value); if (!e.target.value) setQ(""); }} placeholder={t("File or folder name")} aria-label={t("File or folder name")} />
+        <input type="search" value={typed} onChange={(e) => { setTyped(e.target.value); if (!e.target.value) setQ(""); }} placeholder={site ? t("Operation number or cloud") : t("File or folder name")} aria-label={site ? t("Operation number or cloud") : t("File or folder name")} />
         <button type="submit">{t("Search")}</button>
         {user && <button type="button" className="chip" onClick={() => site!.onUser("")} aria-label={t("Show everyone again")}>{user}<span aria-hidden>✕</span></button>}
       </form>
@@ -84,6 +92,8 @@ export default function History({ site, onError }: { site?: { user: string; onUs
                 <div className="log-main">
                   <Names x={x} />
                   <span className="muted">{t(kindLabel[x.kind])}: {fromOf(x)} → {toOf(x)}</span>
+                  <span className="muted small">{t("Operation {ref}", { ref: ref(x) })}{x.shared_until && " · " + t("shared with support until {date}", { date: new Date(x.shared_until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) })}</span>
+                  {!site && <button type="button" className="link" onClick={() => share(x)}>{x.shared_until ? t("Stop sharing") : t("Share with support")}</button>}
                   {site && (user ? null : x.by ? <button type="button" className="link" onClick={() => site.onUser(x.by!)}>{x.by}</button> : <span className="muted">{t("server")}</span>)}
                   {x.errors?.length ? <details className="error small"><summary>{x.errors.length} {x.errors.length === 1 ? t("error") : t("errors")}</summary><ul>{x.errors.map((e) => <li key={e}>{tServer(e)}</li>)}</ul></details> : null}
                 </div>

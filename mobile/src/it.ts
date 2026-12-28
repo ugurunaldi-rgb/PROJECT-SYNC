@@ -512,5 +512,10 @@ const it: Record<string, string> = {
   "View: {0}": "Vista: {0}",
   "Show all": "Mostra tutto",
   "in {0} · average {1}/s": "in {0} · media {1}/s",
+  "Share operation {0} with support? For 3 days our team can see the file and folder names in it. It never sees what is in the files.": "Condividere l'operazione {0} con l'assistenza? Per 3 giorni il nostro team può vedere i nomi di file e cartelle. Non vede mai il contenuto.",
+  "Operation {0}": "Operazione {0}",
+  "shared with support until {0}": "condivisa con l'assistenza fino al {0}",
+  "Stop sharing": "Interrompi condivisione",
+  "Share with support": "Condividi con l'assistenza",
 };
 export default it;

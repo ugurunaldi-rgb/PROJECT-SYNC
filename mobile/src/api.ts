@@ -39,7 +39,7 @@ async function saveToken(t: string | null) {
 }
 
 // One line of the record of what was moved (screens/History.tsx).
-export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync"; shared_until?: string }
 export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 export class Unauthorized extends Error {}
@@ -215,6 +215,7 @@ export const api = {
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`, undefined, 120),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
   record: (q: string, before?: string) => call<LogPage>("GET", `/transfers/history?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }, 600),

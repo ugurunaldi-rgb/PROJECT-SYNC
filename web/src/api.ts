@@ -231,7 +231,9 @@ export interface Transfer {
 }
 
 // One line of the record of what was moved (History.tsx).
-export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+// shared_until: its owner lets the site's team see the names until then.
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync"; shared_until?: string }
+export interface SiteCard { clouds: { name: string; kind: string }[] | null; month_bytes: number; total_bytes: number; transfers: LogEntry[] }
 export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 // Connection kinds the file browser can open.
@@ -443,6 +445,8 @@ export const api = {
   siteDelete: (id: number) => call<void>("DELETE", `/site/users/${id}`),
   siteTeam: (id: number, role: "" | "operator" | "admin") => call<void>("PUT", `/site/users/${id}/team`, { role }),
   siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
+  siteCard: (id: number) => call<SiteCard>("GET", `/site/users/${id}`),
+  shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
   siteSignIns: (id: number) => call<{ entries: AuditEntry[] }>("GET", `/site/users/${id}/sign-ins`),
   siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),
 

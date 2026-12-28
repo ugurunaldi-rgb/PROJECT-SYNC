@@ -173,5 +173,10 @@ const tr: Record<string, string> = {
   "View: {0}": "Görünüm: {0}",
   "Show all": "Tümünü göster",
   "in {0} · average {1}/s": "süre {0} · ortalama hız {1}/sn",
+  "Share operation {0} with support? For 3 days our team can see the file and folder names in it. It never sees what is in the files.": "{0} numaralı işlem destek ile paylaşılsın mı? Ekibimiz 3 gün boyunca içindeki dosya ve klasör adlarını görebilir. Dosyaların içeriğini hiçbir zaman görmez.",
+  "Operation {0}": "İşlem {0}",
+  "shared with support until {0}": "destek ile paylaşıldı, {0} tarihine kadar",
+  "Stop sharing": "Paylaşımı durdur",
+  "Share with support": "Destek ile paylaş",
 };
 export default tr;

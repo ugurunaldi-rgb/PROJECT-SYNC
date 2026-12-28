@@ -1,7 +1,7 @@
 import { locale, tx } from "../i18n";
 import { plain } from "../plain";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -39,6 +39,14 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
       const r = await api.record(q, page!.transfers[page!.transfers.length - 1].started);
       if (n === latest.current) setPage((p) => ({ transfers: [...p!.transfers, ...r.transfers], more: r.more }));
     } catch (e) { failed(e); } finally { setBusy(false); }
+  };
+
+  // Support sees names only when the person says so, for one operation.
+  const share = (x: LogEntry) => {
+    const go = () => api.shareSupport(x.id, !x.shared_until).then(
+      (r) => setPage((p) => p && { ...p, transfers: p.transfers.map((y) => (y.id === x.id ? { ...y, shared_until: r.shared_until ?? undefined } : y)) }), failed);
+    if (x.shared_until) return go();
+    Alert.alert(tx("Share with support"), tx("Share operation {0} with support? For 3 days our team can see the file and folder names in it. It never sees what is in the files.", [x.id.slice(0, 8)]), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Share with support"), onPress: go }]);
   };
 
   // 14: the listed records as a table (CSV) that can be saved or sent.
@@ -93,6 +101,8 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
                   <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })} · {fmtBytes(x.bytes_done)}</Muted>
                   <Badge text={tx(state[x.state][0])} tone={state[x.state][1]} />
                 </View>
+                <Muted style={st.small}>{tx("Operation {0}", [x.id.slice(0, 8)])}{x.shared_until ? " · " + tx("shared with support until {0}", [new Date(x.shared_until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })]) : ""}</Muted>
+                {open && <Button small kind="secondary" title={tx(x.shared_until ? "Stop sharing" : "Share with support")} onPress={() => share(x)} />}
                 {open && x.request.items.map((i) => <Muted key={i.path} style={st.small}>{i.dir ? tx("Folder: ") : ""}{i.path}</Muted>)}
                 {open && x.files_done > x.request.items.length && <Muted style={st.small}>{tx("{0} files were copied.", [x.files_done])}</Muted>}
                 {open && x.request.items.some((i) => i.dir) && x.names?.map((n) => <Muted key={"n:" + n} style={st.small}>• {n}</Muted>)}
