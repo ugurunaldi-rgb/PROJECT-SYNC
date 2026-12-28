@@ -171,5 +171,7 @@ const tr: Record<string, string> = {
   "{0} h {1} min": "{0} sa {1} dk",
   "{0} file(s), {1} in {2} · average {3}/s": "{0} dosya, {1} · süre {2} · ortalama hız {3}/sn",
   "View: {0}": "Görünüm: {0}",
+  "Show all": "Tümünü göster",
+  "in {0} · average {1}/s": "süre {0} · ortalama hız {1}/sn",
 };
 export default tr;

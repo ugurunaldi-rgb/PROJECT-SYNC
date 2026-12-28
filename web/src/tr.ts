@@ -869,4 +869,5 @@ export default {
   "{n} h {m} min": "{n} sa {m} dk",
   "in {time} · average {speed}/s": "süre {time} · ortalama hız {speed}/sn",
   "View: {view}": "Görünüm: {view}",
+  "Show all": "Tümünü göster",
 } as const;

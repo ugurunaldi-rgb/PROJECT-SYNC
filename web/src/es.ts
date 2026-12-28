@@ -818,6 +818,7 @@ const es: Record<keyof typeof tr, string> = {
   "{n} h {m} min": "{n} h {m} min",
   "in {time} · average {speed}/s": "en {time} · media {speed}/s",
   "View: {view}": "Vista: {view}",
+  "Show all": "Mostrar todo",
 };
 
 export default es;

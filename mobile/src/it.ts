@@ -510,5 +510,7 @@ const it: Record<string, string> = {
   "{0} h {1} min": "{0} h {1} min",
   "{0} file(s), {1} in {2} · average {3}/s": "{0} file, {1} in {2} · media {3}/s",
   "View: {0}": "Vista: {0}",
+  "Show all": "Mostra tutto",
+  "in {0} · average {1}/s": "in {0} · media {1}/s",
 };
 export default it;

@@ -2,7 +2,7 @@ import { useSwipeTick, type Swipe } from "../swipeTick";
 import { SameNames } from "../SameNames";
 import { thumb, useLook, ViewMenu, type Look } from "../view";
 import { locale, tx } from "../i18n";
-import { speedReport, transferReport } from "../report";
+import { speedReport, transferSpeed } from "../report";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -81,7 +81,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
 
 const names = (t: Transfer) => t.request.items.map((i) => i.path.split("/").pop()).join(", ");
 const percent = (t: Transfer) => (t.state === "done" ? 100 : t.bytes > 0 ? Math.min(100, (t.bytes_done / t.bytes) * 100) : t.files > 0 ? ((t.files_done + t.skipped) / t.files) * 100 : 0);
-const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]) + (transferReport(t) && "\n" + transferReport(t));
+const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]) + (transferSpeed(t) && "\n" + transferSpeed(t));
 const lineColor: Record<Transfer["state"], string> = { listing: colors.green, copying: colors.green, done: colors.green, held: colors.warn, partial: colors.warn, failed: colors.err, canceled: colors.muted };
 const ended: Partial<Record<Transfer["state"], [string, string]>> = { held: ["not sent", "warn"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
 
@@ -135,18 +135,21 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
 }
 
 function Finished({ list, synced, conns, onContinue, onError }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer, fresh?: boolean) => void; onError: (e: unknown) => void }) {
-  const [most, setMost] = useState(10);
+  const [all, setAll] = useState(false);
+  const [most, setMost] = useState(20);
+  const [open, setOpen] = useState("");
   if (!list.length) return null;
   return (
     <View style={{ gap: 16 }}>
       <H2>{tx("Finished")}</H2>
-      {list.slice(0, most).map((t) => (
+      {list.slice(0, all ? most : 3).map((t) => (
         <View key={t.id} style={{ gap: 4 }}>
-          <View style={ui.row}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open === t.id }} hitSlop={6} style={ui.row} onPress={() => setOpen(open === t.id ? "" : t.id)}>
             <Text style={st.finName} numberOfLines={1}>{names(t)}</Text>
-            <Badge text={synced.has(t.id) ? "sync" : "manual"} />
-            {ended[t.state] && <Badge text={tx(ended[t.state]![0])} tone={ended[t.state]![1]} />}
-          </View>
+            {ended[t.state] ? <Badge text={tx(ended[t.state]![0])} tone={ended[t.state]![1]} /> : <Muted style={{ fontSize: 13 }}>{fmtBytes(t.bytes_done)}</Muted>}
+          </Pressable>
+          {open === t.id && (<>
+          <Badge text={synced.has(t.id) ? "sync" : "manual"} />
           <Muted style={{ fontSize: 13 }}>{amount(t)}</Muted>
           <Line t={t} conns={conns} size={28} />
           {t.state === "held" && onContinue && <Button small kind="secondary" title={tx("See why and choose")} onPress={() => showHeld(t, onError)} />}
@@ -158,9 +161,11 @@ function Finished({ list, synced, conns, onContinue, onError }: { list: Transfer
               {onContinue && !synced.has(t.id) && <Button small kind="secondary" title={tx("Start over")} onPress={() => Alert.alert(tx("Start over"), tx("Every file is sent again. Files of the same name at the destination are replaced, also ones that were there before."), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Start over"), style: "destructive", onPress: () => onContinue(t, true) }])} />}
             </>
           )}
+          </>)}
         </View>
       ))}
-      {list.length > most && <Button small kind="secondary" title={tx("Show more")} onPress={() => setMost(most + 20)} />}
+      {!all && list.length > 3 && <Button small kind="secondary" title={tx("Show all")} onPress={() => setAll(true)} />}
+      {all && list.length > most && <Button small kind="secondary" title={tx("Show more")} onPress={() => setMost(most + 20)} />}
     </View>
   );
 }

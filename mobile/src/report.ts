@@ -21,3 +21,10 @@ const at = (s: string) => Date.parse(s.replace(/(\.\d{3})\d+/, "$1"));
 // Empty while it runs, and when nothing moved.
 export const transferReport = (t: Transfer) =>
   t.finished && t.files_done > 0 ? speedReport(t.files_done, t.bytes_done, at(t.finished) - at(t.started)) : "";
+
+// The same without the count and the size, for a list that shows them already.
+export function transferSpeed(t: Transfer) {
+  if (!t.finished || t.files_done === 0) return "";
+  const sec = Math.max(1, Math.round((at(t.finished) - at(t.started)) / 1000));
+  return tx("in {0} · average {1}/s", [lasted(sec), fmtBytes(Math.round(t.bytes_done / sec))]);
+}

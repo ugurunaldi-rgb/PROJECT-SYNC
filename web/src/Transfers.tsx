@@ -97,6 +97,7 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
   list: Transfer[]; brandOf: (conn: string) => string; operate: boolean; running?: boolean; onAgain: (x: Transfer) => void; onError: (e: unknown) => void;
 }) {
   const [asked, setAsked] = useState(() => !("Notification" in window) || Notification.permission !== "default");
+  const [all, setAll] = useState(false);
   const shown = list.filter((x) => !x.finished === !!running);
   if (shown.length === 0) return null;
   const files = (x: Transfer) => t("{done} of {n} files", { done: (x.files_done + x.skipped).toLocaleString(locale()), n: x.files.toLocaleString(locale()) });
@@ -135,17 +136,20 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
     <section className="card finished">
       <h2>{t("Finished")}</h2>
       <ul>
-        {shown.map((x) => (
+        {[...shown].sort((a, b) => b.started.localeCompare(a.started)).slice(0, all ? undefined : 3).map((x) => (
           <li key={x.id}>
-            <span className="fin-name"><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong><span className="muted small">{files(x)} · {formatBytes(x.bytes_done)}{speed(x)}{x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}</span></span>
+            <details className="fin">
+            <summary><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong>{x.state !== "done" ? <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span> : <span className="muted small">{formatBytes(x.bytes_done)}</span>}</summary>
+            <span className="fin-name"><span className="muted small">{files(x)} · {formatBytes(x.bytes_done)}{speed(x)}{x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}</span></span>
             <Line x={x} brandOf={brandOf} size={36} />
-            {x.state !== "done" && <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span>}
             {x.state !== "done" && x.state !== "held" && operate && <button type="button" className="secondary" onClick={() => onAgain(x)}>{t("Go on from here")}</button>}
             {x.state === "held" && <Held x={x} operate={operate} onError={onError} />}
             {x.errors?.length ? <details className="error small"><summary>{x.errors.length} {x.errors.length === 1 ? t("error") : t("errors")}</summary><ul>{x.errors.map((e) => <li key={e}>{tServer(e)}</li>)}</ul></details> : null}
+            </details>
           </li>
         ))}
       </ul>
+      {!all && shown.length > 3 && <button type="button" className="secondary" onClick={() => setAll(true)}>{t("Show all")}</button>}
     </section>
   );
 }
