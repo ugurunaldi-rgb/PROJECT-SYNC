@@ -501,7 +501,11 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     if (l === undefined || l === "loading") return <li className="muted tree-msg" style={pad}>{t("Loading…")}</li>;
     if (!Array.isArray(l)) return <li className="error tree-msg" style={pad}>{l.error}</li>;
     if (l.length === 0) return <li className="muted tree-msg" style={pad}>{t("Empty folder")}</li>;
-    return sortEntries(l, sort.by, sort.back).map((en) => {
+    const measured = sort.by !== "big" ? l : l.map((e) => {
+      const s = sizes[keyOf(c.name, e.path)];
+      return e.dir && e.size <= 0 && typeof s === "object" ? { ...e, size: s.bytes } : e;
+    });
+    return sortEntries(measured, sort.by, sort.back).map((en) => {
       const ek = keyOf(c.name, en.path);
       const loc = { conn: c.name, path: en.path };
       const exp = en.dir && expanded.has(at + ek);
@@ -520,6 +524,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
             {look === "detail" && !!en.modified && <span className="muted small modified">{new Date(en.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</span>}
               <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
+            {at === "src" && chosen && sel.paths.size === 1 && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir })}>{t("Share")}</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
           {exp && <ul className="tree">{tree(at, c, en.path, depth + 1)}</ul>}
@@ -680,7 +685,6 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
               <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
               <span className="movebar-go">
-                {from?.items.length === 1 && canShare(from.conn) && <button type="button" className="secondary" onClick={() => setSharing({ conn: from.conn, ...from.items[0] })}>{t("Share")}</button>}
                 {count > 0 && from && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
                 {from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && <button type="button" className="secondary" onClick={() => moveAway(from, targets)}>{t("Move instead")}</button>}
                 {from && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "") && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}

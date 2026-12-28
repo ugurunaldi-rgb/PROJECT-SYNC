@@ -106,7 +106,11 @@ export function useSizes(conn: string, folders: string[]) {
     for (const k of [...sizes.current.keys()]) if (k.startsWith(conn + "\n") && sizes.current.get(k) !== "busy") sizes.current.delete(k);
     redraw((n) => n + 1);
   };
-  return { text, forget };
+  const bytes = (path: string) => {
+    const s = sizes.current.get(conn + "\n" + path);
+    return typeof s === "object" ? s.bytes : 0;
+  };
+  return { text, forget, bytes };
 }
 
 // ---- terms ----

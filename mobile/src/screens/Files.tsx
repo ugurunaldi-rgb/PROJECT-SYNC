@@ -189,7 +189,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size }: { size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share }: { share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
@@ -210,11 +210,12 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size 
           </View>
           {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
+        {share && <Pressable accessibilityRole="button" hitSlop={10} onPress={share} style={st.share}><Text style={st.shareText}>{tx("Share")}</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => !a.share === !b.share && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -298,7 +299,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setTicked(new Map()), [from.conn]);
-  const shown = useMemo(() => { const l = sorted(f.entries ?? [], order, (e) => sentAt.get(`${from.conn}/${e.path}`) ?? ""); return back ? [...l.filter((e) => e.dir).reverse(), ...l.filter((e) => !e.dir).reverse()] : l; }, [f.entries, order, back, sentAt, from.conn]);
+  const shown = useMemo(() => { const l = sorted((f.entries ?? []).map((e) => (order === "big" && e.dir && e.size <= 0 ? { ...e, size: sizes.bytes(e.path) } : e)), order, (e) => sentAt.get(`${from.conn}/${e.path}`) ?? ""); return back ? [...l.filter((e) => e.dir).reverse(), ...l.filter((e) => !e.dir).reverse()] : l; }, [f.entries, order, back, sentAt, from.conn, order === "big" && f.entries?.map((e) => sizes.bytes(e.path)).join()]);
   // Each folder starts at its top, not where the one before was scrolled to.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [from.conn, from.path]);
 
@@ -646,7 +647,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)} />}
+        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
+          share={count === 1 && ticked.has(item.path) && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") ? () => setSharing(item) : undefined} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -695,7 +697,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>{tx("Move instead")}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
-              {count === 1 && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setSharing(picked[0]!)}><Text style={[st.small, st.under]}>{tx("Share")}</Text></Pressable>}
             </View>
           )}
           {folder !== null && ready && !also && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
@@ -752,6 +753,8 @@ const st = StyleSheet.create({
   toName: { color: colors.ink, fontSize: 18, fontWeight: "700" },
   small: { color: colors.ink, fontSize: 13, lineHeight: 18 },
   under: { textDecorationLine: "underline" },
+  share: { backgroundColor: colors.sun, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  shareText: { color: colors.bg, fontWeight: "700", fontSize: 13 },
   link: { color: colors.ink, fontSize: 15, fontWeight: "600", textDecorationLine: "underline" },
   sheetHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingTop: 18, paddingBottom: 10 },
   msgBlue: { color: colors.ink, paddingHorizontal: 16, paddingVertical: 12 },

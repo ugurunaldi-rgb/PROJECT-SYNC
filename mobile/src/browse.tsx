@@ -41,7 +41,7 @@ export function useFolder({ conn, path }: Loc, onError: (e: unknown) => void) {
 }
 
 const logos: Record<string, ImageSourcePropType> = {
-  onedrive_oauth: require("../assets/clouds/onedrive.png"), onedrive_app: require("../assets/clouds/onedrive.png"), gdrive_oauth: require("../assets/clouds/gdrive.png"),
+  onedrive_oauth: require("../assets/clouds/onedrive.png"), onedrive_app: require("../assets/clouds/onedrive.png"), gdrive_oauth: require("../assets/clouds/gdrive.png"), gphotos_oauth: require("../assets/clouds/gphotos.png"),
   dropbox_oauth: require("../assets/clouds/dropbox.png"), box_oauth: require("../assets/clouds/box.png"),
   s3_keys: require("../assets/clouds/s3.png"), s3_role: require("../assets/clouds/s3.png"), gcs_service_account: require("../assets/clouds/gcs.png"), azblob_connstr: require("../assets/clouds/azure.png"),
   ftp_login: require("../assets/clouds/ftp.png"), sftp_login: require("../assets/clouds/sftp.png"),
