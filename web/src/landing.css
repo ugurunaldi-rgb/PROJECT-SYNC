@@ -119,9 +119,12 @@ html:has(.home) { scroll-padding-top: 76px; }
 .promise > div { flex: 1 1 420px; }
 .demo svg { display: block; width: 100%; height: auto; overflow: visible; }
 .demo text { font-size: 22px; font-weight: 700; fill: #0a1440; }
-.names .route-links { gap: 4px 28px; font-size: clamp(17px, 1.7vw, 21px); letter-spacing: 0; }
-.route-links a { display: inline-block; padding: 8px 0; }
-.route-links a:hover { text-decoration: underline; text-underline-offset: 5px; }
+.names .route-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 0 40px; margin-top: 24px; font-size: 16px; font-weight: 700; letter-spacing: 0; }
+.route-links li { border-top: 1px solid rgb(127 140 190 / .3); }
+.route-links a { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 56px; padding: 8px 0; }
+.route-links span:first-child { text-align: right; }
+.route-links svg { width: 24px; height: 24px; fill: none; stroke: var(--sun); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.route-links a:hover span { text-decoration: underline; text-underline-offset: 5px; }
 .notes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 24px clamp(24px, 5vw, 80px); }
 .notes li { padding: 16px 0; border-top: 1px solid var(--line); }
 .home .line-steps.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
