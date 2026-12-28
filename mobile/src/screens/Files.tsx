@@ -21,7 +21,8 @@ import NewFolder from "../NewFolder";
 import Tools, { ShareSheet } from "../Tools";
 import { inOrder, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool } from "../pool";
-import { give, take, useStarting } from "../starting";
+import { give, take, useStarting, watch } from "../starting";
+import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
 
 // The Files screen has two sides, as on the website: the cloud files come from
@@ -80,8 +81,8 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
 const names = (t: Transfer) => t.request.items.map((i) => i.path.split("/").pop()).join(", ");
 const percent = (t: Transfer) => (t.state === "done" ? 100 : t.bytes > 0 ? Math.min(100, (t.bytes_done / t.bytes) * 100) : t.files > 0 ? ((t.files_done + t.skipped) / t.files) * 100 : 0);
 const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]);
-const lineColor: Record<Transfer["state"], string> = { listing: colors.green, copying: colors.green, done: colors.green, partial: colors.warn, failed: colors.err, canceled: colors.muted };
-const ended: Partial<Record<Transfer["state"], [string, string]>> = { partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
+const lineColor: Record<Transfer["state"], string> = { listing: colors.green, copying: colors.green, done: colors.green, held: colors.warn, partial: colors.warn, failed: colors.err, canceled: colors.muted };
+const ended: Partial<Record<Transfer["state"], [string, string]>> = { held: ["not sent", "warn"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
 
 // Source logo, a thin line that fills up, target logo.
 function Line({ t, conns, size }: { t: Transfer; conns: Connection[]; size: number }) {
@@ -132,7 +133,7 @@ function Running({ list, conns, operate, onError }: { list: Transfer[]; conns: C
   );
 }
 
-function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer, fresh?: boolean) => void }) {
+function Finished({ list, synced, conns, onContinue, onError }: { list: Transfer[]; synced: Set<string>; conns: Connection[]; onContinue?: (t: Transfer, fresh?: boolean) => void; onError: (e: unknown) => void }) {
   const [most, setMost] = useState(10);
   if (!list.length) return null;
   return (
@@ -147,7 +148,8 @@ function Finished({ list, synced, conns, onContinue }: { list: Transfer[]; synce
           </View>
           <Muted style={{ fontSize: 13 }}>{amount(t)}</Muted>
           <Line t={t} conns={conns} size={28} />
-          {ended[t.state] && (
+          {t.state === "held" && onContinue && <Button small kind="secondary" title={tx("See why and choose")} onPress={() => showHeld(t, onError)} />}
+          {ended[t.state] && t.state !== "held" && (
             <>
               <Muted style={{ fontSize: 13, color: colors.err }}>{t.errors?.slice(0, 3).map((x) => plain(x.replace(/^: /, ""))).join("\n") || (t.state === "canceled" ? tx("Stopped by you.") : tx("It stopped before all files were copied."))}</Muted>
               <Muted style={{ fontSize: 13 }}>{tx("Your files are safe: nothing leaves the source before its copy has arrived.")}</Muted>
@@ -335,7 +337,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     let started = 0;
     try {
       for (const l of targets) {
-        await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path, { mail: mail ? true : mailChosen ? undefined : false, ...options });
+        watch((await api.startTransfer(from.conn, picked.map((e) => ({ path: e.path, dir: e.dir })), l.conn, l.path, { mail: mail ? true : mailChosen ? undefined : false, check: true, ...options })).id);
         started++;
       }
       setTicked(new Map());
@@ -410,7 +412,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         if (sp.known && sp.total) rooms.push({ conn: c.name, path: c.root ?? "", free: sp.total - (sp.used ?? 0) });
       }
       const plan = planPool(items.filter((i) => i.bytes !== null), rooms);
-      for (const g of plan.groups) await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { conflict: "both" });
+      for (const g of plan.groups) await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { conflict: "both", check: true }).then((x) => watch(x.id));
       const left = [...items.filter((i) => i.bytes === null), ...plan.left];
       if (left.length) onError(new Error(tx("Not sent, no cloud has room or the size could not be measured: {0}", [left.map((i) => i.path.split("/").pop()).join(", ")])));
       setTicked(new Map());
@@ -486,7 +488,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     onPanResponderTerminationRequest: () => false,
   })).current;
 
-  const sendFiles = async (conn: string, folder: string, files: Picked[]) => {
+  const sendFiles = async (conn: string, folder: string, chosen: Picked[]) => {
+    const files = await fitting(conn, chosen, (a) => a.size, (a) => a.name);
+    if (!files) return;
     const name = files.length === 1 ? files[0]!.name : tx("{0} items", [files.length]);
     setUpload({ name, pct: 0 });
     const { done, failed } = await sendMany(files, (a) => a.size,
@@ -637,7 +641,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             <View style={[st.fill, st.sourceEnd]}>
             </View>
             <View style={{ padding: 16, gap: 20 }}>
-              <Finished list={[...transfers.filter((t) => t.finished), ...synced].sort((a, b) => b.started.localeCompare(a.started))} synced={new Set(synced.map((t) => t.id))} conns={conns} onContinue={operate ? resume : undefined} />
+              <Finished list={[...transfers.filter((t) => t.finished), ...synced].sort((a, b) => b.started.localeCompare(a.started))} synced={new Set(synced.map((t) => t.id))} conns={conns} onContinue={operate ? resume : undefined} onError={onError} />
               <Button kind="secondary" title={tx("History")} onPress={() => setHistory(true)} />
               <Tools conns={conns} operate={operate} onError={onError} />
               {!active && !count && <PrivacyNote style={{ textAlign: "center" }} />}

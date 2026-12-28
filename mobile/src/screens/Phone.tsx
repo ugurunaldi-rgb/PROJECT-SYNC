@@ -11,6 +11,7 @@ import { FolderRow, Glyph, st as bs, topOf, type Loc, BackArrow, useBack } from 
 import { Button, colors, H1, Muted, Progress, s as ui } from "../ui";
 import { Target } from "./Files";
 import { notify } from "../notify";
+import { fitting } from "../limits";
 import { sendMany } from "../upload";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
@@ -134,8 +135,10 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     send(to, files);
   };
 
-  const send = async (to: Loc, files: Item[]) => {
+  const send = async (to: Loc, chosen: Item[]) => {
     setNews("");
+    const files = await fitting(to.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
+    if (!files) return;
     setSending({ done: 0, of: files.length, pct: 0 });
     const { done, failed } = await sendMany(files, (x) => x.file.size ?? 0,
       (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel), {

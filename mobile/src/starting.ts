@@ -14,4 +14,9 @@ export function take() {
   return true;
 }
 export const give = () => set(false);
+
+// Transfers started here: their end is told even when it comes before the app
+// ever saw them running (a transfer held for not fitting ends at once).
+export const mine = new Set<string>();
+export const watch = (id: string) => { mine.add(id); };
 export const useStarting = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, () => on);

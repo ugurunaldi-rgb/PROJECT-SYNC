@@ -14,7 +14,7 @@ const kind: Record<LogEntry["kind"], string> = { copy: "Transfer", upload: "Uplo
 const place = (conn: string, path = "") => [conn, ...path.split("/")].filter(Boolean).join(" / ");
 const fromOf = (x: LogEntry) => (x.kind === "upload" ? tx("your device") : x.request.source_connection);
 const toOf = (x: LogEntry) => (x.kind === "download" ? tx("your device") : place(x.request.destination_connection, x.request.destination_path));
-const state: Record<LogEntry["state"], [string, string]> = { listing: ["running", "running"], copying: ["running", "running"], done: ["done", "ok"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
+const state: Record<LogEntry["state"], [string, string]> = { listing: ["running", "running"], copying: ["running", "running"], done: ["done", "ok"], held: ["not sent", "warn"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
 
 export default function History({ onClose, onError }: { onClose: () => void; onError: (e: unknown) => void }) {
   const [page, setPage] = useState<LogPage | null>(null);

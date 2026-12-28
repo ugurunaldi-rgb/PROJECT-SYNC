@@ -120,7 +120,9 @@ export interface Preview {
 }
 
 export type Answer = "both" | "skip" | "overwrite";
-export interface TransferOptions { move?: boolean; conflict?: Answer; each?: Record<string, Answer>; mail?: boolean }
+export interface TransferOptions { move?: boolean; conflict?: Answer; each?: Record<string, Answer>; mail?: boolean; check?: boolean; split?: boolean }
+// Something the destination would not take (transfer/limits.go).
+export interface Problem { kind: "file_too_big" | "needs_plan" | "name_too_long" | "path_too_long" | "too_deep" | "folder_full" | "no_space" | "daily_limit"; path?: string; size?: number; limit: number }
 
 export type Role = "admin" | "operator" | "viewer";
 
@@ -212,9 +214,10 @@ export interface TransferItem { path: string; dir: boolean }
 
 export interface Transfer {
   id: string;
-  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
   by?: string;
-  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
+  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled" | "held";
+  problems?: Problem[]; problem_count?: number;
   files: number;
   files_done: number;
   skipped: number;

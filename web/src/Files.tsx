@@ -378,7 +378,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     setNews("");
     for (const to of targets) {
       try {
-        await api.startTransfer(from.conn, from.items, to.conn, to.path, { mail: mail || undefined, ...options });
+        await api.startTransfer(from.conn, from.items, to.conn, to.path, { mail: mail || undefined, check: true, ...options });
         setSel({ conn: "", paths: new Set() });
         setAlso(null);
       } catch (e) {
@@ -437,7 +437,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       const names = (list: { path: string }[]) => list.map((i) => baseName(i.path)).join(", ");
       for (const g of plan.groups) {
         try { // one cloud refusing must not hide what already went to another
-          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path);
+          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { check: true });
           sent.push(names(g.items) + " → " + g.to.conn);
           g.items.forEach((i) => done.add(i.path));
         } catch (e) {

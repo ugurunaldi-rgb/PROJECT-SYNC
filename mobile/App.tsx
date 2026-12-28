@@ -9,6 +9,8 @@ import { api, loadSession, Unauthorized, type Me } from "./src/api";
 import { useBack } from "./src/browse";
 import { notify } from "./src/notify";
 import { show } from "./src/nav";
+import { showHeld } from "./src/limits";
+import { mine } from "./src/starting";
 import Permissions from "./src/screens/Permissions";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
@@ -64,7 +66,9 @@ function Main() {
     api.transfers().then(({ transfers }) => {
       for (const t of transfers) {
         if (!t.finished) { going.current.add(t.id); continue; }
-        if (!going.current.delete(t.id) || t.state === "canceled") continue;
+        const seenRunning = going.current.delete(t.id), startedHere = mine.delete(t.id);
+        if (!(seenRunning || startedHere) || t.state === "canceled") continue;
+        if (t.state === "held") { showHeld(t, onError); continue; }
         const ok = t.state === "done";
         const title = ok ? tx("Sent ✓") : tx("Transfer stopped");
         // 3: which items went where

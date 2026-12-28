@@ -61,11 +61,15 @@ export interface Connection {
 export interface Entry { name: string; path: string; dir: boolean; size: number; modified?: string }
 export interface Found extends Entry { connection: string }
 export interface TransferItem { path: string; dir: boolean }
-export interface TransferOptions { move?: boolean; conflict?: "both" | "skip" | "overwrite"; each?: Record<string, "both" | "skip" | "overwrite">; mail?: boolean }
+export interface TransferOptions { move?: boolean; conflict?: "both" | "skip" | "overwrite"; each?: Record<string, "both" | "skip" | "overwrite">; mail?: boolean; check?: boolean; split?: boolean }
+// Something the destination would not take (transfer/limits.go).
+export interface Problem { kind: "file_too_big" | "needs_plan" | "name_too_long" | "path_too_long" | "too_deep" | "folder_full" | "no_space" | "daily_limit"; path?: string; size?: number; limit: number }
+export interface Limits { max_file?: number; may_max_file?: number; free: number; free_known: boolean }
 export interface Transfer {
   id: string;
   request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
-  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
+  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled" | "held"; // held: it does not fit, nothing copied
+  problems?: Problem[]; problem_count?: number;
   files: number; files_done: number; skipped: number; bytes: number; bytes_done: number;
   current?: string; names?: string[]; errors?: string[]; started: string; finished?: string;
 }
@@ -181,6 +185,7 @@ export const api = {
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
   mfaDisable: (code: string) => call<Me>("POST", "/auth/mfa/disable", { code }),
   acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
+  limits: (conn: string) => call<Limits>("GET", `${c(conn)}/limits`),
   space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `${c(conn)}/space`),
   size: (conn: string, path: string) => call<{ bytes: number; files: number; partial?: boolean }>("GET", `${c(conn)}/size?path=${encodeURIComponent(path)}`),
   share: (connection: string, path: string, dir: boolean, days: number) => call<{ url: string; expires_at?: string }>("POST", "/shares", { connection, path, dir, days }),
