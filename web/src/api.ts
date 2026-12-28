@@ -266,7 +266,7 @@ async function call<T>(method: string, path: string, body?: unknown, within?: nu
 }
 
 export type Copies = { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] };
-export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] };
+export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[]; items: Entry[] }[]; already: number; more: string[]; failed: string[] };
 export type DuplicateScan = { groups: Copies[]; total: number; more: string[]; failed: string[] };
 
 // Friendly wording for the server's error messages (unknown ones are shown as is).
@@ -430,7 +430,7 @@ export const api = {
       xhr.send(file);
     }),
   search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
-  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
+  photos: (to: string, folder: string, from: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}&from=${encodeURIComponent(from)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
     call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),

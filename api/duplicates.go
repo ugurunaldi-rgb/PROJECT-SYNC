@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +31,8 @@ const (
 
 // allFiles reads the files of every cloud the caller may see. more and failed
 // name the clouds read in part or not at all.
-func (s *Server) allFiles(w http.ResponseWriter, r *http.Request) (files []connections.File, more, failed []string, ok bool) {
+// allFiles lists every cloud the person may see, or only the named ones.
+func (s *Server) allFiles(w http.ResponseWriter, r *http.Request, only ...string) (files []connections.File, more, failed []string, ok bool) {
 	cs, err := s.DB.Connections(r.Context())
 	if err != nil {
 		s.internal(w, err)
@@ -41,7 +43,7 @@ func (s *Server) allFiles(w http.ResponseWriter, r *http.Request) (files []conne
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, searchAtOnce)
 	for _, c := range cs {
-		if !connections.Browsable(c.Kind) {
+		if !connections.Browsable(c.Kind) || (len(only) > 0 && !slices.Contains(only, c.Name)) {
 			continue
 		}
 		a, may, err := s.right(r, c.Name)
@@ -98,7 +100,11 @@ func (s *Server) photos(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allowed(w, r, to, folder, pgstate.AccessWrite); !ok {
 		return
 	}
-	files, more, failed, ok := s.allFiles(w, r)
+	var only []string
+	if from := r.URL.Query().Get("from"); from != "" {
+		only = []string{from, to} // the target too, to skip what is already there
+	}
+	files, more, failed, ok := s.allFiles(w, r, only...)
 	if !ok {
 		return
 	}

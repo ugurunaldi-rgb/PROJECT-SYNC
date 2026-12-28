@@ -523,5 +523,7 @@ const de: Record<string, string> = {
   "All clouds": "Alle Clouds",
   "{0} did not finish in time. Try again, or search one cloud at a time.": "{0} wurde nicht rechtzeitig fertig. Versuchen Sie es erneut oder suchen Sie in nur einer Cloud.",
   "Search in {0}": "In {0} suchen",
+  "Look in": "Suchen in",
+  "Still looking in {0}…": "Suche in {0} läuft noch…",
 };
 export default de;

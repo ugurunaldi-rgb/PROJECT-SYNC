@@ -47,7 +47,7 @@ export class Unauthorized extends Error {}
 export interface Share { id: number; connection: string; path: string; dir: boolean; url: string; expires_at?: string }
 export interface Copies { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] }
 export interface DuplicateScan { groups: Copies[]; total: number; more: string[]; failed: string[] }
-export interface PhotoScan { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] }
+export interface PhotoScan { sources: { connection: string; files: number; bytes: number; paths: string[]; items: Entry[] }[]; already: number; more: string[]; failed: string[] }
 
 export type Role = "admin" | "operator" | "viewer";
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
@@ -198,7 +198,7 @@ export const api = {
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
     call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
-  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
+  photos: (to: string, folder: string, from: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}&from=${encodeURIComponent(from)}`, undefined, 200),
   setMail: (tell: string) => call<void>("PUT", "/auth/mail", { tell, lang: appLang() }),
   changePassword: (current: string, next: string) => call<void>("POST", "/auth/password", { current, new: next }),
   async deleteAccount(password: string) {

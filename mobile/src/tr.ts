@@ -184,5 +184,7 @@ const tr: Record<string, string> = {
   "All clouds": "Tüm bulutlar",
   "{0} did not finish in time. Try again, or search one cloud at a time.": "{0} araması zamanında bitmedi. Yeniden deneyin ya da tek bir bulutta arayın.",
   "Search in {0}": "{0} içinde ara",
+  "Look in": "Nerede aransın",
+  "Still looking in {0}…": "{0} hâlâ aranıyor…",
 };
 export default tr;

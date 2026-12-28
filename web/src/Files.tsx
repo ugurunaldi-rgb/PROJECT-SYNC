@@ -665,7 +665,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
       {conns.length > 0 && <Search canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
-      {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} brandOf={brandOf} onError={onError}
+      {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} sources={conns.filter((c) => browsable(c.kind)).map((c) => c.name)} brandOf={brandOf} onError={onError}
         onCopy={(conn, paths, to) => send({ conn, items: paths.map((path) => ({ path, dir: false })) }, [to])} />}
       {conns.length > 0 && <Duplicates brandOf={brandOf} canDelete={(n) => operate && connOf(n)?.access !== "read"} onDeleted={refresh} onError={onError} />}
       {operate && (

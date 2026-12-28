@@ -895,4 +895,9 @@ export default {
   "No answer yet for {q}.": "{q} için henüz yanıt yok.",
   "The search took too long. Try again, or search one cloud at a time.": "Arama çok uzun sürdü. Yeniden deneyin ya da tek bir bulutta arayın.",
   "{clouds} did not finish in time. Try again, or search one cloud at a time.": "{clouds} araması zamanında bitmedi. Yeniden deneyin ya da tek bir bulutta arayın.",
+  "Parent folder": "Üst klasör",
+  "Look in": "Nerede aransın",
+  "Choose folder": "Klasör seç",
+  "Still looking in {clouds}…": "{clouds} hâlâ aranıyor…",
+  "View": "Görünüm",
 } as const;

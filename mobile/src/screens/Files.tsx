@@ -63,11 +63,12 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
         <Crumbs path={loc.path} root={root} onOpen={open} />
         {cur?.trash && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}><NewFolder conn={loc.conn} path={loc.path} onDone={() => f.load(true)} /></View>}
         <FlatList removeClippedSubviews={false} style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 10 }}
-          data={(f.entries ?? []).filter((e) => e.dir)}
+          data={[...(f.entries ?? []).filter((e) => e.dir), ...(f.entries ?? []).filter((e) => !e.dir)]}
           keyExtractor={(e) => e.path}
           ListHeaderComponent={loc.path !== root ? <FolderRow up name={tx("Parent folder")} onPress={() => open(parent(loc.path))} /> : undefined}
           ListEmptyComponent={f.entries === null ? <ActivityIndicator color={colors.ink} style={{ margin: 24 }} /> : <Muted style={st.msgBlue}>{f.error || tx("No folders in here.")}</Muted>}
-          renderItem={({ item }) => <FolderRow name={item.name} color="#fff" onPress={() => open(item.path)} />} />
+          renderItem={({ item }) => item.dir ? <FolderRow name={item.name} color="#fff" onPress={() => open(item.path)} />
+            : <View style={[bs.item, { opacity: 0.55 }]}><Glyph dir={false} /><Text style={bs.itemName} numberOfLines={1}>{item.name}</Text></View>} />
         <View style={{ padding: 16, gap: 10 }}>
           {!canLand(loc, cur) && <Text style={st.small}>{tx("Open a bucket or folder first")}</Text>}
           <Button title={tx("Choose this folder")} onPress={() => onPick(loc)} disabled={!canLand(loc, cur)} />

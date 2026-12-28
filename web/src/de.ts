@@ -844,6 +844,11 @@ const de: Record<keyof typeof tr, string> = {
   "No answer yet for {q}.": "Noch keine Antwort für {q}.",
   "The search took too long. Try again, or search one cloud at a time.": "Die Suche hat zu lange gedauert. Versuchen Sie es erneut oder suchen Sie in nur einer Cloud.",
   "{clouds} did not finish in time. Try again, or search one cloud at a time.": "{clouds} wurde nicht rechtzeitig fertig. Versuchen Sie es erneut oder suchen Sie in nur einer Cloud.",
+  "Parent folder": "Übergeordneter Ordner",
+  "Look in": "Suchen in",
+  "Choose folder": "Ordner wählen",
+  "Still looking in {clouds}…": "Suche in {clouds} läuft noch…",
+  "View": "Ansicht",
 };
 
 export default de;

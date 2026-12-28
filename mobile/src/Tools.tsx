@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Alert, Linking, Pressable, Share as ShareOS, StyleSheet, Text, View } from "react-native";
-import { api, fmtBytes, type Connection, type Copies, type DuplicateScan, type PhotoScan, type Share } from "./api";
+import { api, fmtBytes, type Connection, type Copies, type DuplicateScan, type Share } from "./api";
 import { Sheet } from "./extras";
 import { tx } from "./i18n";
+import Gather from "./screens/Gather";
 import { Button, colors, ErrorText, Field, Muted } from "./ui";
 
 // The website's extras below the files: share links, duplicate files and
@@ -99,42 +100,6 @@ function Duplicates({ conns, onClose, onError }: { conns: Connection[]; onClose:
   );
 }
 
-function Photos({ clouds, onClose, onError }: { clouds: string[]; onClose: () => void; onError: (e: unknown) => void }) {
-  const [to, setTo] = useState(clouds[0]!);
-  const [folder, setFolder] = useState(tx("Photos"));
-  const [scan, setScan] = useState<PhotoScan | null>(null);
-  const [busy, setBusy] = useState(false);
-  const clean = folder.trim().replace(/^\/+|\/+$/g, "");
-  const look = async () => {
-    setBusy(true);
-    try { setScan(await api.photos(to, clean)); } catch (e) { onError(e); onClose(); }
-    setBusy(false);
-  };
-  const copy = async (s: PhotoScan["sources"][number]) => {
-    try {
-      await api.startTransfer(s.connection, s.paths.map((path) => ({ path, dir: false })), to, clean);
-      setScan((x) => x && { ...x, sources: x.sources.filter((y) => y !== s) });
-      Alert.alert(tx("Copying"), tx("The progress shows on the Files screen."));
-    } catch (e) { onError(e); }
-  };
-  return (
-    <Sheet title={tx("Gather my photos")} onClose={onClose}>
-      <Muted>{tx("Photos and videos from your other clouds are copied into one folder. The originals stay where they are.")}</Muted>
-      <View style={st.row}>{clouds.map((c) => <Button key={c} small kind={to === c ? "primary" : "secondary"} title={c} onPress={() => { setTo(c); setScan(null); }} />)}</View>
-      <Field label={tx("Folder")} value={folder} onChangeText={(v: string) => { setFolder(v); setScan(null); }} />
-      <Button title={tx("Look")} onPress={look} busy={busy} disabled={!clean} />
-      {scan?.sources.length === 0 && <Muted>{tx("No new photos to copy.")}</Muted>}
-      {!!scan?.already && <Muted>{tx("{0} are already there or repeated, so they are skipped.", [scan.already])}</Muted>}
-      {scan?.sources.map((s) => (
-        <View key={s.connection} style={st.row}>
-          <Text style={[st.text, { flex: 1 }]}>{s.connection} · {tx("{0} photos and videos", [s.files])} · {fmtBytes(s.bytes)}</Text>
-          <Button small title={tx("Copy")} onPress={() => copy(s)} />
-        </View>
-      ))}
-    </Sheet>
-  );
-}
-
 export default function Tools({ conns, operate, onError }: { conns: Connection[]; operate: boolean; onError: (e: unknown) => void }) {
   const [open, setOpen] = useState<"" | "links" | "dupes" | "photos">("");
   const writable = conns.filter((c) => c.access !== "read").map((c) => c.name);
@@ -146,7 +111,7 @@ export default function Tools({ conns, operate, onError }: { conns: Connection[]
       <Button kind="secondary" title={tx("Open links")} onPress={() => setOpen("links")} />
       {open === "links" && <Links onClose={close} onError={onError} />}
       {open === "dupes" && <Duplicates conns={conns} onClose={close} onError={onError} />}
-      {open === "photos" && <Photos clouds={writable} onClose={close} onError={onError} />}
+      {open === "photos" && <Gather conns={conns} onClose={close} onError={onError} />}
     </View>
   );
 }
