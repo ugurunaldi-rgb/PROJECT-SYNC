@@ -20,6 +20,7 @@ export default function Gather({ conns, onClose, onError }: { conns: Connection[
   const writable = conns.filter((c) => c.access !== "read");
   const [to, setTo] = useState<Loc>({ conn: writable[0]!.name, path: [writable[0]!.root, tx("Photos")].filter(Boolean).join("/") });
   const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState(false); // the suggested "Photos" folder may not exist yet
   const [from, setFrom] = useState(""); // "" = every cloud
   const [found, setFound] = useState<Photo[] | null>(null);
   const [waiting, setWaiting] = useState<string[]>([]);
@@ -144,7 +145,7 @@ export default function Gather({ conns, onClose, onError }: { conns: Connection[
             );
           }} />
         {picked.length > 0 && <Button title={`${tx("Copy")} · ${tx("{0} photos and videos", [picked.length])} · ${fmtBytes(picked.reduce((n, p) => n + Math.max(p.size, 0), 0))}`} onPress={send} busy={sending} />}
-        {choosing && <Target conns={writable} at={to} onClose={() => setChoosing(false)} onPick={(l) => { setTo(l); setChoosing(false); reset(); }} onError={onError} />}
+        {choosing && <Target conns={writable} at={chosen ? to : { conn: to.conn, path: writable.find((c) => c.name === to.conn)?.root ?? "" }} onClose={() => setChoosing(false)} onPick={(l) => { setTo(l); setChosen(true); setChoosing(false); reset(); }} onError={onError} />}
       </SafeAreaView>
     </Modal>
   );
