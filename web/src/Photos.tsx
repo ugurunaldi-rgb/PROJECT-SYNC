@@ -46,6 +46,7 @@ export function Photos({ clouds, sources, brandOf, onCopy, onError }: {
   const [toConn, setTo] = useState("");
   const [folder, setFolder] = useState(() => t("Photos"));
   const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState(false); // the suggested "Photos" folder may not exist yet
   const [from, setFrom] = useState("");
   const [found, setFound] = useState<Photo[] | null>(null);
   const [waiting, setWaiting] = useState<string[]>([]);
@@ -105,12 +106,12 @@ export function Photos({ clouds, sources, brandOf, onCopy, onError }: {
         {["", ...sources.filter((n) => n !== target)].map((n) => <button key={n} type="button" className="secondary" aria-pressed={from === n} onClick={() => { setFrom(n); reset(); }}>{n || t("All clouds")}</button>)}
       </p>
       <form onSubmit={(e) => { e.preventDefault(); search(); }}>
-        <select value={target} onChange={(e) => { setTo(e.target.value); setFolder(""); reset(); }} aria-label={t("To here")}>{clouds.map((c) => <option key={c}>{c}</option>)}</select>
-        <input value={folder} onChange={(e) => { setFolder(e.target.value); reset(); }} aria-label={t("Folder")} placeholder={t("Folder")} />
+        <select value={target} onChange={(e) => { setTo(e.target.value); setFolder(""); setChosen(true); reset(); }} aria-label={t("To here")}>{clouds.map((c) => <option key={c}>{c}</option>)}</select>
+        <input value={folder} onChange={(e) => { setFolder(e.target.value); setChosen(true); reset(); }} aria-label={t("Folder")} placeholder={t("Folder")} />
         <button type="button" className="secondary" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{t("Choose folder")}</button>
         <button type="submit" disabled={waiting.length > 0}>{waiting.length ? t("Searching…") : t("Look")}</button>
       </form>
-      {choosing && <FolderPick conn={target} path={folder} onChange={(p) => { setFolder(p); reset(); }} />}
+      {choosing && <FolderPick conn={target} path={chosen ? folder : ""} onChange={(p) => { setFolder(p); setChosen(true); reset(); }} />}
       {waiting.length > 0 && <p role="status">{t("Still looking in {clouds}…", { clouds: waiting.join(", ") })}</p>}
       {found?.length === 0 && waiting.length === 0 && <p role="status">{t("No new photos to copy.")}</p>}
       {notes.already > 0 && <p className="muted">{t("{n} are already there or repeated, so they are skipped.", { n: notes.already })}</p>}
