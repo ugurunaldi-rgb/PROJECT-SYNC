@@ -13,6 +13,7 @@ import Permissions from "./src/screens/Permissions";
 import { startLive, stopLive, useLive } from "./src/live";
 import { colors, Logo } from "./src/ui";
 import { SignIn, TwoStep } from "./src/screens/Auth";
+import { TermsGate } from "./src/extras";
 import Files from "./src/screens/Files";
 import Phone from "./src/screens/Phone";
 import Clouds from "./src/screens/Clouds";
@@ -85,6 +86,7 @@ function Main() {
   if (me === undefined) return <ActivityIndicator style={{ flex: 1 }} color={colors.sun} />;
   if (me === null) return <SignIn onDone={setMe} />;
   if (!me.mfa_ok) return <TwoStep me={me} onDone={setMe} onCancel={() => api.logout().then(() => setMe(null))} />;
+  if (me.terms_due) return <TermsGate onDone={setMe} onCancel={() => api.logout().then(() => setMe(null))} onError={onError} />;
 
   return (
     <View style={{ flex: 1 }}>

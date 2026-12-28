@@ -2,10 +2,11 @@ import { errorLines } from "../errors";
 import * as ImagePicker from "expo-image-picker";
 import * as MailComposer from "expo-mail-composer";
 import { licences } from "../licences";
-import { appLang, setLang, tx } from "../i18n";
+import { appLang, languages, setLang, tx } from "../i18n";
+import { termsText } from "../extras";
 import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
-import { AppState, Alert, Linking, Modal, Platform, ScrollView, Text } from "react-native";
+import { AppState, Alert, Linking, Modal, Platform, ScrollView, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
@@ -23,6 +24,15 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
   const [notes, setNotes] = useState(false);
   const [legal, setLegal] = useState(false);
   const [tell, setTellState] = useState<Tell>("all");
+  // two-step verification: turned on with the code of an authenticator app
+  const [step, setStep] = useState<{ secret: string; uri: string } | "off" | null>(null);
+  const [code, setCode] = useState("");
+  const twoStep = async () => {
+    try {
+      if (step === "off") await api.mfaDisable(code); else await api.mfaVerify(code);
+      setStep(null); setCode(""); onChanged();
+    } catch (e) { setCode(""); onError(e); }
+  };
   useEffect(() => { getTell().then(setTellState); }, []);
   const [mail, setMailState] = useState(me.mail_tell ?? "never");
   useEffect(() => {
@@ -85,6 +95,25 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <Button title={tx("Save")} onPress={change} disabled={(!me.no_password && !cur) || next.length < 12} />
       </Card>
       <Card>
+        <H2>{tx("Two-step verification")}</H2>
+        <Muted>{me.mfa_enrolled ? tx("On: signing in also asks for a code from your phone.") : tx("Off. Turn it on so that your password alone is not enough to get into your account.")}</Muted>
+        {me.mfa_enrolled && me.org?.require_mfa && <Muted>{tx("Your account settings require it, so it can't be turned off here. An admin can change that on the website, under Account settings.")}</Muted>}
+        {step === null && !me.mfa_enrolled && <Button kind="secondary" title={tx("Turn on")} onPress={() => api.mfaSetup().then(setStep, onError)} />}
+        {step === null && me.mfa_enrolled && !me.org?.require_mfa && <Button kind="secondary" title={tx("Turn off")} onPress={() => setStep("off")} />}
+        {step !== null && (
+          <>
+            {step !== "off" && <>
+              <Muted>{tx("Add this key in Google Authenticator, Microsoft Authenticator, or a similar app:")}</Muted>
+              <Text selectable style={{ color: colors.ink, fontSize: 18, fontWeight: "700" }}>{step.secret}</Text>
+              <Button small kind="secondary" title={tx("Open authenticator app")} onPress={() => Linking.openURL(step.uri).catch(onError)} />
+            </>}
+            <Field label={tx("Code from your authenticator app")} value={code} onChangeText={(v: string) => setCode(v.trim())} keyboardType="number-pad" maxLength={6} />
+            <Button title={step === "off" ? tx("Turn off") : tx("Turn on")} onPress={twoStep} disabled={code.length !== 6} />
+            <Button small kind="secondary" title={tx("Cancel")} onPress={() => { setStep(null); setCode(""); }} />
+          </>
+        )}
+      </Card>
+      <Card>
         <H2>{tx("Notifications")}</H2>
         <Muted>{notes ? tx("On. You are told when a transfer finishes or stops.") : tx("Off.")}</Muted>
         <Button kind="secondary" title={notes ? tx("Open phone settings") : tx("Turn on notifications")} onPress={() => (notes ? Linking.openSettings() : askNotifications(true).then(setNotes))} />
@@ -107,9 +136,9 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
       <Card>
         <H2>{tx("About")}</H2>
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? tx(" (build {0})", [Constants.expoConfig.android.versionCode]) : ""}</Muted>
-        <Button kind="secondary" title={tx("Terms of use")} onPress={() => Alert.alert(tx("Terms of use"), tx("FlingSync is a transfer platform; it does not keep the contents of files, only records such as names, paths and sizes. I am responsible for what I move or delete. Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected."))} />
+        <Button kind="secondary" title={tx("Terms of use")} onPress={() => Alert.alert(tx("Terms of use"), termsText())} />
         <Button kind="secondary" title={tx("Privacy policy")} onPress={() => Linking.openURL(`${getServer()}/privacy`)} />
-        <Button kind="secondary" title={appLang() === "tr" ? "Language: English" : "Dil: Türkçe"} onPress={() => setLang(appLang() === "tr" ? "en" : "tr")} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{languages.map(([v, l]) => <Button key={v} small kind={appLang() === v ? "primary" : "secondary"} title={l} onPress={() => setLang(v)} />)}</View>
         <Button kind="secondary" title={tx("Open source licences")} onPress={() => setLegal(true)} />
         {legal && <Modal animationType="slide" onRequestClose={() => setLegal(false)}><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}><Button small kind="secondary" title={tx("Close")} onPress={() => setLegal(false)} /><Text selectable style={{ color: colors.muted, fontSize: 13 }}>{licences}</Text></ScrollView></SafeAreaView></Modal>}
         <Button kind="secondary" title={tx("Errors")} onPress={() => Alert.alert(tx("Errors"), errorLines() || tx("No errors recorded."))} />
