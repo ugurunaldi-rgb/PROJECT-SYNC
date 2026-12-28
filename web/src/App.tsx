@@ -6,6 +6,7 @@ import Landing from "./Landing";
 import RoutePage from "./RoutePage";
 import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
+import { TermsGate, useCloudTerms } from "./extras";
 import Clouds from "./Clouds";
 import { go, link, usePath } from "./nav";
 import { startLive, stopLive, useLive } from "./live";
@@ -20,7 +21,7 @@ import Guide from "./Guide";
 import History from "./History";
 import Site, { type SiteTab } from "./Site";
 import AllowanceBar from "./Allowance";
-import { rich, t, type Key } from "./i18n";
+import { appLang, rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { unprefixed } from "./landingText";
 
@@ -56,7 +57,6 @@ function Account({ me, onChanged, onError }: { me: Me; onChanged: () => void; on
   );
 }
 
-// Delete your own account (the last user takes the whole account along).
 function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => void; onError: (e: unknown) => void }) {
   const [pw, setPw] = useState("");
   const submit = async (e: FormEvent) => {
@@ -82,12 +82,52 @@ function DeleteAccount({ me, onDeleted, onError }: { me: Me; onDeleted: () => vo
 }
 
 // Two-step verification, for those who are not made to have it.
-function TwoStep({ me, onStart }: { me: Me; onStart: () => void }) {
+// Which transfers are reported by mail.
+function MailChoice({ me, onChanged, onError }: { me: Me; onChanged: () => void; onError: (e: unknown) => void }) {
+  const [tell, setTell] = useState(me.mail_tell ?? "never");
+  const choices: [string, Key][] = [["all", "Everything"], ["stopped", "Only what stopped"], ["finished", "Only what finished"], ["daily", "One summary a day"], ["never", "No email"]];
+  return (
+    <section className="card">
+      <h2>{t("Email notifications")}</h2>
+      <label>{t("Email, for transfers that run for more than a minute:")}
+        <select value={tell} onChange={(e) => { setTell(e.target.value); api.setMail(e.target.value, appLang()).then(onChanged, onError); }}>
+          {choices.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
+        </select>
+      </label>
+    </section>
+  );
+}
+
+// Delete your own account (the last user takes the whole account along).
+function TwoStep({ me, onStart, onOff }: { me: Me; onStart: () => void; onOff: (me: Me) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const off = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    try {
+      onOff(await api.mfaDisable(code));
+      setAsking(false);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setCode("");
+  };
   return (
     <section className="card">
       <h2>{t("Two-factor authentication")}</h2>
       <p className="muted">{me.mfa_enrolled ? t("On: signing in also asks for a code from your phone.") : t("Off. Turn it on so that your password alone is not enough to get into your account.")}</p>
+      {me.mfa_enrolled && me.org?.require_mfa && <p className="muted">{t("Your account settings require it, so it can't be turned off here. An admin can change that under Account settings.")}</p>}
       {!me.mfa_enrolled && <button type="button" onClick={onStart}>{t("Turn on")}</button>}
+      {me.mfa_enrolled && !me.org?.require_mfa && !asking && <button type="button" className="secondary" onClick={() => setAsking(true)}>{t("Turn off")}</button>}
+      {me.mfa_enrolled && asking && (
+        <form onSubmit={off}>
+          <label>{t("Code from your authenticator app")}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.trim())} required autoFocus /></label>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button type="submit">{t("Turn off")}</button>
+        </form>
+      )}
     </section>
   );
 }
@@ -168,6 +208,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab | "">(() => (new URLSearchParams(window.location.search).get("tab") as Tab) ?? "");
   const [error, setError] = useState("");
   const [enrolling, setEnrolling] = useState(false); // setting up two-step verification
+  const { askTerms, termsDialog } = useCloudTerms((e) => handle(e));
   const [looked, setLooked] = useState(""); // whose transfers the site panel shows
 
   useEffect(() => {
@@ -203,7 +244,7 @@ export default function App() {
   const connect = (provider?: "microsoft" | "google" | "dropbox") => {
     if (!provider) { setTab("clouds"); return; }
     const name = { microsoft: "OneDrive", google: "Google Drive", dropbox: "Dropbox" }[provider];
-    api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); });
+    askTerms(name, () => api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); }));
   };
 
   const route = routeOf(path);
@@ -219,6 +260,7 @@ export default function App() {
     return <AuthPage mode={isSignup ? "signup" : "login"} onDone={signedIn} />;
   }
   if (!me.mfa_ok) return <MFA me={me} onDone={signedIn} onCancel={logout} />;
+  if (me.terms_due) return <TermsGate onDone={setMe} onCancel={logout} onError={handle} />;
 
   // The admin panel is for admins and operators; everyone uses the customer app.
   // A personal account has one person, so it gets no button to it, only a link
@@ -270,6 +312,7 @@ export default function App() {
         {shown === "clouds" && adminOK && <Guide onTab={setTab} />}
         {shown === "files" && can.manage(me.role) && <AllowanceBar warn onError={handle} />}
         {(shown === "usage" || shown === "account") && can.manage(me.role) && <AllowanceBar onError={handle} />}
+        {termsDialog}
         {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} />}
         {shown === "clouds" && <Clouds role={me.role} onError={handle} />}
         {shown === "syncs" && <Syncs role={me.role} onError={handle} />}
@@ -283,7 +326,7 @@ export default function App() {
         {shown === "users" && <Users myEmail={me.email} onError={handle} />}
         {shown === "audit" && <Audit onError={handle} />}
         {shown === "org" && <OrgSettings onError={handle} />}
-        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
+        {shown === "account" && <><InstallApp /><Account me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><MailChoice me={me} onChanged={() => { api.me().then(setMe, handle); }} onError={handle} /><TwoStep me={me} onStart={() => setEnrolling(true)} onOff={setMe} /><DeleteAccount me={me} onDeleted={() => { setMe(null); go("/"); }} onError={handle} />{adminOK && !company && <p className="advanced"><a {...link(adminPath)}>{t("Advanced: sync pairs, connections and usage")}</a></p>}</>}
       </main>
     </div>
   );

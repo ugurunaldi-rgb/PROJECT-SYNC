@@ -567,6 +567,15 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return s.call(ctx, http.MethodDelete, s.API+"/files/"+it.ID, nil, map[string]string{"If-Match": ifMatch}, nil)
 }
 
+// RemoveFolder trashes the folder and what is in it.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error {
+	id, err := s.folderID(ctx, s.full(p), false)
+	if err != nil {
+		return err
+	}
+	return s.call(ctx, http.MethodDelete, s.API+"/folders/"+id+"?recursive=true", nil, nil, nil)
+}
+
 func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
 	it, _, err := s.lookup(ctx, from)
 	if err != nil {

@@ -23,18 +23,19 @@ type User struct {
 	Blocked      bool   `json:"blocked,omitempty"` // by the site's own team, see SetBlocked
 	Staff        string `json:"-"`                 // rank in that team, "" = none
 	MailTell     string
+	TermsDue     bool      `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
 	MFAEnrolled  bool      `json:"mfa_enrolled"`
 	OrgID        int64     `json:"-"`
 }
 
-const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id, blocked, staff, mail_tell"
+const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id, blocked, staff, mail_tell, terms_due"
 
 // scanUser reads userCols, and into extra the columns in front of them.
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append(extra, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep,
-		&u.Disabled, &u.CreatedAt, &u.OrgID, &u.Blocked, &u.Staff, &u.MailTell)...)
+		&u.Disabled, &u.CreatedAt, &u.OrgID, &u.Blocked, &u.Staff, &u.MailTell, &u.TermsDue)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
@@ -126,6 +127,34 @@ func (db *DB) ResetTOTP(ctx context.Context, id int64) error {
 		return err
 	}
 	return db.DeleteSessions(ctx, id)
+}
+
+// DisableTOTP is the user's own "off": unlike a reset it keeps the sessions.
+func (db *DB) DisableTOTP(ctx context.Context, id int64) error {
+	return db.exec1(ctx, "UPDATE users SET totp_sealed = '', totp_pending = '', totp_last_step = 0 WHERE id = $1", id)
+}
+
+// Consent is one acceptance of the terms, for the account or for one cloud.
+type Consent struct {
+	Cloud, Version string
+	At             time.Time
+}
+
+// Accept records it; the account's own acceptance ends the asking.
+func (db *DB) Accept(ctx context.Context, userID int64, cloud, version string) error {
+	_, err := db.pool.Exec(ctx, `WITH done AS (UPDATE users SET terms_due = false WHERE id = $1 AND $2 = '')
+		INSERT INTO consents (user_id, cloud, version) VALUES ($1, $2, $3)`, userID, cloud, version)
+	return err
+}
+
+// Consents lists what the person with email accepted, oldest first.
+func (db *DB) Consents(ctx context.Context, email string) ([]Consent, error) {
+	rows, err := db.pool.Query(ctx, `SELECT c.cloud, c.version, c.at FROM consents c JOIN users u ON u.id = c.user_id
+		WHERE u.email = $1 ORDER BY c.at`, NormalizeEmail(email))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Consent])
 }
 
 func (db *DB) DeleteUser(ctx context.Context, id int64) error {

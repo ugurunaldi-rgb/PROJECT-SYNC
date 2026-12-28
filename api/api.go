@@ -277,8 +277,10 @@ func (s *Server) Handler() http.Handler {
 	// password-authenticated session, MFA pending allowed
 	api.Handle("GET /api/v1/auth/me", s.need(preMFA, s.me))
 	api.Handle("POST /api/v1/auth/logout", s.need(preMFA, s.logout))
+	api.Handle("POST /api/v1/auth/terms", s.need(auth.Read, s.acceptTerms))
 	api.Handle("POST /api/v1/auth/mfa/setup", s.need(preMFA, s.mfaSetup))
 	api.Handle("POST /api/v1/auth/mfa/verify", s.need(preMFA, s.mfaVerify))
+	api.Handle("POST /api/v1/auth/mfa/disable", s.need(auth.Read, s.mfaDisable))
 	// full sessions, by role
 	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
 	api.Handle("PUT /api/v1/auth/mail", s.need(auth.Read, s.setMail))
