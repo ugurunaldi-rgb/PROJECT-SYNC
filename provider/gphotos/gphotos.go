@@ -9,6 +9,7 @@ package gphotos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,6 +53,11 @@ type item struct {
 		URL  string `json:"baseUrl"`
 		Mime string `json:"mimeType"`
 		Name string `json:"filename"`
+		Meta struct {
+			Video struct {
+				Status string `json:"processingStatus"`
+			} `json:"videoMetadata"`
+		} `json:"mediaFileMetadata"`
 	} `json:"mediaFile"`
 	name string // unique in the session
 }
@@ -124,6 +130,15 @@ func (s *Store) picked(ctx context.Context) ([]item, error) {
 	}
 	if s.items != nil && time.Since(s.at) < 45*time.Minute {
 		return s.items, nil
+	}
+	// Google refuses the list of a session nobody has picked in yet, and
+	// forgets old sessions: both are "nothing picked".
+	ses, err := s.Session(ctx)
+	if errors.Is(err, provider.ErrNotFound) || (err == nil && !ses.Picked) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	all, token, at := []item{}, "", time.Now()
 	for {
@@ -227,6 +242,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	suffix := "=d"
 	if it.Type == "VIDEO" {
 		suffix = "=dv"
+		if st := it.File.Meta.Video.Status; st != "" && st != "READY" {
+			return nil, provider.Object{}, fmt.Errorf("%w: Google Photos is still preparing the video %s; try again later", provider.ErrRetryable, p)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, it.File.URL+suffix, nil)
 	if err != nil {
@@ -250,7 +268,12 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err := provider.CheckRange(resp, rng); err != nil {
 		return nil, provider.Object{}, err
 	}
-	return resp.Body, object(it), nil
+	// Listing tells no size, the download does: some clouds need it up front.
+	o := object(it)
+	if rng == nil {
+		o.Size = resp.ContentLength // -1 if Google does not say
+	}
+	return resp.Body, o, nil
 }
 
 func (s *Store) Put(context.Context, string, io.Reader, provider.PutMeta) (provider.Object, error) {

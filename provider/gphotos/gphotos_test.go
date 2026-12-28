@@ -21,6 +21,12 @@ func TestPicked(t *testing.T) {
 			return fmt.Sprintf(`{"id":%q,"createTime":"2026-01-%sT10:00:00Z","type":%q,"mediaFile":{"baseUrl":"%s/b/%s","filename":%q}}`, id, day, kind, srv.URL, id, file)
 		}
 		switch {
+		case r.URL.Path == "/sessions/s1":
+			io.WriteString(w, `{"mediaItemsSet":true}`)
+		case r.URL.Path == "/sessions/open":
+			io.WriteString(w, `{"mediaItemsSet":false}`)
+		case r.URL.Path == "/mediaItems" && r.URL.Query().Get("sessionId") != "s1":
+			http.Error(w, "not picked", http.StatusBadRequest)
 		case r.URL.Path == "/mediaItems" && r.URL.Query().Get("pageToken") == "":
 			fmt.Fprintf(w, `{"mediaItems":[%s],"nextPageToken":"2"}`, media("b", "02", "PHOTO", "IMG.jpg"))
 		case r.URL.Path == "/mediaItems":
@@ -49,9 +55,12 @@ func TestPicked(t *testing.T) {
 		t.Fatalf("names: %s", got)
 	}
 	for p, want := range map[string]string{"IMG.jpg": "/b/a=d", "IMG (2).jpg": "/b/b=d", "a_b.mp4": "/b/v=dv"} {
-		r, _, err := s.Get(ctx, p, nil)
+		r, o, err := s.Get(ctx, p, nil)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if o.Size != int64(len(want)) {
+			t.Errorf("%s: size %d with the download", p, o.Size)
 		}
 		b, _ := io.ReadAll(r)
 		r.Close()
@@ -66,7 +75,10 @@ func TestPicked(t *testing.T) {
 	if _, err := s.Stat(ctx, "nothing"); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("unknown name: %v", err)
 	}
-	if list, err := provider.ListDir(ctx, New(srv.Client(), srv.URL, ""), ""); err != nil || len(list) != 0 {
-		t.Errorf("before picking: %v %v", list, err)
+	// never picked, picker closed without picking, session forgotten
+	for _, session := range []string{"", "open", "gone"} {
+		if list, err := provider.ListDir(ctx, New(srv.Client(), srv.URL, session), ""); err != nil || len(list) != 0 {
+			t.Errorf("session %q: %v %v", session, list, err)
+		}
 	}
 }
