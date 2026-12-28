@@ -31,6 +31,7 @@ function English() {
       <h1>Privacy policy</h1>
       <p className="fine">Last updated {updated.en}</p>
       <p>FlingSync moves and synchronizes files between the cloud storage accounts you connect (for example OneDrive, Google Drive, Dropbox, Box, Amazon S3 and other S3-compatible storage, or your own Nextcloud, WebDAV or FTP/SFTP server). This policy explains what we store, why, and how to delete it. It applies to the website, the web app and the FlingSync apps for Android and iOS.</p>
+      <p>Google Photos: you pick the photos and videos on Google's own page, and FlingSync gets only those. We copy them to the cloud you choose and keep no copy. Our use of information received from Google APIs follows the Google API Services User Data Policy, including its Limited Use requirements.</p>
 
       <h2>We don't look inside your files, and we don't store them</h2>
       <p>File contents stream from one of your clouds to another through our servers and are never stored by us. We keep only metadata needed to sync: file and folder names and paths, sizes, modification times and checksums, so that the next run copies only what changed.</p>
@@ -73,6 +74,7 @@ function Turkish() {
       <h1>Gizlilik ve KVKK aydınlatma metni</h1>
       <p className="fine">Son güncelleme: {updated.tr}</p>
       <p>FlingSync, bağladığınız bulut hesapları (örneğin OneDrive, Google Drive, Dropbox, Amazon S3 ve uyumlu depolar, kendi Nextcloud, WebDAV ya da FTP/SFTP sunucunuz) arasında dosya taşır ve eşitler. Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında hangi verileri neden işlediğimizi ve nasıl sildirebileceğinizi anlatır. Web sitesi, web uygulaması ve mobil uygulamalar için geçerlidir.</p>
+      <p>Google Fotoğraflar: fotoğraf ve videoları Google'ın kendi sayfasında siz seçersiniz; FlingSync yalnızca onları alır. Seçtiğiniz buluta kopyalarız, bir kopyasını tutmayız. Google API'lerinden alınan bilgileri, Sınırlı Kullanım koşulları dahil Google API Hizmetleri Kullanıcı Verileri Politikası'na uygun kullanırız.</p>
 
       <h2>Dosyalarınızın içine bakmıyoruz, onları saklamıyoruz</h2>
       <p>Dosya içerikleri bir bulutunuzdan diğerine sunucumuzdan akarak geçer ve sunucumuza kaydedilmez. Yalnızca aktarımın çalışması için gereken bilgileri tutarız: dosya ve klasör adları ile yolları, boyutları, değişiklik tarihleri ve sağlama değerleri. Böylece bir sonraki aktarımda yalnızca değişenler kopyalanır.</p>
