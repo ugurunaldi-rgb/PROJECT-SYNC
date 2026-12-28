@@ -325,7 +325,7 @@ export default {
   "Last writer wins": "Son yazan kazanır",
   "Source wins": "Kaynak kazanır",
   "Destination wins": "Hedef kazanır",
-  "Keep both": "İkisini de sakla",
+  "Skip if the same, else keep both": "Aynıysa atla, farklıysa ikisini de tut", "Keep both": "İkisini de sakla",
   "Worker environment": "Çalışan ortamı",
   "(needs reconnect)": "(yeniden bağlanmalı)",
   "Edit pair \"{name}\"": "\"{name}\" çiftini düzenle",

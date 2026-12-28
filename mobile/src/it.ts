@@ -198,7 +198,7 @@ const it: Record<string, string> = {
   "Already there: {0}{1}": "Già presente: {0}{1}",
   "What should happen to these names?": "Cosa dovrebbe succedere a questi nomi?",
   " Replaced files cannot be got back in this cloud.": " I file sostituiti non possono essere recuperati in questo cloud.",
-  "Keep both": "Conserva entrambi",
+  "Skip if the same, else keep both": "Salta se uguale, altrimenti tieni entrambi", "Keep both": "Conserva entrambi",
   "Skip": "Salta",
   "Replace": "Sostituisci",
   "Move {0} item(s)?": "Spostare {0} elemento/i?",

@@ -118,7 +118,12 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 type Side = "src" | "dst";
 const shareable = ["onedrive_oauth", "gdrive_oauth", "s3_keys"]; // connections.Shareable
 const trashes = ["gdrive_oauth", "onedrive_oauth", "onedrive_app", "dropbox_oauth", "box_oauth"]; // connections.Trashes
-const answers: Record<Answer, Key> = { both: "Keep both", skip: "Skip", overwrite: "Replace" };
+// "new": nothing is said about the name, so a file of the same size counts as
+// already there and a different one is kept beside it.
+type Choice = Answer | "new";
+const choices: Choice[] = ["new", "both", "skip", "overwrite"];
+const answers: Record<Choice, Key> = { new: "Skip if the same, else keep both", both: "Keep both", skip: "Skip", overwrite: "Replace" };
+const said = (each: Record<string, Choice>) => Object.fromEntries(Object.entries(each).filter((e): e is [string, Answer] => e[1] !== "new"));
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // The browser folder a sync's address names (mirrors connections.FolderOf).
@@ -172,7 +177,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const [sort, setSort] = useState<{ by: Order; back: boolean }>({ by: "name", back: false });
   const [mail, setMail] = useState(false);
   const [look, setLook] = useState<Look>(() => (localStorage.getItem("ps-look") as Look) || "list");
-  const [clash, setClash] = useState<{ from: Drag; targets: Loc[]; names: string[]; each: Record<string, Answer>; options: TransferOptions } | null>(null);
+  const [clash, setClash] = useState<{ from: Drag; targets: Loc[]; names: string[]; each: Record<string, Choice>; options: TransferOptions } | null>(null);
   const upTarget = useRef<Loc | null>(null);
 
   const connOf = (name: string) => conns?.find((c) => c.name === name);
@@ -414,7 +419,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); return; }
     if (!taken.size) return run(from, targets, options);
     const names = [...taken];
-    setClash({ from, targets, names, options, each: Object.fromEntries(names.map((n) => [n, "both" as Answer])) });
+    setClash({ from, targets, names, options, each: Object.fromEntries(names.map((n) => [n, "new" as Choice])) });
   };
   const moveAway = (from: Drag, targets: Loc[]) => {
     if (window.confirm(t("Move {n} items? After each copy arrives, the original goes to the recycle bin of {name}.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
@@ -691,13 +696,13 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
       <OpenLinks list={links} brandOf={brandOf} onChange={loadLinks} onError={onError} />
       {clash && (
         <Dialog title={t("{n} names are already there", { n: clash.names.length })} onClose={() => setClash(null)}>
-          <p>{t("For all of them:")} {(["both", "skip", "overwrite"] as Answer[]).map((a) => <button key={a} type="button" className="secondary" onClick={() => setClash({ ...clash, each: Object.fromEntries(clash.names.map((n) => [n, a])) })}>{t(answers[a])}</button>)}</p>
+          <p>{t("For all of them:")} {choices.map((a) => <button key={a} type="button" className="secondary" onClick={() => setClash({ ...clash, each: Object.fromEntries(clash.names.map((n) => [n, a])) })}>{t(answers[a])}</button>)}</p>
           <ul className="clash-list">{clash.names.map((n) => (
-            <li key={n}><span>{n}</span><select aria-label={n} value={clash.each[n]} onChange={(e) => setClash({ ...clash, each: { ...clash.each, [n]: e.target.value as Answer } })}>{(["both", "skip", "overwrite"] as Answer[]).map((a) => <option key={a} value={a}>{t(answers[a])}</option>)}</select></li>
+            <li key={n}><span>{n}</span><select aria-label={n} value={clash.each[n]} onChange={(e) => setClash({ ...clash, each: { ...clash.each, [n]: e.target.value as Choice } })}>{choices.map((a) => <option key={a} value={a}>{t(answers[a])}</option>)}</select></li>
           ))}</ul>
           <div className="share-go">
             <button type="button" className="secondary" onClick={() => setClash(null)}>{t("Cancel")}</button>
-            <button type="button" onClick={() => { const all = (["both", "skip", "overwrite"] as Answer[]).find((a) => clash.names.every((n) => clash.each[n] === a)); run(clash.from, clash.targets, { ...clash.options, each: clash.each, conflict: all }); }}>{t("Start")}</button>
+            <button type="button" onClick={() => { const all = choices.find((a) => clash.names.every((n) => clash.each[n] === a)); run(clash.from, clash.targets, { ...clash.options, each: said(clash.each), conflict: all === "new" ? undefined : all }); }}>{t("Start")}</button>
           </div>
         </Dialog>
       )}

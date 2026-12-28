@@ -293,7 +293,7 @@ const de: Record<keyof typeof tr, string> = {
   "Last writer wins": "Letzte Änderung gewinnt",
   "Source wins": "Quelle gewinnt",
   "Destination wins": "Ziel gewinnt",
-  "Keep both": "Beide behalten",
+  "Skip if the same, else keep both": "Gleiche überspringen, sonst beide behalten", "Keep both": "Beide behalten",
   "Worker environment": "Worker-Umgebung",
   "(needs reconnect)": "(neu verbinden)",
   "Edit pair \"{name}\"": "Paar \"{name}\" bearbeiten",

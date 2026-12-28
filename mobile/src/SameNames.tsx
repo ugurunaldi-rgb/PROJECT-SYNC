@@ -5,12 +5,15 @@ import { tx } from "./i18n";
 import { Button, colors, H2, Muted } from "./ui";
 
 export type Answer = "both" | "skip" | "overwrite";
-const answers: [Answer, string][] = [["both", "Keep both"], ["skip", "Skip"], ["overwrite", "Replace"]];
+// "new": nothing is said about the name, so a file of the same size counts as
+// already there and a different one is kept beside it.
+type Choice = Answer | "new";
+const answers: [Choice, string][] = [["new", "Skip if the same, else keep both"], ["both", "Keep both"], ["skip", "Skip"], ["overwrite", "Replace"]];
 
 // Names already taken at the destination: one answer for all, or one each.
 export function SameNames({ names, forGood, onStart, onCancel }: { names: string[]; forGood: boolean; onStart: (each: Record<string, Answer>, all?: Answer) => void; onCancel: () => void }) {
-  const [each, setEach] = useState<Record<string, Answer>>(() => Object.fromEntries(names.map((n) => [n, "both" as Answer])));
-  const chips = (value: Answer | undefined, set: (a: Answer) => void) => (
+  const [each, setEach] = useState<Record<string, Choice>>(() => Object.fromEntries(names.map((n) => [n, "new" as Choice])));
+  const chips = (value: Choice | undefined, set: (a: Choice) => void) => (
     <View style={st.chips}>
       {answers.map(([a, label]) => (
         <Pressable key={a} accessibilityRole="radio" accessibilityState={{ checked: value === a }} onPress={() => set(a)} style={[st.chip, value === a && st.on]}>
@@ -35,7 +38,7 @@ export function SameNames({ names, forGood, onStart, onCancel }: { names: string
               {chips(each[item], (a) => setEach({ ...each, [item]: a }))}
             </View>
           )} />
-        <Button title={tx("Start")} onPress={() => onStart(each, all)} />
+        <Button title={tx("Start")} onPress={() => onStart(Object.fromEntries(Object.entries(each).filter((e): e is [string, Answer] => e[1] !== "new")), all === "new" ? undefined : all)} />
         <Button kind="secondary" title={tx("Cancel")} onPress={onCancel} />
       </SafeAreaView>
     </Modal>
@@ -43,7 +46,7 @@ export function SameNames({ names, forGood, onStart, onCancel }: { names: string
 }
 
 const st = StyleSheet.create({
-  chips: { flexDirection: "row", gap: 8 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { borderWidth: 1, borderColor: colors.field, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
   on: { backgroundColor: colors.sun, borderColor: colors.sun },
   text: { color: colors.ink, fontSize: 14 },
