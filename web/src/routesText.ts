@@ -55,11 +55,54 @@ const services: Service[] = [
       tr: ["Klasör yapısı nesne adlarında korunur; dosyaları S3 konsolunda kolayca bulursunuz."], es: ["Los archivos conservan la estructura de carpetas como claves de objeto, fáciles de encontrar en la consola de S3."], it: ["I file mantengono la struttura di cartelle come chiavi degli oggetti, facili da trovare nella console S3."], de: ["Die Ordnerstruktur bleibt in den Objektschlüsseln erhalten, so findest du Dateien leicht in der S3-Konsole."],
     },
   },
+  {
+    slug: "nextcloud", name: "Nextcloud",
+    connect: { en: "Sign in on your own Nextcloud's page.", tr: "Kendi Nextcloud sayfanızda oturum açın.", es: "Inicia sesión en la página de tu Nextcloud.", it: "Accedi dalla pagina del tuo Nextcloud.", de: "Melde dich auf der Seite deiner Nextcloud an." },
+    from: { en: ["Your Nextcloud must be reachable from the internet over https."], tr: ["Nextcloud sunucunuz internetten https ile erişilebilir olmalıdır."], es: ["Tu Nextcloud debe ser accesible desde internet por https."], it: ["Il tuo Nextcloud deve essere raggiungibile da internet tramite https."], de: ["Deine Nextcloud muss über https aus dem Internet erreichbar sein."] },
+    to: { en: ["A sync never deletes folders in Nextcloud."], tr: ["Senkron Nextcloud'da klasör silmez."], es: ["Una sincronización nunca borra carpetas en Nextcloud."], it: ["Una sincronizzazione non elimina mai cartelle in Nextcloud."], de: ["Eine Synchronisierung löscht in Nextcloud nie Ordner."] },
+  },
+  {
+    slug: "azure-blob", name: "Azure Blob Storage",
+    connect: { en: "Paste the storage account's connection string. We keep it encrypted.", tr: "Depolama hesabının bağlantı dizesini yapıştırın. Şifreli saklarız.", es: "Pega la cadena de conexión de la cuenta de almacenamiento. La guardamos cifrada.", it: "Incolla la stringa di connessione dell'account di archiviazione. La conserviamo cifrata.", de: "Füge die Verbindungszeichenfolge des Speicherkontos ein. Wir speichern sie verschlüsselt." },
+    from: { en: ["Only the container you pick is read."], tr: ["Yalnızca seçtiğiniz kapsayıcı okunur."], es: ["Solo se lee el contenedor que elijas."], it: ["Si legge solo il contenitore che scegli."], de: ["Gelesen wird nur der Container, den du auswählst."] },
+    to: { en: ["Large files are uploaded to Azure in blocks."], tr: ["Büyük dosyalar Azure'a bloklar halinde yüklenir."], es: ["Los archivos grandes se suben a Azure por bloques."], it: ["I file grandi vengono caricati su Azure a blocchi."], de: ["Große Dateien werden in Blöcken zu Azure hochgeladen."] },
+  },
+  {
+    slug: "google-cloud-storage", name: "Google Cloud Storage",
+    connect: { en: "Add a Google Cloud service account key. We keep it encrypted.", tr: "Bir Google Cloud hizmet hesabı anahtarı ekleyin. Şifreli saklarız.", es: "Añade una clave de cuenta de servicio de Google Cloud. La guardamos cifrada.", it: "Aggiungi una chiave di account di servizio Google Cloud. La conserviamo cifrata.", de: "Füge einen Schlüssel eines Google-Cloud-Dienstkontos hinzu. Wir speichern ihn verschlüsselt." },
+    from: { en: ["A read-only key is enough when you only copy out of Google Cloud Storage."], tr: ["Google Cloud Storage tarafından yalnızca kopya alacaksanız salt okunur bir anahtar yeterlidir."], es: ["Si solo vas a copiar desde Google Cloud Storage, basta con una clave de solo lectura."], it: ["Se copi soltanto da Google Cloud Storage, basta una chiave di sola lettura."], de: ["Wenn du nur aus Google Cloud Storage herauskopierst, reicht ein Schlüssel mit Lesezugriff."] },
+    to: { en: ["Files keep their folder structure as object names."], tr: ["Klasör yapısı nesne adlarında korunur."], es: ["Los archivos conservan la estructura de carpetas en los nombres de objeto."], it: ["I file mantengono la struttura di cartelle nei nomi degli oggetti."], de: ["Die Ordnerstruktur bleibt in den Objektnamen erhalten."] },
+  },
+  {
+    slug: "backblaze-b2", name: "Backblaze B2",
+    connect: { en: "Add a Backblaze application key. We keep it encrypted.", tr: "Bir Backblaze uygulama anahtarı ekleyin. Şifreli saklarız.", es: "Añade una clave de aplicación de Backblaze. La guardamos cifrada.", it: "Aggiungi una application key di Backblaze. La conserviamo cifrata.", de: "Füge einen Application Key von Backblaze hinzu. Wir speichern ihn verschlüsselt." },
+    from: { en: ["A read-only key is enough when you only copy out of Backblaze B2."], tr: ["Backblaze B2 tarafından yalnızca kopya alacaksanız salt okunur bir anahtar yeterlidir."], es: ["Si solo vas a copiar desde Backblaze B2, basta con una clave de solo lectura."], it: ["Se copi soltanto da Backblaze B2, basta una chiave di sola lettura."], de: ["Wenn du nur aus Backblaze B2 herauskopierst, reicht ein Schlüssel mit Lesezugriff."] },
+    to: { en: ["Files keep their folder structure as object names."], tr: ["Klasör yapısı nesne adlarında korunur."], es: ["Los archivos conservan la estructura de carpetas en los nombres de objeto."], it: ["I file mantengono la struttura di cartelle nei nomi degli oggetti."], de: ["Die Ordnerstruktur bleibt in den Objektnamen erhalten."] },
+  },
+  {
+    slug: "cloudflare-r2", name: "Cloudflare R2",
+    connect: { en: "Add an R2 access key. We keep it encrypted.", tr: "Bir R2 erişim anahtarı ekleyin. Şifreli saklarız.", es: "Añade una clave de acceso de R2. La guardamos cifrada.", it: "Aggiungi una chiave di accesso R2. La conserviamo cifrata.", de: "Füge einen R2-Zugriffsschlüssel hinzu. Wir speichern ihn verschlüsselt." },
+    from: { en: ["A read-only key is enough when you only copy out of Cloudflare R2."], tr: ["Cloudflare R2 tarafından yalnızca kopya alacaksanız salt okunur bir anahtar yeterlidir."], es: ["Si solo vas a copiar desde Cloudflare R2, basta con una clave de solo lectura."], it: ["Se copi soltanto da Cloudflare R2, basta una chiave di sola lettura."], de: ["Wenn du nur aus Cloudflare R2 herauskopierst, reicht ein Schlüssel mit Lesezugriff."] },
+    to: { en: ["Files keep their folder structure as object names."], tr: ["Klasör yapısı nesne adlarında korunur."], es: ["Los archivos conservan la estructura de carpetas en los nombres de objeto."], it: ["I file mantengono la struttura di cartelle nei nomi degli oggetti."], de: ["Die Ordnerstruktur bleibt in den Objektnamen erhalten."] },
+  },
 ];
 
 export type Route = { from: Service; to: Service; slug: string };
-export const routes: Route[] = services.flatMap((from) =>
-  services.filter((to) => to !== from).map((to) => ({ from, to, slug: `${from.slug}-to-${to.slug}` })));
+// The pairs of clouds offered on the site. Each has a page in both directions.
+const popular = `onedrive google-drive, onedrive dropbox, google-drive dropbox, onedrive amazon-s3,
+google-drive amazon-s3, dropbox amazon-s3, onedrive nextcloud, google-drive nextcloud,
+dropbox nextcloud, amazon-s3 nextcloud, onedrive azure-blob, amazon-s3 azure-blob,
+google-drive google-cloud-storage, amazon-s3 google-cloud-storage, azure-blob google-cloud-storage, onedrive backblaze-b2,
+google-drive backblaze-b2, dropbox backblaze-b2, amazon-s3 backblaze-b2, amazon-s3 cloudflare-r2,
+dropbox azure-blob`;
+
+const route = (from: Service, to: Service): Route => ({ from, to, slug: `${from.slug}-to-${to.slug}` });
+const bySlug = (slug: string) => services.find((s) => s.slug === slug)!;
+export const pairs: [Route, Route][] = popular.split(",").map((p) => {
+  const [a, b] = p.trim().split(" ").map(bySlug);
+  return [route(a, b), route(b, a)];
+});
+export const routes: Route[] = pairs.flat();
 
 export const routeOf = (path: string) => {
   const m = /^(?:\/(?:tr|es|it|de))?\/move\/([a-z0-9-]+)\/?$/.exec(path);

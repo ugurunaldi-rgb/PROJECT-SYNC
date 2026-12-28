@@ -2,15 +2,25 @@ import { Cloud, Doc } from "./Drawings";
 import { Footer, Header, useHead } from "./Landing";
 import { langOf, texts, baseOf } from "./landingText";
 import { link } from "./nav";
-import { routes, routeText, type Route } from "./routesText";
+import { pairs, routeText, type Route } from "./routesText";
 
-// RouteLinks lists every pair of clouds that has its own page.
+// RouteLinks lists the pairs of clouds, one link per pair. On a pair's own page
+// that pair links to the other direction.
 export function RouteLinks({ base, except }: { base: string; except?: string }) {
   return (
     <ul className="route-links">
-      {routes.filter((r) => r.slug !== except).map((r) => (
-        <li key={r.slug}><a {...link(`${base}/move/${r.slug}`)}>{r.from.name} → {r.to.name}</a></li>
-      ))}
+      {pairs.map(([there, back]) => {
+        const r = there.slug === except ? back : there;
+        return (
+          <li key={there.slug}>
+            <a {...link(`${base}/move/${r.slug}`)}>
+              <span>{there.from.name}</span>
+              <svg viewBox="0 0 24 24" role="img" aria-label="⇄"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" /></svg>
+              <span>{there.to.name}</span>
+            </a>
+          </li>
+        );
+      })}
     </ul>
   );
 }

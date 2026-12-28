@@ -54,7 +54,7 @@ const en = {
     p: "Pair two folders and pick a schedule. After the first run only the changes are copied, so a nightly sync of a large folder stays quick.",
   },
   end: "Connect two clouds and send your first file",
-  routes: "Popular routes between clouds",
+  routes: "Popular cloud pairs",
   faq: {
     h2: "Questions people ask first",
     items: [
@@ -118,7 +118,7 @@ const tr: LandingText = {
     p: "İki klasörü eşleştirin, sıklığı seçin. İlk çalışmadan sonra yalnızca değişenler kopyalanır; büyük bir klasörün gece senkronu bile kısa sürer.",
   },
   end: "İki bulutu bağlayın, ilk dosyanızı gönderin",
-  routes: "Bulutlar arasında en çok kullanılan yönler",
+  routes: "En çok kullanılan bulut çiftleri",
   faq: {
     h2: "Sık sorulanlar",
     items: [
@@ -180,7 +180,7 @@ const es: LandingText = {
     p: "Une dos carpetas y elige el horario. Tras la primera vez solo se copian los cambios, así que la sincronización nocturna de una carpeta grande sigue siendo rápida.",
   },
   end: "Conecta dos nubes y envía tu primer archivo",
-  routes: "Rutas populares entre nubes",
+  routes: "Parejas de nubes populares",
   faq: {
     h2: "Lo primero que se pregunta",
     items: [
@@ -242,7 +242,7 @@ const it: LandingText = {
     p: "Abbina due cartelle e scegli l'orario. Dopo la prima volta si copiano solo le modifiche, così la sincronizzazione notturna di una cartella grande resta veloce.",
   },
   end: "Collega due cloud e invia il tuo primo file",
-  routes: "Percorsi più usati tra cloud",
+  routes: "Coppie di cloud più usate",
   faq: {
     h2: "Le prime domande che ci fanno",
     items: [
@@ -304,7 +304,7 @@ const de: LandingText = {
     p: "Verbinden Sie zwei Ordner und wählen Sie einen Zeitplan. Nach dem ersten Lauf werden nur Änderungen kopiert, so bleibt auch die nächtliche Synchronisierung großer Ordner schnell.",
   },
   end: "Verbinden Sie zwei Clouds und senden Sie Ihre erste Datei",
-  routes: "Beliebte Wege zwischen Clouds",
+  routes: "Beliebte Cloud-Paare",
   faq: {
     h2: "Das wird zuerst gefragt",
     items: [
