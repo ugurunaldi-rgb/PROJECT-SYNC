@@ -354,6 +354,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     && t.request.items.length === picked.length && picked.every((e) => t.request.items.some((i) => i.path === e.path))));
 
   const [clash, setClash] = useState<{ names: string[]; options: TransferOptions } | null>(null);
+  // false once a tab change has thrown this screen away
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const ask = async (options: TransferOptions = {}) => {
     if (!to) return;
     if (twice()) return Alert.alert(tx("Already running"), tx("This copy is already running. You can follow it at the top."));
@@ -371,6 +374,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     } catch (e) { give(); onError(e); return; } // never copy without asking
     if (!taken.size) return start(options);
     give();
+    // the question cannot be shown by a screen that is gone, so it is said instead
+    if (!alive.current) return Alert.alert(tx("Nothing has been copied yet."), tx("Some of these names are already at the destination. Tick them and press Copy again to choose what to do."));
     setClash({ names: [...taken], options });
   };
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [

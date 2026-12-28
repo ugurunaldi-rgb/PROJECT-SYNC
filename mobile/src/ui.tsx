@@ -38,7 +38,7 @@ export function Button({ title, onPress, kind = "primary", disabled, busy, busyT
       style={({ pressed }) => [s.btn, small && s.btnSmall, kind === "primary" ? s.primary : s.outline, (disabled || busy) && (kind === "primary" ? s.primaryOff : s.disabled), pressed && s.pressed, style]}>
       {icon && !busy && <Image source={icon} style={s.btnIcon} />}
       {busy && <ActivityIndicator color={ink} />}
-      {(!busy || !!busyTitle) && <Text numberOfLines={busy ? 1 : lines} ellipsizeMode={ellipsize} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{busy ? busyTitle : tx(title)}</Text>}
+      {(!busy || !!busyTitle) && <Text numberOfLines={busy ? 2 : lines} ellipsizeMode={busy ? "tail" : ellipsize} style={[s.btnText, small && s.btnTextSmall, { color: ink }]}>{busy ? busyTitle : tx(title)}</Text>}
     </Pressable>
   );
 }
