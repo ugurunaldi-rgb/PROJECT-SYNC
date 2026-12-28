@@ -657,7 +657,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={1} ellipsize="middle" busyTitle={tx("Started, checking…")} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}

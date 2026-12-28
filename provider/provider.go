@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -203,4 +204,14 @@ type Space struct {
 // account's used and total storage (OneDrive, Google Drive, Dropbox, Box).
 type SpaceReporter interface {
 	Space(ctx context.Context) (Space, error)
+}
+
+// CheckRange fails a read that asked for a part and was answered with the
+// whole file: its first bytes must not pass for that part.
+func CheckRange(resp *http.Response, rng *Range) error {
+	if rng == nil || rng.Offset <= 0 || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	resp.Body.Close()
+	return errors.New("the cloud sent the whole file instead of the part asked for")
 }

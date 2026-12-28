@@ -362,6 +362,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err != nil {
 		return nil, provider.Object{}, err
 	}
+	if err := provider.CheckRange(resp, rng); err != nil {
+		return nil, provider.Object{}, err
+	}
 	var m meta
 	if err := json.Unmarshal([]byte(resp.Header.Get("Dropbox-API-Result")), &m); err != nil {
 		resp.Body.Close()

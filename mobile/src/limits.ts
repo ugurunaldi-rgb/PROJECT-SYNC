@@ -21,15 +21,15 @@ export function say(p: Problem) {
 
 // showHeld says why a transfer was held and starts it the way the person picks.
 export function showHeld(t: Transfer, onError: (e: unknown) => void, then: () => void = () => undefined) {
-  const r = t.request, list = t.problems ?? [], more = (t.problem_count ?? list.length) - Math.min(list.length, 5);
+  const r = t.request, list = t.problems ?? [], more = (t.problem_count ?? list.length) - Math.min(list.length, 3);
   const big = list.some((p) => p.kind === "file_too_big"), split = (big || list.some((p) => p.kind === "needs_plan")) && !r.move;
   const again = (cut: boolean) => {
     if (!take()) return;
     api.startTransfer(r.source_connection, r.items, r.destination_connection, r.destination_path, { move: r.move, conflict: r.conflict, each: r.each, mail: r.mail, split: cut })
       .then((x) => { watch(x.id); then(); }, onError).finally(give);
   };
-  const text = [...list.slice(0, 5).map(say), more > 0 ? tx("…and {0} more.", [more]) : "", "", tx("Nothing has been copied yet."),
-    split ? tx("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name.") : ""].filter((x, i) => x || i === 0 || more > 0).join("\n");
+  const text = [...list.slice(0, 3).map(say), more > 0 ? tx("…and {0} more.", [more]) : "", "", tx("Nothing has been copied yet."),
+    split ? tx("Split: large files arrive in pieces (.001, .002…). You must join them yourself, e.g. with 7-Zip.") : ""].filter((x, i) => x || i === 0 || more > 0).join("\n");
   Alert.alert(tx("This does not fit"), text, [
     { text: tx("Cancel"), style: "cancel" },
     { text: big ? tx("Send the rest") : tx("Send anyway"), onPress: () => again(false) },
@@ -48,14 +48,14 @@ export async function fitting<T>(conn: string, items: T[], size: (t: T) => numbe
   const big = items.filter((x) => max > 0 && size(x) > max), rest = items.filter((x) => !big.includes(x));
   const plan = rest.filter((x) => paid > 0 && size(x) > paid);
   const lines = [
-    ...big.slice(0, 5).map((x) => say({ kind: "file_too_big", path: name(x), size: size(x), limit: max })!),
-    ...plan.slice(0, 5).map((x) => say({ kind: "needs_plan", path: name(x), size: size(x), limit: paid })!),
+    ...big.slice(0, 3).map((x) => say({ kind: "file_too_big", path: name(x), size: size(x), limit: max })!),
+    ...plan.slice(0, 3).map((x) => say({ kind: "needs_plan", path: name(x), size: size(x), limit: paid })!),
   ];
   const total = rest.reduce((n, x) => n + size(x), 0);
   if (l.free_known && total > l.free) lines.push(say({ kind: "no_space", size: total, limit: l.free })!);
   if (!lines.length) return all;
   const split = big.length > 0 || plan.length > 0;
-  if (split) lines.push("", tx("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name."));
+  if (split) lines.push("", tx("Split: large files arrive in pieces (.001, .002…). You must join them yourself, e.g. with 7-Zip."));
   return new Promise((done) => Alert.alert(tx("This does not fit"), lines.join("\n"), [
     { text: tx("Cancel"), style: "cancel", onPress: () => done(null) },
     ...(rest.length ? [{ text: big.length ? tx("Send the rest") : tx("Send anyway"), onPress: () => done({ items: rest, split: false }) }] : []),
