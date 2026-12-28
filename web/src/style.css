@@ -380,3 +380,4 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .fin summary strong { flex: 1; min-width: 0; }
 .fin[open] > summary { margin-bottom: 8px; }
 .log-open > ul { margin-bottom: 10px; }
+.view-menu + button.link { display: block; margin-top: 10px; }

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type AuditEntry, type Me, type SiteCard, type SiteUser, type Staff } from "./api";
+import { api, type AuditEntry, type ConnKind, type Me, type SiteCard, type SiteUser, type Staff } from "./api";
 import { AuditTable } from "./Audit";
 import History, { ref } from "./History";
 import { stateLabel } from "./Transfers";
 import { roleLabel } from "./Users";
+import { kindLabel } from "./Connections";
 import { formatBytes } from "./Usage";
 import { locale, t, type Key } from "./i18n";
 
@@ -45,7 +46,7 @@ function UserLine({ u, me, act, onTransfers }: { u: SiteUser; me: Me; act: Act; 
           <p className="muted">{t("Joined {date}", { date: day(u.created_at) })} · {u.last_seen ? t("last signed in {date}", { date: day(u.last_seen) }) : t("has not signed in yet")} · {u.mfa_enrolled ? t("two-step verification on") : t("two-step verification off")}</p>
           {card && (
             <>
-              <p>{u.kind === "company" ? t("Clouds of the company") : t("Connected clouds")}: {card.clouds?.length ? card.clouds.map((c) => `${c.name} (${c.kind.replace("_oauth", "")})`).join(", ") : t("none")}</p>
+              <p>{u.kind === "company" ? t("Clouds of the company") : t("Connected clouds")}: {card.clouds?.length ? card.clouds.map((c) => `${c.name} (${kindLabel[c.kind as ConnKind] ? t(kindLabel[c.kind as ConnKind]) : c.kind})`).join(", ") : t("none")}</p>
               <p>{t("Copied this month: {month} · in all: {total}", { month: formatBytes(card.month_bytes), total: formatBytes(card.total_bytes) })}</p>
               {card.transfers.length > 0 && (
                 <ul className="muted small">{card.transfers.map((x) => (

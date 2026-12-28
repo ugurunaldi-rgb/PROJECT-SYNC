@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -252,7 +253,16 @@ func (s *Server) siteEmail(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "enter a valid email address")
 		return
 	}
+	switch other, err := s.DB.UserByEmail(r.Context(), email); {
+	case err == nil && other.ID != u.ID:
+		fail(w, http.StatusConflict, "an account with this email exists")
+		return
+	case err != nil && !errors.Is(err, pgstate.ErrUserNotFound):
+		s.internal(w, err)
+		return
+	}
 	s.stopTransfers(u) // they are filed under the old address
+	old := u.Email
 	err := s.DB.ChangeEmail(r.Context(), u, email)
 	switch {
 	case errors.Is(err, pgstate.ErrEmailTaken):
@@ -263,13 +273,21 @@ func (s *Server) siteEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.siteAudit(r, "email", u.Email+" -> "+email)
+	// The old address hears of it: whoever holds the new one can set the
+	// password, so a change nobody asked for must not go unnoticed.
+	if s.SendMoved != nil {
+		if err := s.SendMoved(old, email); err != nil {
+			slog.Error("email change notice", "error", err)
+		}
+	}
 	u.Email = email
 	s.tellAccount(r, "user.email", u)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// siteSendReset mails a user the link to choose a new password. The team never
-// sets one: it could then sign in as them and read their file names.
+// siteSendReset mails a user the link to choose a new password; the team does
+// not set passwords itself. (With a change of email it could still take an
+// account over: both are logged, and the old address is told.)
 func (s *Server) siteSendReset(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.siteTarget(w, r)
 	if !ok {

@@ -426,6 +426,8 @@ func TestSiteChangeEmail(t *testing.T) {
 	if code, _ := admin.do("PUT", path+"/email", map[string]any{"email": other}); code != 409 {
 		t.Errorf("to a taken address: %d", code)
 	}
+	var told []string
+	testAPI.SendMoved = func(old, new string) error { told = append(told, old, new); return nil }
 	if code, out := admin.do("PUT", path+"/email", map[string]any{"email": to}); code != 204 {
 		t.Fatalf("change: %d %v", code, out)
 	}
@@ -438,5 +440,12 @@ func TestSiteChangeEmail(t *testing.T) {
 	}
 	if got := moved(t, again, "/api/v1/transfers/history?q="+word); len(got) != 1 {
 		t.Errorf("the record went along: %v", got)
+	}
+	_, out := admin.do("GET", "/api/v1/site/transfers?user="+url.QueryEscape(to), nil)
+	if list := out["transfers"].([]any); len(list) != 1 || list[0].(map[string]any)["by"] != to {
+		t.Errorf("the team's list: %v", list)
+	}
+	if !slices.Equal(told, []string{email, to}) {
+		t.Errorf("the old address was told: %v", told)
 	}
 }

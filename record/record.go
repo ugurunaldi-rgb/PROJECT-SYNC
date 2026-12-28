@@ -58,6 +58,7 @@ func List(ctx context.Context, db *pgstate.DB, q pgstate.LogQuery) ([]Entry, err
 			return nil, err
 		}
 		out[i].Kind = t.Kind
+		out[i].By = t.By // the column follows a change of email, the stored status does not
 		if t.Shared != nil && t.Shared.After(time.Now()) {
 			out[i].Shared = t.Shared
 		}
