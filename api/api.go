@@ -339,6 +339,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/site/transfers", s.site(pgstate.StaffOperator, s.siteTransfers))
 	api.Handle("PUT /api/v1/site/users/{id}/blocked", s.site(pgstate.StaffOperator, s.siteBlock))
 	api.Handle("POST /api/v1/site/users/{id}/reset-mfa", s.site(pgstate.StaffAdmin, s.siteResetMFA))
+	api.Handle("PUT /api/v1/site/users/{id}/email", s.site(pgstate.StaffAdmin, s.siteEmail))
+	api.Handle("POST /api/v1/site/users/{id}/send-reset", s.site(pgstate.StaffAdmin, s.siteSendReset))
 	api.Handle("DELETE /api/v1/site/users/{id}", s.site(pgstate.StaffAdmin, s.siteDelete))
 	api.Handle("PUT /api/v1/site/users/{id}/team", s.site(pgstate.StaffOwner, s.siteTeam))
 	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))

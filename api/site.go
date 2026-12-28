@@ -235,6 +235,68 @@ func (s *Server) siteResetMFA(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// siteEmail changes the address a user signs in with, when they ask for it.
+func (s *Server) siteEmail(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Email string `json:"email"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	email := pgstate.NormalizeEmail(in.Email)
+	if !validEmail(email) {
+		fail(w, http.StatusBadRequest, "enter a valid email address")
+		return
+	}
+	s.stopTransfers(u) // they are filed under the old address
+	err := s.DB.ChangeEmail(r.Context(), u, email)
+	switch {
+	case errors.Is(err, pgstate.ErrEmailTaken):
+		fail(w, http.StatusConflict, "an account with this email exists")
+		return
+	case err != nil:
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "email", u.Email+" -> "+email)
+	u.Email = email
+	s.tellAccount(r, "user.email", u)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// siteSendReset mails a user the link to choose a new password. The team never
+// sets one: it could then sign in as them and read their file names.
+func (s *Server) siteSendReset(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.siteTarget(w, r)
+	if !ok {
+		return
+	}
+	if s.SendReset == nil || s.PublicURL == "" {
+		fail(w, http.StatusServiceUnavailable, "this server cannot send mail")
+		return
+	}
+	token, hash := auth.NewToken()
+	fresh, err := s.DB.NewReset(r.Context(), u.ID, hash)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !fresh {
+		fail(w, http.StatusTooManyRequests, "a link was sent a moment ago")
+		return
+	}
+	if err := s.SendReset(u.Email, s.PublicURL+"/login#reset="+token, ""); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.siteAudit(r, "send_reset", u.Email)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) siteDelete(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.siteTarget(w, r)
 	if !ok {

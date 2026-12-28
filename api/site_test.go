@@ -409,3 +409,34 @@ func TestSiteSignIns(t *testing.T) {
 		t.Fatalf("sign-ins: %d %v", code, out)
 	}
 }
+
+// An admin of the site moves a user to a new address: their record goes along.
+func TestSiteChangeEmail(t *testing.T) {
+	srv := setup(t)
+	admin, _ := newStaff(t, srv, "admin")
+	op, _ := newStaff(t, srv, "operator")
+	b, email := newAccount(t, srv, "personal")
+	word := fmt.Sprintf("taşı%d", time.Now().UnixNano())
+	upload(t, b, "files/m", word+".txt")
+	path, to := siteUser(t, email), uniqueEmail("new")
+	if code, _ := op.do("PUT", path+"/email", map[string]any{"email": to}); code != 403 {
+		t.Errorf("by an operator: %d", code)
+	}
+	_, other := newAccount(t, srv, "personal")
+	if code, _ := admin.do("PUT", path+"/email", map[string]any{"email": other}); code != 409 {
+		t.Errorf("to a taken address: %d", code)
+	}
+	if code, out := admin.do("PUT", path+"/email", map[string]any{"email": to}); code != 204 {
+		t.Fatalf("change: %d %v", code, out)
+	}
+	if code, _ := b.do("GET", "/api/v1/auth/me", nil); code != 401 {
+		t.Errorf("still signed in: %d", code)
+	}
+	again := newBrowser(t, srv)
+	if code, out := again.do("POST", "/api/v1/auth/login", map[string]any{"email": to, "password": longPassword}); code != 200 {
+		t.Fatalf("sign in with the new address: %d %v", code, out)
+	}
+	if got := moved(t, again, "/api/v1/transfers/history?q="+word); len(got) != 1 {
+		t.Errorf("the record went along: %v", got)
+	}
+}

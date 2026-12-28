@@ -829,6 +829,12 @@ const de: Record<keyof typeof tr, string> = {
   "none": "keine",
   "Copied this month: {month} · in all: {total}": "Diesen Monat kopiert: {month} · insgesamt: {total}",
   "They get a new account with this email. They see every user's email, clouds and transfers, so add only people who need it.": "Sie erhalten ein neues Konto mit dieser E-Mail. Sie sehen E-Mail, Clouds und Übertragungen aller Nutzer – nur wer es braucht.",
+  "New email for {email}. Change it only when they asked you to; they are signed out.": "Neue E-Mail für {email}. Nur auf Wunsch ändern; die Person wird abgemeldet.",
+  "Email changed": "E-Mail geändert",
+  "Change email": "E-Mail ändern",
+  "Send {email} a link to choose a new password?": "{email} einen Link für ein neues Passwort senden?",
+  "Link sent": "Link gesendet",
+  "Send password link": "Passwort-Link senden",
 };
 
 export default de;

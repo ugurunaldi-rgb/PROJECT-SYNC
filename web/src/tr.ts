@@ -880,4 +880,10 @@ export default {
   "none": "yok",
   "Copied this month: {month} · in all: {total}": "Bu ay kopyalanan: {month} · toplam: {total}",
   "They get a new account with this email. They see every user's email, clouds and transfers, so add only people who need it.": "Bu e-postayla yeni bir hesap açılır. Tüm kullanıcıların e-postasını, bulutlarını ve aktarımlarını görür; yalnızca gerekenleri ekleyin.",
+  "New email for {email}. Change it only when they asked you to; they are signed out.": "{email} için yeni e-posta. Yalnızca kendisi istediyse değiştirin; oturumu kapatılır.",
+  "Email changed": "E-posta değiştirildi",
+  "Change email": "E-postayı değiştir",
+  "Send {email} a link to choose a new password?": "{email} adresine yeni şifre belirleme bağlantısı gönderilsin mi?",
+  "Link sent": "Bağlantı gönderildi",
+  "Send password link": "Şifre bağlantısı gönder",
 } as const;
