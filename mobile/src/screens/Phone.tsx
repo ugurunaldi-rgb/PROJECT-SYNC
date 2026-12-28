@@ -1,6 +1,7 @@
 import { useSwipeTick, type Swipe } from "../swipeTick";
 import { Looks, thumb, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
+import { speedReport } from "../report";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
@@ -141,6 +142,7 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     if (!fit) return;
     const { items: files, split } = fit;
     setSending({ done: 0, of: files.length, pct: 0 });
+    const began = Date.now();
     const { done, failed } = await sendMany(files, (x) => x.file.size ?? 0,
       (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel, split), {
         httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
@@ -160,8 +162,9 @@ export default function Phone({ role, onError }: { role: Role; onError: (e: unkn
     // what did not go stays ticked
     setSel(new Set(failed.map((x) => x.item.file.uri)));
     if (done === files.length) {
-      Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}. They are still on this phone.", [done, to.conn]));
-      notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, to.conn]));
+      const report = speedReport(done, files.reduce((n, x) => n + (x.file.size ?? 0), 0), Date.now() - began);
+      Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}. They are still on this phone.", [done, to.conn]) + "\n\n" + report);
+      notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, to.conn]) + "\n" + report);
     }
     if (done) setNews(tx("Sent {0} of {1} to {2}. The files are still on this phone.", [done, files.length, to.conn]));
   };

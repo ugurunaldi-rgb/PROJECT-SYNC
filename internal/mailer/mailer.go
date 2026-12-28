@@ -66,6 +66,9 @@ func (m *Mailer) TransferEnded(st transfer.Status) error {
 	if st.Request.Move {
 		body = movedText(st)
 	}
+	if st.FilesDone > 0 {
+		body += "\r\n\r\n" + speedText(st)
+	}
 	msg := strings.Join([]string{
 		"From: FlingSync <" + m.from + ">",
 		"To: " + to.Address,
@@ -78,6 +81,55 @@ func (m *Mailer) TransferEnded(st transfer.Status) error {
 		"", body, "",
 	}, "\r\n")
 	return m.send(m.addr, m.auth, m.from, []string{to.Address}, []byte(msg))
+}
+
+// speedText says how long the transfer took and how fast it went on average.
+func speedText(st transfer.Status) string {
+	sec := max(1, int64(st.Finished.Sub(st.Started).Round(time.Second)/time.Second))
+	lang := st.Request.Lang
+	number := func(v float64) string {
+		s := fmt.Sprintf("%.1f", v)
+		if lang == "tr" || lang == "es" || lang == "it" || lang == "de" {
+			s = strings.Replace(s, ".", ",", 1)
+		}
+		return s
+	}
+	speed := float64(st.BytesDone) / float64(sec)
+	unit := "KB"
+	speed /= 1e3
+	for _, next := range []string{"MB", "GB"} {
+		if speed >= 1e3 {
+			speed, unit = speed/1e3, next
+		}
+	}
+	h, min, s := "h", "min", "s"
+	switch lang {
+	case "tr":
+		h, min, s = "sa", "dk", "sn"
+	case "de":
+		h, min = "Std.", "Min."
+	}
+	var took string
+	switch {
+	case sec < 60:
+		took = fmt.Sprintf("%d %s", sec, s)
+	case sec < 3600:
+		took = fmt.Sprintf("%d %s %d %s", sec/60, min, sec%60, s)
+	default:
+		took = fmt.Sprintf("%d %s %d %s", sec/3600, h, sec%3600/60, min)
+	}
+	format := "Time: %s · average speed: %s %s/%s"
+	switch lang {
+	case "tr":
+		format = "Süre: %s · ortalama hız: %s %s/%s"
+	case "es":
+		format = "Duración: %s · velocidad media: %s %s/%s"
+	case "it":
+		format = "Durata: %s · velocità media: %s %s/%s"
+	case "de":
+		format = "Dauer: %s · im Schnitt: %s %s/%s"
+	}
+	return fmt.Sprintf(format, took, number(speed), unit, s)
 }
 
 // movedText is the body after a move: the originals are not where they were.

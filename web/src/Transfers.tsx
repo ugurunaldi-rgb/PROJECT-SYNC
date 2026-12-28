@@ -81,6 +81,17 @@ function Line({ x, brandOf, size }: { x: Transfer; brandOf: (conn: string) => st
   );
 }
 
+// How long a finished transfer took and how fast it went on average; nothing
+// when no file moved.
+function speed(x: Transfer) {
+  if (!x.finished || x.files_done === 0) return "";
+  const sec = Math.max(1, Math.round((Date.parse(x.finished) - Date.parse(x.started)) / 1000));
+  const time = sec < 60 ? t("{n} s", { n: sec })
+    : sec < 3600 ? t("{n} min {m} s", { n: Math.floor(sec / 60), m: sec % 60 })
+    : t("{n} h {m} min", { n: Math.floor(sec / 3600), m: Math.floor((sec % 3600) / 60) });
+  return " · " + t("in {time} · average {speed}/s", { time, speed: formatBytes(Math.round(x.bytes_done / sec)) });
+}
+
 // Transfers shows the running ones (running) or the finished ones.
 export function Transfers({ list, brandOf, operate, running, onAgain, onError }: {
   list: Transfer[]; brandOf: (conn: string) => string; operate: boolean; running?: boolean; onAgain: (x: Transfer) => void; onError: (e: unknown) => void;
@@ -126,7 +137,7 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
       <ul>
         {shown.map((x) => (
           <li key={x.id}>
-            <span className="fin-name"><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong><span className="muted small">{files(x)} · {formatBytes(x.bytes_done)}{x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}</span></span>
+            <span className="fin-name"><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong><span className="muted small">{files(x)} · {formatBytes(x.bytes_done)}{speed(x)}{x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}</span></span>
             <Line x={x} brandOf={brandOf} size={36} />
             {x.state !== "done" && <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span>}
             {x.state !== "done" && x.state !== "held" && operate && <button type="button" className="secondary" onClick={() => onAgain(x)}>{t("Go on from here")}</button>}

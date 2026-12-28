@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Pressable, Style
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, loadSession, Unauthorized, type Me } from "./src/api";
+import { transferReport } from "./src/report";
 import { useBack } from "./src/browse";
 import { notify } from "./src/notify";
 import { show } from "./src/nav";
@@ -76,13 +77,16 @@ function Main() {
         const what = names.slice(0, 5).join(", ") + (names.length > 5 ? tx(" and {0} more", [names.length - 5]) : "");
         const where = [t.request.destination_connection, ...t.request.destination_path.split("/")].filter(Boolean).join(" › ");
         const body = ok ? tx("{0}\n{1} file(s) are in {2}.", [what, t.files_done, where]) + (t.skipped ? "\n" + tx("{0} file(s) were already there and were not copied again.", [t.skipped]) : "") : tx("{0} to {1}.\n{2}", [what, where, plain(t.errors?.[0]?.replace(/^: /, "") ?? tx("Open Files to continue."))]);
+        // how much, how long, how fast
+        const report = transferReport(t);
+        const told = report ? body + "\n\n" + report : body;
         // 19: a short end, with the two places to go from it
-        Alert.alert(title, body, [
+        Alert.alert(title, told, [
           { text: tx("See records"), onPress: () => { setTab("files"); show({ records: true }); } },
           { text: tx("Open target"), onPress: () => { setTab("files"); show({ open: { conn: t.request.destination_connection, path: t.request.destination_path } }); } },
           { text: tx("Close"), style: "cancel" },
         ], { cancelable: true });
-        notify(title, body, !ok);
+        notify(title, told, !ok);
       }
     }, () => undefined);
   });

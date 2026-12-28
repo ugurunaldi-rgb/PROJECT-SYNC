@@ -2,6 +2,7 @@ import { useSwipeTick, type Swipe } from "../swipeTick";
 import { SameNames } from "../SameNames";
 import { thumb, Looks, useLook, type Look } from "../view";
 import { locale, tx } from "../i18n";
+import { speedReport, transferReport } from "../report";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -80,7 +81,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
 
 const names = (t: Transfer) => t.request.items.map((i) => i.path.split("/").pop()).join(", ");
 const percent = (t: Transfer) => (t.state === "done" ? 100 : t.bytes > 0 ? Math.min(100, (t.bytes_done / t.bytes) * 100) : t.files > 0 ? ((t.files_done + t.skipped) / t.files) * 100 : 0);
-const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]);
+const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]) + (transferReport(t) && "\n" + transferReport(t));
 const lineColor: Record<Transfer["state"], string> = { listing: colors.green, copying: colors.green, done: colors.green, held: colors.warn, partial: colors.warn, failed: colors.err, canceled: colors.muted };
 const ended: Partial<Record<Transfer["state"], [string, string]>> = { held: ["not sent", "warn"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
 
@@ -499,6 +500,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     const { items: files, split } = fit;
     const name = files.length === 1 ? files[0]!.name : tx("{0} items", [files.length]);
     setUpload({ name, pct: 0 });
+    const began = Date.now();
     const { done, failed } = await sendMany(files, (a) => a.size,
       (a, progress) => new File(a.uri).upload(api.uploadURL(conn, folder, a.name, split), {
         httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
@@ -516,8 +518,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     setUpload(null);
     f.load(true);
     if (done === files.length) {
-      Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}.", [done, conn]));
-      notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, conn]));
+      const told = tx("{0} file(s) sent to {1}.", [done, conn]) + "\n\n" + speedReport(done, files.reduce((n, a) => n + a.size, 0), Date.now() - began);
+      Alert.alert(tx("Sent ✓"), told);
+      notify(tx("Sent"), told);
     }
   };
   const doUpload = async () => {
