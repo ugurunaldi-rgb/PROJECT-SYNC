@@ -3,7 +3,7 @@ import { Footer, Header, useHead } from "./Landing";
 
 // Privacy policy (website, app store listings and the mobile apps link here).
 // /privacy is English, /tr/privacy is the Turkish text (KVKK notice).
-const updated = { en: "December 25, 2026", tr: "25 Aralık 2026" };
+const updated = { en: "December 28, 2026", tr: "28 Aralık 2026" };
 // Address until the brand and domain are final. The data controller's name and
 // postal address are still missing: the KVKK notice must have them before launch.
 const contact = "info@flingsync.com";
@@ -47,7 +47,7 @@ function English() {
       <p>The apps store your sign-in session in the device's secure storage. We do not use advertising, tracking or analytics SDKs, and we do not sell or share your data for advertising.</p>
 
       <h2>Who can see these records</h2>
-      <p>You see your own transfers on the History screen; other users of your account do not see them there. In a company account, admins also see the account's audit log: sign-ins and changes, where files were copied to, and the names of files uploaded, downloaded or shared. That log is kept while the account exists. FlingSync's owner, and the few people the owner appoints to run the service, can see the list of users and the record of what was moved, including file names, to operate the service, help you, and deal with security problems and abuse. They can block or delete an account. They cannot open your files or your clouds. They need two-step verification, and what they do there is logged.</p>
+      <p>You see your own transfers on the History screen; other users of your account do not see them there. In a company account, admins also see the account's audit log: sign-ins and changes, where files were copied to, and the names of files uploaded, downloaded or shared. That log is kept while the account exists. FlingSync's owner, and the few people the owner appoints to run the service, can see the list of users and the record of what was moved (operation number, counts, size, which clouds and when, without file or folder names), to operate the service, help you, and deal with security problems and abuse. If you choose "Share with support" for an operation, they can see its file and folder names for 3 days, or until you stop sharing. They can block or delete an account and, when you ask, change its email address or send it a password link. They cannot open your files or your clouds. They need two-step verification, and what they do there is logged.</p>
 
       <h2>Who processes data</h2>
       <p>Your cloud providers receive requests made on your behalf through their official APIs. Our hosting provider runs the servers and database. Nobody else receives your data unless the law requires it.</p>
@@ -91,7 +91,7 @@ function Turkish() {
       <p>Hesap, bağlantı ve aktarım verilerini, istediğiniz hizmeti verebilmek için işleriz (KVKK m. 5/2-c, sözleşmenin kurulması ve ifası). Güvenlik kayıtlarını hesabınızı korumak ve kötüye kullanımı önlemek için tutarız (KVKK m. 5/2-f, meşru menfaat). Verileri, siz siteyi ve uygulamaları kullanırken elektronik yolla toplarız. Reklam, izleme ya da analiz aracı kullanmıyoruz; verilerinizi satmıyoruz.</p>
 
       <h2>Bu kayıtları kim görür</h2>
-      <p>Kendi aktarımlarınızı Geçmiş ekranında siz görürsünüz; hesabınızdaki diğer kullanıcılar bunları orada görmez. Şirket hesaplarında yöneticiler ayrıca denetim kaydını görür: girişler ve değişiklikler, dosyaların nereye kopyalandığı ve yüklenen, indirilen ya da paylaşılan dosyaların adları. Bu kayıt hesap açık olduğu sürece tutulur. FlingSync'in sahibi ve hizmeti yürütmek için yetkilendirdiği az sayıda kişi; hizmeti işletmek, size yardım etmek, güvenlik sorunları ve kötüye kullanımla ilgilenmek amacıyla kullanıcı listesini ve dosya adlarını da içeren aktarım kaydını görebilir, bir hesabı engelleyebilir ya da silebilir. Dosyalarınızı ve bulutlarınızı açamazlar. İki adımlı doğrulama kullanmak zorundadırlar ve orada yaptıkları kaydedilir.</p>
+      <p>Kendi aktarımlarınızı Geçmiş ekranında siz görürsünüz; hesabınızdaki diğer kullanıcılar bunları orada görmez. Şirket hesaplarında yöneticiler ayrıca denetim kaydını görür: girişler ve değişiklikler, dosyaların nereye kopyalandığı ve yüklenen, indirilen ya da paylaşılan dosyaların adları. Bu kayıt hesap açık olduğu sürece tutulur. FlingSync'in sahibi ve hizmeti yürütmek için yetkilendirdiği az sayıda kişi; hizmeti işletmek, size yardım etmek, güvenlik sorunları ve kötüye kullanımla ilgilenmek amacıyla kullanıcı listesini ve aktarım kaydını (dosya ve klasör adları olmadan: işlem numarası, adet, boyut, hangi bulutlar ve ne zaman) görebilir. Bir işlem için "Destek ile paylaş" derseniz o işlemin dosya ve klasör adlarını 3 gün boyunca, ya da siz paylaşımı durdurana kadar görebilirler. Bir hesabı engelleyebilir ya da silebilir, siz istediğinizde e-posta adresini değiştirebilir veya şifre bağlantısı gönderebilirler. Dosyalarınızı ve bulutlarınızı açamazlar. İki adımlı doğrulama kullanmak zorundadırlar ve orada yaptıkları kaydedilir.</p>
 
       <h2>Kimlere aktarılır</h2>
       <p>Bağladığınız bulut sağlayıcılarına, sizin adınıza ve yalnızca istediğiniz işlem için istek göndeririz. Sunucumuz ve veri tabanımız Almanya'da, barındırma sağlayıcımız Oracle Cloud üzerinde çalışır. Kanunen zorunlu olmadıkça başka kimseyle paylaşmayız.</p>
