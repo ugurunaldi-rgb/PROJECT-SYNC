@@ -534,5 +534,10 @@ const de: Record<string, string> = {
   "Delete {0} selected": "{0} ausgewählte löschen",
   "Delete {0} extra copies?": "{0} überzählige Kopien löschen?",
   "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Von jeder Datei bleibt eine Kopie. OneDrive, Google Drive, Dropbox und Box behalten Gelöschtes eine Zeit lang im Papierkorb; andere Speicher löschen endgültig.",
+  "Sending {0}…": "{0} wird gesendet…",
+  "Sent {0}, already there {1}, failed {2}.": "{0} gesendet, {1} schon vorhanden, {2} fehlgeschlagen.",
+  "Back up phone folders": "Handy-Ordner sichern",
+  "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Neue und geänderte Dateien werden gesendet, wenn Sie auf Sichern tippen. Es läuft nicht von selbst im Hintergrund, und nichts wird gelöscht.",
+  "Back up": "Sichern",
 };
 export default de;

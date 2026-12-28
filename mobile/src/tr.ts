@@ -195,5 +195,10 @@ const tr: Record<string, string> = {
   "Delete {0} selected": "Seçilen {0} dosyayı sil",
   "Delete {0} extra copies?": "{0} fazla kopya silinsin mi?",
   "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Her dosyanın bir kopyası kalır. OneDrive, Google Drive, Dropbox ve Box silinenleri bir süre çöp kutusunda tutar; diğer depolar kalıcı siler.",
+  "Sending {0}…": "{0} gönderiliyor…",
+  "Sent {0}, already there {1}, failed {2}.": "{0} gönderildi, {1} zaten vardı, {2} başarısız.",
+  "Back up phone folders": "Telefon klasörlerini yedekle",
+  "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Yedekle'ye dokunduğunuzda yeni ve değişen dosyalar gönderilir. Arka planda kendiliğinden çalışmaz ve hiçbir şey silinmez.",
+  "Back up": "Yedekle",
 };
 export default tr;

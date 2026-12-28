@@ -12,7 +12,7 @@ const folderOf = (p: Photo) => [p.conn, ...p.path.split("/").slice(0, -1)].join(
 const sum = (l: Photo[]) => l.reduce((n, p) => n + Math.max(p.size, 0), 0);
 
 // FolderPick: choosing a folder of one cloud, one level at a time.
-function FolderPick({ conn, path, onChange }: { conn: string; path: string; onChange: (path: string) => void }) {
+export function FolderPick({ conn, path, onChange }: { conn: string; path: string; onChange: (path: string) => void }) {
   const [list, setList] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {

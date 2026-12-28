@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLive } from "./live";
-import { api, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type RunRecord } from "./api";
+import { api, browsable, can, connScheme, fmtBytes, type Connection, type Pair, type Preview, type Role, type RunRecord } from "./api";
 import { locale, rich, t, tServer, type Key } from "./i18n";
+import { PcBackup } from "./PcBackup";
 
 const fmtTime = (s?: string) => (s ? new Date(s).toLocaleString(locale()) : "—");
 
@@ -321,6 +322,7 @@ export default function Pairs({ role, onError }: { role: Role; onError: (e: unkn
   return (
     <>
       {notice && <p className="notice" onClick={() => setNotice("")}>{notice}</p>}
+      {operate && <PcBackup conns={conns.filter((c) => c.access !== "read" && browsable(c.kind) && c.kind !== "gphotos_oauth")} onError={onError} />}
       <section className="card">
         <h2>{t("Sync pairs")}</h2>
         {pairs.length === 0 ? (

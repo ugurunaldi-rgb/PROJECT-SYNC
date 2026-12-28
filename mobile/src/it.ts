@@ -534,5 +534,10 @@ const it: Record<string, string> = {
   "Delete {0} selected": "Elimina {0} selezionati",
   "Delete {0} extra copies?": "Eliminare {0} copie in più?",
   "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Resta una copia di ogni file. OneDrive, Google Drive, Dropbox e Box tengono i file eliminati nel cestino per un po'; gli altri archivi li cancellano per sempre.",
+  "Sending {0}…": "Invio di {0}…",
+  "Sent {0}, already there {1}, failed {2}.": "{0} inviati, {1} già presenti, {2} non riusciti.",
+  "Back up phone folders": "Backup delle cartelle del telefono",
+  "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "I file nuovi e modificati vengono inviati quando tocchi Backup. Non parte da solo in background e non si elimina nulla.",
+  "Back up": "Backup",
 };
 export default it;

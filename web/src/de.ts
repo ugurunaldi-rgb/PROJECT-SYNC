@@ -857,6 +857,10 @@ const de: Record<keyof typeof tr, string> = {
   "Select the extra copies": "Überzählige Kopien wählen",
   "Delete {n} selected": "{n} ausgewählte löschen",
   "Delete {n} extra copies? One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "{n} überzählige Kopien löschen? Von jeder Datei bleibt eine Kopie. OneDrive, Google Drive, Dropbox und Box behalten Gelöschtes eine Zeit lang im Papierkorb; andere Speicher löschen endgültig.",
+  "Sent {sent}, already there {skipped}, failed {failed}.": "{sent} gesendet, {skipped} schon vorhanden, {failed} fehlgeschlagen.",
+  "Back up a folder of this computer": "Einen Ordner dieses Computers sichern",
+  "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Neue und geänderte Dateien werden gesendet; nichts wird gelöscht. Es läuft, solange diese Seite offen ist, jedes Mal, wenn Sie den Ordner wählen.",
+  "Choose a folder and back it up": "Ordner wählen und sichern",
 };
 
 export default de;

@@ -534,5 +534,10 @@ const es: Record<string, string> = {
   "Delete {0} selected": "Eliminar {0} seleccionados",
   "Delete {0} extra copies?": "¿Eliminar {0} copias sobrantes?",
   "One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Queda una copia de cada archivo. OneDrive, Google Drive, Dropbox y Box guardan lo eliminado un tiempo en su papelera; otros almacenamientos lo borran para siempre.",
+  "Sending {0}…": "Enviando {0}…",
+  "Sent {0}, already there {1}, failed {2}.": "{0} enviados, {1} ya estaban, {2} fallidos.",
+  "Back up phone folders": "Copia de carpetas del teléfono",
+  "New and changed files are sent when you tap Back up. It does not run by itself in the background, and nothing is deleted.": "Los archivos nuevos y modificados se envían al tocar Copiar. No se ejecuta solo en segundo plano y no se borra nada.",
+  "Back up": "Copiar",
 };
 export default es;

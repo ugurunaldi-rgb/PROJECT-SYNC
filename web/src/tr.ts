@@ -908,4 +908,8 @@ export default {
   "Select the extra copies": "Fazla kopyaları seç",
   "Delete {n} selected": "Seçilen {n} dosyayı sil",
   "Delete {n} extra copies? One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "{n} fazla kopya silinsin mi? Her dosyanın bir kopyası kalır. OneDrive, Google Drive, Dropbox ve Box silinenleri bir süre çöp kutusunda tutar; diğer depolar kalıcı siler.",
+  "Sent {sent}, already there {skipped}, failed {failed}.": "{sent} gönderildi, {skipped} zaten vardı, {failed} başarısız.",
+  "Back up a folder of this computer": "Bu bilgisayardan bir klasörü yedekle",
+  "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Yeni ve değişen dosyalar gönderilir; hiçbir şey silinmez. Klasörü her seçtiğinizde, bu sayfa açıkken çalışır.",
+  "Choose a folder and back it up": "Klasör seç ve yedekle",
 } as const;

@@ -857,6 +857,10 @@ const it: Record<keyof typeof tr, string> = {
   "Select the extra copies": "Seleziona le copie in più",
   "Delete {n} selected": "Elimina {n} selezionati",
   "Delete {n} extra copies? One copy of each file stays. OneDrive, Google Drive, Dropbox and Box keep deleted files in their trash for a while; other storage deletes for good.": "Eliminare {n} copie in più? Resta una copia di ogni file. OneDrive, Google Drive, Dropbox e Box tengono i file eliminati nel cestino per un po'; gli altri archivi li cancellano per sempre.",
+  "Sent {sent}, already there {skipped}, failed {failed}.": "{sent} inviati, {skipped} già presenti, {failed} non riusciti.",
+  "Back up a folder of this computer": "Backup di una cartella di questo computer",
+  "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Vengono inviati i file nuovi e modificati; non si elimina nulla. Funziona con questa pagina aperta, ogni volta che scegli la cartella.",
+  "Choose a folder and back it up": "Scegli una cartella e fai il backup",
 };
 
 export default it;
