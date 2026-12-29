@@ -20,6 +20,7 @@ import History from "./History";
 import { useShow } from "../nav";
 import NewFolder from "../NewFolder";
 import Tools, { ShareSheet } from "../Tools";
+import Phone from "./Phone";
 import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool } from "../pool";
 import { give, take, useStarting, watch } from "../starting";
@@ -330,6 +331,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // A second place goes away when its cloud does, or becomes the source's.
   useEffect(() => { if (also && conns && (also.conn === from.conn || !conns.some((c) => c.name === also.conn))) setAlso(null); }, [also, conns, from.conn]);
 
+  const [phone, setPhone] = useState(false); // this phone is the source
   const [mail, setMail] = useState(false); // 20: off until asked for
   const [mailChosen, setMailChosen] = useState(false); // a choice made under Account
   useEffect(() => { api.me().then((m) => setMailChosen(!!m.mail_tell), () => undefined); }, []);
@@ -620,6 +622,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   }));
   const count = picked.length;
   if (conns === null) return <ActivityIndicator color={colors.sun} style={{ marginTop: 48 }} />;
+  if (phone) return <Phone role={role} onError={onError} top={<View style={{ marginHorizontal: -16, gap: 6 }}><Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text><Tiles conns={conns} value="" onChange={(c) => { setPhone(false); show(c); }} phone={{ on: true, pick: () => undefined }} /></View>} />;
   if (!conns.length) {
     return operate ? (
       <View style={{ flex: 1 }}>
@@ -646,7 +649,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             <View style={st.source}>
               <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text>
               <View style={{ paddingHorizontal: 16 }}><Button small kind="secondary" title={tx("Search all clouds")} onPress={() => setSearching(true)} /></View>
-              <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} />
+              <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} phone={{ on: false, pick: () => setPhone(true) }} />
               <View>
                 <View style={[st.head, { flexWrap: "wrap" }]}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
                 <View style={[st.head, { flexWrap: "wrap", gap: 16 }]}>

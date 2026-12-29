@@ -555,5 +555,18 @@ const es: Record<string, string> = {
   "Sync {0} items": "Sincronizar {0} elementos",
   "Synchronize": "Sincronizar",
   "Files {0} · Recycle bin {1} · Gmail and Photos {2}": "Archivos {0} · Papelera {1} · Gmail y Fotos {2}",
+  "{0}: this cloud is no longer connected": "{0}: esta nube ya no está conectada",
+  "Sent {0}, failed {1}.": "{0} enviados, {1} fallidos.",
+  "Sent {0}, removed from the phone {1}, to the recycle bin {2}.": "{0} enviados, {1} quitados del teléfono, {2} a la papelera.",
+  "It stops running. The files stay where they are.": "Deja de ejecutarse. Los archivos se quedan donde están.",
+  "From this phone": "Desde este teléfono",
+  "Saved. You can follow it on the Syncs tab.": "Guardado. Puedes seguirlo en la pestaña Sincronizaciones.",
+  "Move {0} to the cloud?": "¿Mover {0} a la nube?",
+  "Each file is deleted from this phone only after it has arrived. This cannot be undone on the phone.": "Cada archivo se borra del teléfono solo después de llegar. En el teléfono no se puede deshacer.",
+  "{0} file(s) moved to {1}.": "{0} archivo(s) movidos a {1}.",
+  "+ Send to another cloud too": "+ Enviar también a otra nube",
+  "Sync: copies now, then only what changes. What you delete on the phone goes to the destination's recycle bin.": "Sincronizar: copia ahora y después solo lo que cambie. Lo que borres en el teléfono va a la papelera del destino.",
+  "Choose where to": "Elige dónde",
+  "Only when you tap": "Solo al tocar",
 };
 export default es;

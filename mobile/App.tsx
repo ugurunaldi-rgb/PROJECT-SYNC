@@ -19,6 +19,7 @@ import { SignIn, TwoStep } from "./src/screens/Auth";
 import { TermsGate } from "./src/extras";
 import Files from "./src/screens/Files";
 import Phone from "./src/screens/Phone";
+import { runDue } from "./src/phoneJobs";
 import Search from "./src/screens/Search";
 import Clouds from "./src/screens/Clouds";
 import Syncs from "./src/screens/Syncs";
@@ -53,6 +54,14 @@ function Main() {
   useEffect(() => {
     if (me?.mfa_ok) startLive(); else stopLive();
     return stopLive;
+  }, [me?.mfa_ok]);
+  // Scheduled copies from this phone that are due, while the app is open.
+  useEffect(() => {
+    if (!me?.mfa_ok) return;
+    const run = () => { runDue().catch(() => undefined); };
+    run();
+    const id = setInterval(run, 5 * 60_000);
+    return () => clearInterval(id);
   }, [me?.mfa_ok]);
   useLive(["org", "users"], () => { if (me?.mfa_ok) api.me().then(setMe, () => undefined); });
 

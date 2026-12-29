@@ -10,6 +10,7 @@ import { useLive } from "../live";
 import { badRange, pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors, Progress } from "../ui";
 import PhoneBackup from "./PhoneBackup";
+import PhoneJobs from "../PhoneJobList";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
@@ -199,6 +200,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           {operate && (conns.length ? <Button title={tx("New sync")} onPress={() => setAdding(true)} /> : <Muted>{tx("Connect a cloud first to create a sync.")}</Muted>)}
         </Card>
       )}
+      {!adding && operate && <PhoneJobs onError={onError} />}
       {!adding && operate && <PhoneBackup conns={conns} onError={onError} />}
       <PrivacyNote style={{ textAlign: "center" }} />
     </ScrollView>

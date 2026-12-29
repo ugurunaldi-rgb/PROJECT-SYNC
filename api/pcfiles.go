@@ -83,7 +83,23 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	cr := &countingReader{r: r.Body}
 	var key string
 	var o provider.Object
-	if cut > 0 {
+	if q := r.URL.Query(); q.Get("sync") == "1" && cut == 0 { // phonesync.go
+		var same bool
+		was, werr := strconv.ParseInt(q.Get("was"), 10, 64)
+		if werr != nil {
+			was = -1
+		}
+		ms, _ := strconv.ParseInt(q.Get("mtime"), 10, 64)
+		key, same, err = syncKey(r.Context(), dst, path.Join(base, rel), size, was, time.UnixMilli(ms))
+		if err == nil && same {
+			_, _ = io.Copy(io.Discard, r.Body)
+			writeJSON(w, http.StatusCreated, map[string]any{"path": path.Join(folder, rel), "size": size, "same": true})
+			return
+		}
+		if err == nil {
+			o, err = dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})
+		}
+	} else if cut > 0 {
 		key, o, err = putPieces(r.Context(), dst, path.Join(base, rel), cr, size, cut)
 	} else if key, _, err = transfer.FreeKey(r.Context(), dst, path.Join(base, rel), -1); err == nil {
 		o, err = dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})

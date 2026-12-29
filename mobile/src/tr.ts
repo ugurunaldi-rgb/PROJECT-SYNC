@@ -216,5 +216,18 @@ const tr: Record<string, string> = {
   "Sync {0} items": "{0} öğeyi senkronize et",
   "Synchronize": "Senkronize et",
   "Files {0} · Recycle bin {1} · Gmail and Photos {2}": "Dosyalar {0} · Çöp kutusu {1} · Gmail ve Fotoğraflar {2}",
+  "{0}: this cloud is no longer connected": "{0}: bu bulut artık bağlı değil",
+  "Sent {0}, failed {1}.": "{0} gönderildi, {1} gönderilemedi.",
+  "Sent {0}, removed from the phone {1}, to the recycle bin {2}.": "{0} gönderildi, {1} telefondan kaldırıldı, {2} çöp kutusuna gitti.",
+  "It stops running. The files stay where they are.": "Artık çalışmaz. Dosyalar olduğu yerde kalır.",
+  "From this phone": "Bu telefondan",
+  "Saved. You can follow it on the Syncs tab.": "Kaydedildi. Senkronlar sekmesinden izleyebilirsiniz.",
+  "Move {0} to the cloud?": "{0} buluta taşınsın mı?",
+  "Each file is deleted from this phone only after it has arrived. This cannot be undone on the phone.": "Her dosya, ancak yerine ulaştıktan sonra telefondan silinir. Telefonda bu geri alınamaz.",
+  "{0} file(s) moved to {1}.": "{0} dosya {1} hedefine taşındı.",
+  "+ Send to another cloud too": "+ Başka bir buluta da gönder",
+  "Sync: copies now, then only what changes. What you delete on the phone goes to the destination's recycle bin.": "Senkronize et: şimdi kopyalar, sonra yalnız değişenleri. Telefonda sildiğiniz, hedefin çöp kutusuna gider.",
+  "Choose where to": "Nereye, seçin",
+  "Only when you tap": "Yalnız dokununca",
 };
 export default tr;
