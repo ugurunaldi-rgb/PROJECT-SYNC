@@ -64,6 +64,10 @@ func (m *Manager) StartSignIn(ctx context.Context, kind, name, actor string) (st
 		if !m.BoxEnabled() {
 			return "", errors.New("Box sign-in is not configured (CLOUDSYNC_BOX_CLIENT_ID, CLOUDSYNC_BOX_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
 		}
+	case yandexSignIn:
+		if !m.YandexEnabled() {
+			return "", errors.New("Yandex sign-in is not configured (CLOUDSYNC_YANDEX_CLIENT_ID, CLOUDSYNC_YANDEX_CLIENT_SECRET, CLOUDSYNC_PUBLIC_URL)")
+		}
 	default:
 		return "", fmt.Errorf("kind %q has no sign-in", kind)
 	}
@@ -98,6 +102,11 @@ func (m *Manager) StartReconnect(ctx context.Context, name, actor string) (strin
 		if !m.BoxEnabled() {
 			return "", errors.New("Box sign-in is not configured on the server")
 		}
+	case WebDAVLogin:
+		if !signedInYandex(c) || !m.YandexEnabled() {
+			return "", fmt.Errorf("%s connections are not renewed by signing in", c.Kind)
+		}
+		return m.startSignIn(ctx, yandexSignIn, name, actor, map[string]string{"reconnect": "1"})
 	default:
 		return "", fmt.Errorf("%s connections are not renewed by signing in", c.Kind)
 	}
@@ -121,6 +130,14 @@ func (m *Manager) startSignIn(ctx context.Context, kind, name, actor string, met
 			return "", err
 		}
 		return m.boxConfig().AuthCodeURL(state), nil
+	}
+	if kind == yandexSignIn {
+		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: yandexSignIn, Actor: actor,
+			Meta: meta, Verifier: m.Box.SealAD(verifier, "oauth:"+hash)}, stateTTL)
+		if err != nil {
+			return "", err
+		}
+		return m.yandexConfig().AuthCodeURL(state, oauth2.SetAuthURLParam("force_confirm", "yes")), nil
 	}
 	if kind == DropboxOAuth {
 		err := m.DB.PutOAuthState(ctx, hash, pgstate.OAuthState{ConnName: name, Kind: DropboxOAuth, Actor: actor,
@@ -189,13 +206,15 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 		cfg, idp, lookup = m.boxConfig(), "Box", func(ctx context.Context, hc *http.Client) string {
 			return box.Account(ctx, hc, boxAPI(m.BoxAPI))
 		}
+	case yandexSignIn:
+		cfg, idp, lookup = m.yandexConfig(), "Yandex", yandexAccount
 	case DropboxOAuth:
 		cfg, idp, lookup = m.dropboxConfig(), "Dropbox", func(ctx context.Context, hc *http.Client) string {
 			return dropbox.Account(ctx, hc, m.DropboxAPI)
 		}
 	}
 	var opts []oauth2.AuthCodeOption
-	if st.Kind != BoxOAuth { // Box does not use PKCE; the client secret authenticates
+	if st.Kind != BoxOAuth && st.Kind != yandexSignIn { // no PKCE there; the client secret authenticates
 		opts = append(opts, oauth2.VerifierOption(verifier))
 	}
 	tok, err := cfg.Exchange(ctx, code, opts...)
@@ -218,13 +237,18 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 	if t, err := ts.Token(); err == nil && t.RefreshToken != "" {
 		tok = t // the lookup may have refreshed, and Box rotates refresh tokens
 	}
+	kind := st.Kind
+	if kind == yandexSignIn {
+		kind = WebDAVLogin
+		meta["signin"], meta["service"] = yandexSignIn, yandexSignIn
+	}
 	sealed := m.seal(st.ConnName, Secret{RefreshToken: tok.RefreshToken})
 	if reconnect {
 		old, err := m.DB.ConnectionByName(ctx, st.ConnName)
 		if err != nil {
 			return old, st.Actor, err
 		}
-		if old.Kind != st.Kind {
+		if old.Kind != kind {
 			return old, st.Actor, errors.New("connection changed during sign-in")
 		}
 		if err := m.DB.ReplaceConnection(ctx, old.ID, meta, sealed); err != nil {
@@ -233,7 +257,7 @@ func (m *Manager) FinishOAuth(ctx context.Context, state, code string) (pgstate.
 		c, err := m.DB.Connection(ctx, old.ID)
 		return c, st.Actor, err
 	}
-	c := pgstate.Connection{Name: st.ConnName, Kind: st.Kind, Meta: meta, CreatedBy: st.Actor,
+	c := pgstate.Connection{Name: st.ConnName, Kind: kind, Meta: meta, CreatedBy: st.Actor,
 		Sealed: sealed}
 	id, err := m.DB.CreateConnection(ctx, c)
 	if err != nil {

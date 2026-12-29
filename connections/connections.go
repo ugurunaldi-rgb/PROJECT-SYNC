@@ -182,6 +182,9 @@ type Manager struct {
 	DriveURL                        string // default https://www.googleapis.com/drive/v3 (account lookup)
 	DropboxAuthURL, DropboxTokenURL string // defaults: Dropbox's OAuth endpoints (overridden in tests)
 	DropboxAPI                      string // default dropbox.DefaultAPI and DefaultContent (tests: one fake)
+
+	Yandex                                   YandexApp // Yandex Disk sign-in; empty ClientID disables it
+	YandexAuthURL, YandexTokenURL, YandexAPI string    // overrides for tests
 	BoxAuthURL, BoxTokenURL         string // defaults: Box's OAuth endpoints (overridden in tests)
 	BoxAPI                          string // fake server base for tests ("" = Box)
 	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
@@ -481,6 +484,9 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 	case FTPLogin, SFTPLogin:
 		return m.openRemote(c, sec, u)
 	case WebDAVLogin:
+		if signedInYandex(c) {
+			return m.openFolderCloud(ctx, c, sec, u.Path)
+		}
 		return m.openWebDAV(c, sec, u)
 	case BoxOAuth:
 		if m.BoxCloud.ClientID == "" {

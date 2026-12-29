@@ -122,6 +122,18 @@ func testable(kind string, meta map[string]string) bool {
 func (m *Manager) tryKeyed(ctx context.Context, c pgstate.Connection) error {
 	b := c.Meta["bucket"]
 	var err error
+	if signedInYandex(c) {
+		sec, err := m.unseal(c)
+		if err != nil {
+			return err
+		}
+		p, err := m.openFolderCloud(ctx, c, sec, "")
+		if err != nil {
+			return err
+		}
+		_, err = provider.ListDir(ctx, p, "")
+		return err
+	}
 	if c.Kind != WebDAVLogin && b == "" {
 		_, err = m.rootsOf(ctx, c)
 		if s3p.Denied(err) {
