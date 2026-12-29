@@ -568,5 +568,6 @@ const it: Record<string, string> = {
   "Sync: copies now, then only what changes. What you delete on the phone goes to the destination's recycle bin.": "Sincronizza: copia ora, poi solo ciò che cambia. Ciò che elimini sul telefono finisce nel cestino della destinazione.",
   "Choose where to": "Scegli dove",
   "Only when you tap": "Solo al tocco",
+  "A folder on the phone reads as empty. Nothing was removed at the destination.": "Una cartella del telefono risulta vuota. Nella destinazione non è stato rimosso nulla.",
 };
 export default it;

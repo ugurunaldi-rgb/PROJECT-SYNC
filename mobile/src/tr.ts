@@ -229,5 +229,6 @@ const tr: Record<string, string> = {
   "Sync: copies now, then only what changes. What you delete on the phone goes to the destination's recycle bin.": "Senkronize et: şimdi kopyalar, sonra yalnız değişenleri. Telefonda sildiğiniz, hedefin çöp kutusuna gider.",
   "Choose where to": "Nereye, seçin",
   "Only when you tap": "Yalnız dokununca",
+  "A folder on the phone reads as empty. Nothing was removed at the destination.": "Telefondaki bir klasör boş görünüyor. Hedefte hiçbir şey kaldırılmadı.",
 };
 export default tr;

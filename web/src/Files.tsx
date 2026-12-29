@@ -142,7 +142,7 @@ const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { u
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);
 
-export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
+export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "google_photos" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState({ src: "", dst: "" }); // the cloud shown on each side

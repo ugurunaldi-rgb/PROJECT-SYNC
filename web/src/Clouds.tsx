@@ -10,9 +10,10 @@ import StorageForm from "./StorageForm";
 import { t } from "./i18n";
 
 // Customer-facing "My clouds": connect a cloud by signing in, see health, reconnect.
-const providers: { id: "microsoft" | "google" | "dropbox" | "box" | "yandex"; label: string; color: string; base: string }[] = [
+const providers: { id: "microsoft" | "google" | "google_photos" | "dropbox" | "box" | "yandex"; label: string; color: string; base: string }[] = [
   { id: "microsoft", label: "Microsoft OneDrive", color: "#0078d4", base: "OneDrive" },
   { id: "google", label: "Google Drive", color: "#1fa463", base: "Google Drive" },
+  { id: "google_photos", label: "Google Photos", color: "#d9480f", base: "Google Photos" },
   { id: "dropbox", label: "Dropbox", color: "#0061ff", base: "Dropbox" },
   { id: "box", label: "Box", color: "#0061d5", base: "Box" },
   { id: "yandex", label: "Yandex Disk", color: "#e03e2f", base: "Yandex Disk" },
@@ -128,7 +129,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
           <p className="muted">{t("Sign in with your account and grant access. We never see your password, and you can revoke access from your cloud account at any time.")}</p>
           <div className="connect-grid">
             {providers.map((p) => {
-              const ready = enabled[p.id];
+              const ready = enabled[p.id === "google_photos" ? "google" : p.id];
               return (
                 <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => askTerms(p.label, () => connect(p))}>
                   <span className="cloud-dot" style={{ background: p.color }} />

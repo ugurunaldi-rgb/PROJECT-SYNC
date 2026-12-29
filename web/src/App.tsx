@@ -243,9 +243,9 @@ export default function App() {
   };
 
   // From an empty side of the Files screen: straight to the cloud's own sign-in, or to the list of clouds.
-  const connect = (provider?: "microsoft" | "google" | "dropbox") => {
+  const connect = (provider?: "microsoft" | "google" | "google_photos" | "dropbox") => {
     if (!provider) { setTab("clouds"); return; }
-    const name = { microsoft: "OneDrive", google: "Google Drive", dropbox: "Dropbox" }[provider];
+    const name = { microsoft: "OneDrive", google: "Google Drive", google_photos: "Google Photos", dropbox: "Dropbox" }[provider];
     askTerms(name, () => api.startSignIn(name, provider).then((r) => window.location.assign(r.url), (e) => { handle(e); setTab("clouds"); }));
   };
 

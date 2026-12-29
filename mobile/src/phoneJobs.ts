@@ -67,8 +67,11 @@ export async function removeJob(id: string) {
   if (f.exists) f.delete();
 }
 
-// Size and time of what was sent, per destination and file.
-type Sent = Record<string, Record<string, [number, number]>>;
+// Size and time of what was sent, per destination and file. "same": it was
+// there already; "beside": the destination kept its own version under the name.
+// Neither was written by us, so a sync never removes it.
+type Mark = [number, number, ("same" | "beside")?];
+type Sent = Record<string, Record<string, Mark>>;
 const busy = new Set<string>();
 export const running = (id: string) => busy.has(id);
 
@@ -82,35 +85,66 @@ export async function runJob(job: Job, conns: Connection[], progress?: (done: nu
   const memory = await read<Sent>(sentName, {});
   try {
     new Directory(job.root).list(); // throws once the folder is no longer open to the app
-    const files = job.sources.flatMap(collect);
+    const found = job.sources.map(collect);
+    const files = found.flat();
+    const emptied = job.sources.filter((s, i) => s.dir && !found[i]!.length).map((s) => s.name);
     const now = new Map(files.map((x) => [x.rel, [x.file.size ?? 0, x.file.modificationTime ?? 0] as [number, number]]));
     for (const to of job.to) {
       const cloud = conns.find((c) => c.name === to.conn);
       if (!cloud) { failed.push(tx("{0}: this cloud is no longer connected", [to.conn])); continue; }
       const m = (memory[`${to.conn}\n${to.path}`] ??= {});
       const todo = files.filter((x) => m[x.rel]?.[0] !== now.get(x.rel)![0] || m[x.rel]?.[1] !== now.get(x.rel)![1]);
+      const whose = new Map<string, "same" | "beside">();
+      const at = (rel: string) => [to.path, rel].filter(Boolean).join("/");
       const r = await sendMany(todo, (x) => now.get(x.rel)![0],
-        (x, p) => x.file.upload(`${api.uploadURL(to.conn, to.path, x.rel)}&sync=1&was=${m[x.rel]?.[0] ?? -1}&mtime=${Math.round(now.get(x.rel)![1])}`, {
-          httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
-          onProgress: ({ bytesSent }) => p(bytesSent),
-        }),
+        async (x, p) => {
+          const was = m[x.rel] && m[x.rel]![2] !== "beside" ? m[x.rel]![0] : -1;
+          // A move never writes over, or counts on, what is there: the phone's file goes afterwards.
+          const over = job.mode === "move" ? "" : `&sync=1&was=${was}&mtime=${Math.round(now.get(x.rel)![1])}`;
+          const res = await x.file.upload(api.uploadURL(to.conn, to.path, x.rel) + over, {
+            httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+            onProgress: ({ bytesSent }) => p(bytesSent),
+          });
+          if (over && res.status < 300) {
+            const said = JSON.parse(res.body) as { path: string; same?: boolean };
+            if (said.same) whose.set(x.rel, "same"); else if (said.path !== at(x.rel)) whose.set(x.rel, "beside");
+          }
+          return res;
+        },
         (pct, done) => progress?.(done, todo.length, pct),
         todo.some((x) => x.rel.includes("/")) ? 1 : 3, (x) => x.rel);
       const bad = new Set(r.failed.map((x) => x.item.rel));
-      for (const x of todo) if (!bad.has(x.rel)) m[x.rel] = now.get(x.rel)!;
+      for (const x of todo) if (!bad.has(x.rel)) m[x.rel] = [...now.get(x.rel)!, whose.get(x.rel)] as Mark;
       sent += r.done;
       failed.push(...r.failed.map((x) => `${x.item.rel}: ${plain(x.error.message)}`));
       write(sentName, memory);
       // Deleted on the phone: to the destination's recycle bin, never for good.
       if (job.mode === "sync" && cloud.trash) {
         const off = Object.keys(m).filter((rel) => !now.has(rel));
-        for (let i = 0; i < off.length; i += 100) {
-          const part = off.slice(i, i + 100);
-          try {
-            await api.deleteFiles(to.conn, part.map((rel) => [to.path, rel].filter(Boolean).join("/")), []);
-            part.forEach((rel) => delete m[rel]);
-            gone += part.length;
-          } catch (e) { failed.push(plain((e as Error).message)); }
+        // A folder that suddenly reads as empty is more likely one that cannot
+        // be read: nothing is removed for it.
+        if (off.length && (!now.size || emptied.some((name) => off.some((rel) => rel.startsWith(name + "/"))))) {
+          failed.push(tx("A folder on the phone reads as empty. Nothing was removed at the destination."));
+          continue;
+        }
+        const ours = off.filter((rel) => !m[rel]![2]);
+        off.filter((rel) => m[rel]![2]).forEach((rel) => delete m[rel]);
+        const drop = async (part: string[]) => {
+          await api.deleteFiles(to.conn, part.map(at), []);
+          part.forEach((rel) => delete m[rel]);
+          gone += part.length;
+        };
+        for (let i = 0; i < ours.length; i += 100) {
+          const part = ours.slice(i, i + 100);
+          await drop(part).catch(async () => { // one that is already gone fails them all: one by one
+            for (const rel of part) await drop([rel]).catch(async (e) => {
+              const path = at(rel);
+              const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+              const there = await api.browse(to.conn, dir).catch(() => null);
+              if (there && !there.entries.some((x) => x.path === path)) delete m[rel];
+              else failed.push(`${rel}: ${plain((e as Error).message)}`);
+            });
+          });
         }
       }
     }

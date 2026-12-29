@@ -14,7 +14,8 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
     const other: Side = side === "from" ? "to" : "from";
     // Picking the other side's cloud swaps them.
     // Google Photos is only a source: it never ends up on the right.
-    setPick((p) => (p[other] === id && p.from !== "gphotos_oauth" ? { from: p.to, to: p.from } : { ...p, [side]: id }));
+    setPick((p) => (p[other] !== id ? { ...p, [side]: id } : p.from !== "gphotos_oauth" ? { from: p.to, to: p.from }
+      : { from: id, to: id === "onedrive_oauth" ? "gdrive_oauth" : "onedrive_oauth" }));
     setAll(null);
   };
   const start = link(signedIn ? "/app" : "/signup");
