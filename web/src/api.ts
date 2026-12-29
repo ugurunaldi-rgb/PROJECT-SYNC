@@ -112,7 +112,6 @@ export interface Preview {
   copy: string[];
   delete: string[];
   copy_back?: string[];
-  delete_src?: string[];
   conflicts?: string[];
   delete_blocked: boolean;
   egress_usd_per_gb: number;
