@@ -915,4 +915,11 @@ export default {
   "Copy: stays here, also goes there.": "Kopyala: burada kalır, oraya da gider.",
   "Move: cut from here, put there.": "Taşı: buradan keser, oraya koyar.",
   "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Her dosya {name} bulutundan ancak vardıktan sonra silinir; oranın çöp kutusuna gider.",
+  "Every day at 00:00": "Her gün 00:00'da",
+  "Sync: copies now, then only what changes. Nothing is deleted.": "Senkronize et: şimdi kopyalar, sonra yalnız değişenleri. Hiçbir şey silinmez.",
+  "You can see it on the Syncs tab.": "Senkron sekmesinde görebilirsin.",
+  "No changes": "Değişiklik yok",
+  "Sync {name}": "Senkronize et: {name}",
+  "Sync {n} items": "{n} öğeyi senkronize et",
+  "Synchronize": "Senkronize et",
 } as const;

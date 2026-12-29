@@ -336,10 +336,33 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // 38: names already taken at the destination are asked about, when the
   // server can do what is chosen.
   // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
-  const [moveMode, setMoveMode] = useState(false);
+  const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
+  const [every, setEvery] = useState<"hour" | "night">("night");
   const canMove = !!cur?.trash && cur.access !== "read" && ready && !also && !pool;
-  const moving = moveMode && canMove;
-  useEffect(() => { if (!picked.length) setMoveMode(false); }, [picked.length]);
+  const moving = mode === "move" && canMove;
+  // A sync needs one folder to look into: everything ticked has to lie side by side
+  const parent = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+  const canSync = picked.length > 0 && ready && !also && !pool && picked.every((e) => parent(e.path) === parent(picked[0].path));
+  const syncing = mode === "sync" && canSync;
+  useEffect(() => { if (!picked.length) setMode("copy"); }, [picked.length]);
+  const syncNow = async () => {
+    if (!to) return;
+    const one = picked.length === 1 && picked[0].dir ? picked[0] : null; // a single folder is synced as a folder
+    const base = `${one || picked.length === 1 ? picked[0].name : from.conn} - ${to.conn}`.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+    let name = base;
+    for (let i = 2; pairs.some((p) => p.name === name); i++) name = `${base} ${i}`;
+    try {
+      await api.createPair({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parent(picked[0].path),
+        destination_connection: to.conn, destination_folder: one ? [to.path, one.name].filter(Boolean).join("/") : to.path,
+        only: one ? undefined : picked.map((e) => e.path.slice(e.path.lastIndexOf("/") + 1)),
+        ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 0 * * *` }),
+        enabled: true, max_delete: -1, delete_missing: false, mode: "mirror" });
+      setTicked(new Map());
+      await api.runPair(name); // the first copy does not wait for the schedule
+      Alert.alert(tx("Sync queued"), tx("You can see it on the Syncs tab."));
+      loadPairs();
+    } catch (e) { onError(e); }
+  };
   const move = async (options: TransferOptions = {}) => {
     if (!to || !take()) return;
     await start(options);
@@ -669,7 +692,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={syncing ? (count === 1 ? tx("Sync {0}", [picked[0].name]) : tx("Sync {0} items", [count])) : moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (syncing ? syncNow() : moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -690,10 +713,15 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </Pressable>
           ) : <Button kind="secondary" title={tx("Choose a cloud")} onPress={onConnect} />}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>{tx("Connect a second cloud to copy files there.")}</Text></Pressable>
-            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
-          {count > 0 && canMove && (
-            <View style={[ui.row, { gap: 8 }]}>
-              {[false, true].map((m) => <Button key={String(m)} small kind={moving === m ? "primary" : "secondary"} title={m ? tx("Move") : tx("Copy")} onPress={() => setMoveMode(m)} />)}
+            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : syncing ? tx("Sync: copies now, then only what changes. Nothing is deleted.") : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
+          {count > 0 && (canMove || canSync) && (
+            <View style={[ui.row, { gap: 8, flexWrap: "wrap" }]}>
+              {([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => <Button key={v} small kind={(moving ? "move" : syncing ? "sync" : "copy") === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setMode(v)} />)}
+            </View>
+          )}
+          {syncing && (
+            <View style={[ui.row, { gap: 8, flexWrap: "wrap" }]}>
+              {([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setEvery(v)} />)}
             </View>
           )}
           {also ? (
@@ -704,11 +732,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           ) : to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>{tx("+ Send to a second place too")}</Text></Pressable> : null}
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-              {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
+              {!syncing && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
-          {folder !== null && ready && !also && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
+          {folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
           {!also && (pool || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </ScrollView>

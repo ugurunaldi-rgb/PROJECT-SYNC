@@ -864,6 +864,13 @@ const it: Record<keyof typeof tr, string> = {
   "Copy: stays here, also goes there.": "Copia: resta qui e va anche lì.",
   "Move: cut from here, put there.": "Sposta: si taglia da qui e si mette lì.",
   "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Ogni file lascia {name} solo dopo essere arrivato. Va nel cestino di lì.",
+  "Every day at 00:00": "Ogni giorno alle 00:00",
+  "Sync: copies now, then only what changes. Nothing is deleted.": "Sincronizza: copia ora, poi solo ciò che cambia. Non si elimina nulla.",
+  "You can see it on the Syncs tab.": "Lo vedi nella scheda delle sincronizzazioni.",
+  "No changes": "Nessuna modifica",
+  "Sync {name}": "Sincronizza {name}",
+  "Sync {n} items": "Sincronizza {n} elementi",
+  "Synchronize": "Sincronizza",
 };
 
 export default it;

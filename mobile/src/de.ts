@@ -546,5 +546,12 @@ const de: Record<string, string> = {
   "Move {0}": "{0} verschieben",
   "Move {0} items": "{0} Elemente verschieben",
   "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Jede Datei verlässt {0} erst, wenn sie angekommen ist. Sie landet dort im Papierkorb.",
+  "Every day at 00:00": "Täglich um 00:00",
+  "Sync: copies now, then only what changes. Nothing is deleted.": "Synchronisieren: kopiert jetzt, danach nur Änderungen. Nichts wird gelöscht.",
+  "You can see it on the Syncs tab.": "Du findest es im Tab „Synchronisierungen“.",
+  "No changes": "Keine Änderungen",
+  "Sync {0}": "{0} synchronisieren",
+  "Sync {0} items": "{0} Elemente synchronisieren",
+  "Synchronize": "Synchronisieren",
 };
 export default de;
