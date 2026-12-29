@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
 // clash is a key of a one-way run that the source and the destination both
