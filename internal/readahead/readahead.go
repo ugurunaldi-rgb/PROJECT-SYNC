@@ -165,6 +165,9 @@ func Open(ctx context.Context, p provider.Provider, key string) (io.ReadCloser, 
 		cancel()
 		return nil, o, err
 	}
+	if o.Size > 0 {
+		rc = Resume(ctx, p, key, o.ETag, rc, 0, o.Size)
+	}
 	if o.Size >= 0 && o.Size <= block {
 		return plain{rc, cancel}, o, nil
 	}

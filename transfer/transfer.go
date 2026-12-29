@@ -826,6 +826,9 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		var o provider.Object
 		if f.part != nil {
 			rc, o, err = f.src.Get(ctx, f.srcKey, &provider.Range{Offset: f.part.offset, Length: f.size})
+			if err == nil {
+				rc = readahead.Resume(ctx, f.src, f.srcKey, o.ETag, rc, f.part.offset, f.size)
+			}
 		} else {
 			rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
 		}
