@@ -596,7 +596,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         <div className="tiles">
           {inOrder(conns, cloudOrder).map((x) => (
             <span key={x.name} className="tile-wrap" onMouseEnter={() => { if (!lists[keyOf(x.name, x.root ?? "")]) load(x.name, x.root ?? ""); hoverIn(x.name, x.root ?? "", spaces[x.name] === null); }} onMouseLeave={hoverOut}>
-              <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} /></button>
+              <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
               <span className="tip" role="tooltip"><b>{x.name}</b><span>{totalText(x.name) || "…"}</span>{folderNames(lists[keyOf(x.name, x.root ?? "")])}</span>
             </span>
           ))}

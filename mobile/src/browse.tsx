@@ -67,16 +67,17 @@ export function Tile({ conn, size = 48, on }: { conn?: Pick<Connection, "kind" |
   );
 }
 
-export function Tiles({ conns, value, onChange, onAdd }: { conns: Connection[]; value: string; onChange: (c: Connection) => void; onAdd?: () => void }) {
+export function Tiles({ conns, value, onChange, onAdd, phone }: { conns: Connection[]; value: string; onChange: (c: Connection) => void; onAdd?: () => void; phone?: { on: boolean; pick: () => void } }) {
   const { order } = useCloudOrder(); // the person's own order, the same everywhere
   // Two clouds with the same logo: only their names tell them apart.
   const named = new Set(conns.map((c) => c.meta?.service ?? c.kind)).size < conns.length;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={[st.tiles, named && { gap: 12 }]}>
+      {phone && <Pressable accessibilityRole="button" accessibilityLabel={tx("This phone")} accessibilityState={{ selected: phone.on }} onPress={phone.pick} style={[st.add, phone.on && { borderColor: colors.sun, borderWidth: 3 }]}><Text style={{ fontSize: 22 }}>📱</Text></Pressable>}
       {inOrder(conns, order).map((c) => (
         <Pressable key={c.name} accessibilityRole="button" accessibilityLabel={c.name} accessibilityState={{ selected: c.name === value }} onPress={() => onChange(c)} style={{ alignItems: "center" }}>
           <Tile conn={c} on={c.name === value} />
-          {named && <Text numberOfLines={1} ellipsizeMode="middle" style={st.tileName}>{c.name}</Text>}
+          {(named || c.kind === "gphotos_oauth") && <Text numberOfLines={c.kind === "gphotos_oauth" ? 2 : 1} ellipsizeMode="middle" style={[st.tileName, c.kind === "gphotos_oauth" && { textAlign: "center" }]}>{c.kind === "gphotos_oauth" && !named ? "Google\nPhotos" : c.name}</Text>}
         </Pressable>
       ))}
       {onAdd && <Pressable accessibilityRole="button" accessibilityLabel={tx("Connect a new cloud")} onPress={onAdd} style={st.add}><Text style={st.plus}>+</Text></Pressable>}

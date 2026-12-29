@@ -201,3 +201,5 @@ html:has(.home) { scroll-padding-top: 76px; }
 .legal h2 { font-size: 20px; margin: 32px 0 8px; }
 .legal p, .legal li { color: var(--muted); font-size: 16px; }
 .legal a { color: var(--sun); }
+.tile:has(> .under) { position: relative; }
+.tile > .under { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 600; color: #fff; }

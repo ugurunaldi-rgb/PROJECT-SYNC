@@ -36,6 +36,7 @@ const config: ExpoConfig = {
   plugins: [
     ["expo-splash-screen", { image: "./assets/splash-icon.png", imageWidth: 160, resizeMode: "contain", backgroundColor: "#0a1440" }],
     "expo-secure-store",
+    "expo-background-task", // scheduled copies from this phone
     "expo-web-browser",
     "expo-sharing",
     "expo-notifications",

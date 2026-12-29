@@ -15,6 +15,7 @@ const providers = [
   { id: "google_photos", label: "Google Photos", kind: "gphotos_oauth", base: "Google Photos", key: "google_sign_in" },
   { id: "dropbox", label: "Dropbox", kind: "dropbox_oauth", base: "Dropbox", key: "dropbox_sign_in" },
   { id: "box", label: "Box", kind: "box_oauth", base: "Box", key: "box_sign_in" },
+  { id: "yandex", label: "Yandex Disk", kind: "webdav_login", base: "Yandex Disk", key: "yandex_sign_in" },
 ] as const;
 
 // "Clouds": the accounts connected to FlingSync. Signing in to a cloud
@@ -33,7 +34,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
 
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => c.kind !== "encryption_key"));
-    setEnabled({ microsoft_sign_in: r.microsoft_sign_in, google_sign_in: r.google_sign_in, dropbox_sign_in: !!r.dropbox_sign_in, box_sign_in: !!r.box_sign_in });
+    setEnabled({ microsoft_sign_in: r.microsoft_sign_in, google_sign_in: r.google_sign_in, dropbox_sign_in: !!r.dropbox_sign_in, box_sign_in: !!r.box_sign_in, yandex_sign_in: !!r.yandex_sign_in });
   }, onError), [onError]);
   useEffect(() => { load(); }, [load]);
   useLive(["connections"], load);
@@ -82,7 +83,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                 <Badge text={c.health === "reauth" ? tx("sign in again") : c.health === "error" ? "error" : "connected"} tone={c.health === "reauth" ? "warn" : c.health === "error" ? "error" : "ok"} />
               </View>
               <View style={{ gap: 6 }}>
-                {operate && c.kind in signInKind && <Button small kind="secondary" title={tx("Reconnect")} onPress={() => api.reconnect(c.name).then((r) => open(r.url), onError)} />}
+                {operate && (c.kind in signInKind || !!c.meta?.signin) && <Button small kind="secondary" title={tx("Reconnect")} onPress={() => api.reconnect(c.name).then((r) => open(r.url), onError)} />}
                 {can.manage(role) && <Button small kind="danger" title={tx("Remove")} onPress={() => remove(c)} />}
               </View>
             </View>
@@ -94,10 +95,10 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
           <H2>{tx("Connect a cloud")}</H2>
           <Muted>{tx("Sign in with your account and grant access. We never see your password, and you can revoke access at any time.")}</Muted>
           {providers.map((p) => {
-            const have = !!list?.some((c) => c.kind === p.kind); // no second "Connect" for it
+            const have = !!list?.some((c) => p.id === "yandex" ? c.meta?.signin === "yandex" : c.kind === p.kind); // no second "Connect" for it
             return (
               <Pressable key={p.id} accessibilityRole="button" disabled={have || !enabled[p.key]} onPress={() => connect(p)} style={({ pressed }) => [st.provider, !have && !enabled[p.key] && { opacity: 0.5 }, pressed && { borderColor: colors.sun }]}>
-                <Tile conn={{ kind: p.kind, meta: {} }} size={36} />
+                <Tile conn={{ kind: p.kind, meta: p.id === "yandex" ? { service: "yandex" } : {} }} size={36} />
                 <Text style={st.name}>{p.label}</Text>
                 <Text style={[st.soon, have && { color: colors.ok }]}>{have ? tx("Connected ✓") : enabled[p.key] ? tx("Connect ›") : tx("Not available")}</Text>
               </Pressable>

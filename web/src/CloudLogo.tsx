@@ -1,4 +1,5 @@
 import { serviceOf, type Service } from "./services";
+import photosIcon from "./assets/google-photos.png";
 import type { Connection } from "./api";
 
 // Cloud-shaped badges with each provider's mark, for the Files cloud map.
@@ -6,7 +7,7 @@ import type { Connection } from "./api";
 export const brand: Record<string, { color: string; tint: string }> = {
   onedrive_oauth: { color: "#0078d4", tint: "#e6f2fb" },
   gdrive_oauth: { color: "#1a73e8", tint: "#eef4fe" },
-  gphotos_oauth: { color: "#d9480f", tint: "#fdf0e8" },
+  gphotos_oauth: { color: "#dadce0", tint: "#ffffff" },
   dropbox_oauth: { color: "#0061ff", tint: "#e8f0ff" },
   box_oauth: { color: "#0061d5", tint: "#e8f0fc" },
   s3_keys: { color: "#e07b00", tint: "#fff4e5" },
@@ -46,14 +47,8 @@ export function Mark({ kind }: { kind?: string }) {
           <path d="M3.6 18.4h16.1a3 3 0 0 0 1.2-.3L14 13.6l-6.3 2.3z" fill="#28a8ea" />
         </g>
       );
-    case "gphotos_oauth": // a plain picture, not Google's mark
-      return (
-        <g>
-          <rect x="1" y="3" width="22" height="18" rx="3" fill="#d9480f" />
-          <circle cx="8" cy="9" r="2.2" fill="#fff" />
-          <path d="m3.5 18.5 6-6 3.5 3.5 3-3 4.5 5.5z" fill="#fff" />
-        </g>
-      );
+    case "gphotos_oauth": // Google's own icon, unchanged, on white (their brand rules)
+      return <image href={photosIcon} width="24" height="24" />;
     case "gdrive_oauth":
       return (
         <g transform="translate(0 2)">

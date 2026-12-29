@@ -1,3 +1,4 @@
+import { BrandLogo } from "./brands";
 import { useCallback, useEffect, useState } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, checkable, signInKind, type Connection, type Role } from "./api";
@@ -131,8 +132,8 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
             {providers.map((p) => {
               const ready = enabled[p.id === "google_photos" ? "google" : p.id];
               return (
-                <button key={p.id} className="connect-btn" disabled={!ready || busy !== ""} onClick={() => askTerms(p.label, () => connect(p))}>
-                  <span className="cloud-dot" style={{ background: p.color }} />
+                <button key={p.id} className="connect-btn" style={p.id === "google_photos" ? { background: "#fff", color: "#3c4043" } : undefined} disabled={!ready || busy !== ""} onClick={() => askTerms(p.label, () => connect(p))}>
+                  {p.id === "google_photos" ? <BrandLogo id="gphotos_oauth" size={24} /> : <span className="cloud-dot" style={{ background: p.color }} />}
                   <span>{p.label}</span>
                   <small>{busy === p.id ? t("redirecting…") : ready ? t("Sign in") : t("disabled on server")}</small>
                 </button>

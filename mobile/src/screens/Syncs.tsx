@@ -10,6 +10,7 @@ import { useLive } from "../live";
 import { badRange, pastOnce, tomorrow2am, toCron, WhenPicker } from "../schedule";
 import { Badge, Button, Card, colors, Field, H2, Muted, Notice, PrivacyNote, refreshColors, Progress } from "../ui";
 import PhoneBackup from "./PhoneBackup";
+import PhoneJobs from "../PhoneJobList";
 
 const every: [string, string][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
   ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["e:604800", "Every week"]];
@@ -27,6 +28,8 @@ function cronLabel(cron: string) {
   const date = (v: string) => (v && v !== "-" ? new Date(v).toLocaleDateString(locale()) : "…");
   return first === undefined ? when : `${when} (${date(first)} – ${date(last)})`;
 }
+// The last run is newer than the last one that moved anything: nothing had changed.
+const unchanged = (p: Pair) => p.last_status === "ok" && !!p.last_synced_at && (!p.last_transfer || Date.parse(p.last_synced_at) - Date.parse(p.last_transfer.at) > 60_000);
 const everyLabel = (p: Pair) => !p.cron && !p.every_seconds ? tx("Manual only")
   : p.cron?.startsWith("@once ") ? tx("Once, {0}", [new Date(p.cron.slice(6)).toLocaleString(locale())])
   : p.cron
@@ -181,7 +184,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
               </View>
               <Muted style={{ fontSize: 12 }}>{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {tx(p.mode === "bisync" ? "two-way" : "one-way")} · {p.enabled ? everyLabel(p) : tx("paused")}{p.enabled && p.next_run_at ? tx(" · next: {0}", [new Date(p.next_run_at).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })]) : ""}</Muted>
               {p.active === "running" && p.progress !== undefined && <View style={{ gap: 4 }}><Progress pct={p.progress} /><Muted style={{ fontSize: 12 }}>{p.progress}%</Muted></View>}
-              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString(locale())])}</Muted>}
+              {p.last_synced_at && <Muted style={{ fontSize: 12 }}>{tx("Last run {0}", [new Date(p.last_synced_at).toLocaleString(locale())])}{unchanged(p) ? " · " + tx("No changes") : ""}</Muted>}
               {p.last_status === "error" && p.last_error ? <Text style={{ color: colors.err, fontSize: 12 }} numberOfLines={2}>{plain(p.last_error)}</Text> : null}
               {operate && (
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -197,6 +200,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
           {operate && (conns.length ? <Button title={tx("New sync")} onPress={() => setAdding(true)} /> : <Muted>{tx("Connect a cloud first to create a sync.")}</Muted>)}
         </Card>
       )}
+      {!adding && operate && <PhoneJobs onError={onError} />}
       {!adding && operate && <PhoneBackup conns={conns} onError={onError} />}
       <PrivacyNote style={{ textAlign: "center" }} />
     </ScrollView>

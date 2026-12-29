@@ -30,7 +30,7 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
         <div className="shore-now" aria-live="polite"><span className="tile big"><BrandLogo id={id} size={44} /></span><strong>{brandById(id)?.name}</strong></div>
         <div className={"tiles" + (open ? " all" : "")}>
           {list.map((b) => (
-            <button key={b.id} type="button" className="tile" aria-pressed={b.id === id} aria-label={b.name} title={b.name} onClick={() => choose(side, b.id)}><BrandLogo id={b.id} />{open && <span>{b.name}</span>}</button>
+            <button key={b.id} type="button" className="tile" aria-pressed={b.id === id} aria-label={b.name} title={b.name} onClick={() => choose(side, b.id)}><BrandLogo id={b.id} />{open ? <span>{b.name}</span> : b.id === "gphotos_oauth" && <span className="under">{b.name}</span>}</button>
           ))}
           <button type="button" className="tile more" aria-expanded={open} onClick={() => setAll(open ? null : side)}>{open ? t.less : t.more(clouds.length - shownFirst)}</button>
         </div>
