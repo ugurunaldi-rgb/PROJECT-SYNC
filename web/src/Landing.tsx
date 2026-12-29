@@ -1,3 +1,4 @@
+import HowDetail from "./HowDetail";
 import { useEffect } from "react";
 import Brand from "./Brand";
 import Picker from "./Picker";
@@ -102,6 +103,8 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
             {t.how.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}
           </ol>
         </section>
+
+        <HowDetail lang={lang} />
 
         <section className="band night">
           <div><h2>{t.night.h2}</h2><p className="lead">{t.night.p}</p></div>

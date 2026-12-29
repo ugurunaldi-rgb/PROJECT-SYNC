@@ -67,7 +67,9 @@ function PairForm({ editing, conns, onDone, onCancel }: {
       source_connection: form.source_connection || undefined,
       destination_connection: form.destination_connection || undefined,
       mode: form.mode,
-      conflict_policy: form.mode === "bisync" ? form.conflict_policy || undefined : undefined,
+      // One way: a new sync keeps both versions; an edited one keeps what it had.
+      conflict_policy: form.mode === "bisync" ? form.conflict_policy || undefined
+        : editing ? editing.conflict_policy : form.encrypted_side ? undefined : "keep_both",
       encryption_key: form.mode === "mirror" && form.encrypted_side ? form.encryption_key || undefined : undefined,
       encrypted_side: form.mode === "mirror" && form.encrypted_side ? form.encrypted_side : undefined,
     };

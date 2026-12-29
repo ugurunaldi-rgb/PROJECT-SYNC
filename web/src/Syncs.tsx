@@ -40,7 +40,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       const title = name.trim() || `${from.split("/").pop() || src.conn} → ${dst.conn}`;
       await api.create({
         name: title.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100),
-        source_connection: src.conn, source_folder: from, only: only.length ? only : undefined, conflict_policy: bisync ? "keep_both" : undefined, destination_connection: dst.conn, destination_folder: dst.folder,
+        source_connection: src.conn, source_folder: from, only: only.length ? only : undefined, conflict_policy: "keep_both", destination_connection: dst.conn, destination_folder: dst.folder,
         source: "", destination: "", ...schedule(when, tz), enabled: true, max_delete: -1, delete_missing: false,
         mode: bisync ? "bisync" : "mirror",
       });
