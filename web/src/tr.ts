@@ -347,8 +347,7 @@ export default {
   "Encryption key": "Şifreleme anahtarı",
   "Delete from destination what was deleted from source": "Kaynakta silineni hedefte de sil",
   "Delete limit (-1 = none)": "Silme sınırı (-1 = yok)",
-  "Two-way: new, changed and deleted files on either side are synced to the other. If the same file changed on both sides, the selected rule applies; the losing version is not deleted but copied to the .conflict/ folder.":
-    "Çift yönlü: bir taraftaki yeni, değişen ve silinen dosyalar diğerine yansır. Aynı dosya iki tarafta da değiştiyse seçilen kural uygulanır; kaybeden sürüm silinmez, .conflict/ klasörüne kopyalanır.",
+  "Two-way: a file that is new, changed or missing on one side is copied from the other; nothing is deleted. If the same file changed on both sides, the selected rule applies; the losing version is not deleted but copied to the .conflict/ folder.": "Çift yön: bir tarafta yeni, değişmiş veya eksik olan dosya öteki taraftan kopyalanır; hiçbir şey silinmez. Aynı dosya iki tarafta da değiştiyse seçilen kural uygulanır; kaybeden sürüm silinmez, .conflict/ klasörüne kopyalanır.",
   "If the source or destination changes, the next run compares the folders from scratch; files in the clouds are not deleted (unless deletion is on).":
     "Kaynak ya da hedef değişirse sonraki çalıştırma klasörleri baştan karşılaştırır; buluttaki dosyalar silinmez (silme açık değilse).",
   "Supported addresses: s3://, gs://, az://, onedrive://, gdrive://, local path. Without a connection, the credentials in the worker environment are used; add connections on the \"Connections\" tab.":
@@ -381,7 +380,6 @@ export default {
   "Approve deletes and run": "Silmeleri onayla ve çalıştır",
   "To copy": "Kopyalanacak",
   "To copy from destination to source": "Hedeften kaynağa kopyalanacak",
-  "To delete from source": "Kaynaktan silinecek",
   "Conflicts (changed on both sides)": "Çakışmalar (iki tarafta da değişmiş)",
   "To delete": "Silinecek",
   "running…": "çalışıyor…",
@@ -755,9 +753,9 @@ export default {
   "{n} names are already there": "{n} ad orada zaten var",
   "Both folders are kept the same.": "İki klasör aynı tutulur.",
   "A file you add or change on either side is copied to the other.": "Bir tarafta eklediğiniz veya değiştirdiğiniz dosya ötekine kopyalanır.",
-  "A file you delete on one side is deleted on the other side too.": "Bir tarafta sildiğiniz dosya öteki tarafta da silinir.",
+  "A file missing on one side is copied from the other side.": "Bir tarafta olmayan dosya öteki taraftan kopyalanır.",
   "If the same file was changed on both sides, both versions are kept.": "Aynı dosya iki tarafta da değiştiyse iki sürüm de tutulur.",
-  "If an unusually large number of files would be deleted, the sync stops and asks you first.": "Alışılmadık sayıda dosya silinecekse senkron durur ve önce size sorar.",
+  "Nothing is deleted: to remove a file, delete it on both sides.": "Hiçbir şey silinmez: bir dosyayı kaldırmak için iki tarafta da silin.",
   "Files go one way only: from the source to the destination.": "Dosyalar yalnız tek yöne gider: kaynaktan hedefe.",
   "New and changed files in the source are copied to the destination.": "Kaynaktaki yeni ve değişen dosyalar hedefe kopyalanır.",
   "What you delete in the source stays at the destination.": "Kaynakta sildiğiniz hedefte kalır.",

@@ -49,18 +49,21 @@ func TestBidirectionalChangesFlowBothWays(t *testing.T) {
 	}
 
 	put(t, b, "a.txt", "A2")   // edited on the destination
-	a.Delete(ctx, "b.txt", "") // deleted on the source
+	a.Delete(ctx, "b.txt", "") // missing on the source: it comes back
 	r = bi(t, a, b, syncer.Options{MaxDelete: -1})
-	if read(t, a, "a.txt") != "A2" || exists(b, "b.txt") || len(r.Plan.Conflicts) != 0 {
+	if read(t, a, "a.txt") != "A2" || read(t, a, "b.txt") != "B" || !exists(b, "b.txt") || len(r.Deleted) != 0 || len(r.Plan.Conflicts) != 0 {
 		t.Fatalf("copied %v deleted %v", r.Copied, r.Deleted)
 	}
 
-	// Deleted on one side, edited on the other: the edit wins.
+	// Missing on one side, edited on the other: the edit is copied over.
 	put(t, a, "both", "edited")
 	b.Delete(ctx, "both", "")
 	bi(t, a, b, syncer.Options{MaxDelete: -1})
 	if read(t, b, "both") != "edited" {
-		t.Fatal("edit lost to delete")
+		t.Fatal("edit not copied")
+	}
+	if r := bi(t, a, b, syncer.Options{MaxDelete: -1}); len(r.Copied)+len(r.Deleted) != 0 {
+		t.Fatalf("not settled: %v %v", r.Copied, r.Deleted)
 	}
 }
 
@@ -112,7 +115,7 @@ func TestBidirectionalPolicies(t *testing.T) {
 	}
 }
 
-func TestBidirectionalDryRunAndGuard(t *testing.T) {
+func TestBidirectionalNeverDeletes(t *testing.T) {
 	a, b := memory.New(), memory.New()
 	for i := range 20 {
 		put(t, a, string(rune('a'+i)), "x")
@@ -121,11 +124,18 @@ func TestBidirectionalDryRunAndGuard(t *testing.T) {
 	for i := range 8 {
 		b.Delete(ctx, string(rune('a'+i)), "")
 	}
-	r, err := syncer.RunBidirectional(ctx, a, b, syncer.Options{MaxDelete: -1, DryRun: true})
-	if err != nil || len(r.Plan.DeleteSrc) != 8 || !exists(a, "a") {
-		t.Fatalf("dry run %+v %v", r.Plan.DeleteSrc, err)
+	// A delete limit does not matter: nothing is deleted, the files come back.
+	opts := syncer.Options{MaxDelete: 0, MaxDeletePercent: 10}
+	opts.DryRun = true
+	r, err := syncer.RunBidirectional(ctx, a, b, opts)
+	if err != nil || len(r.Plan.Copy) != 8 || len(r.Plan.Delete) != 0 || exists(b, "a") {
+		t.Fatalf("dry run %v %+v", err, r.Plan)
 	}
-	if _, err := syncer.RunBidirectional(ctx, a, b, syncer.Options{MaxDelete: -1, MaxDeletePercent: 10}); err == nil || !exists(a, "a") {
-		t.Fatalf("guard: %v", err)
+	opts.DryRun = false
+	bi(t, a, b, opts)
+	for i := range 8 {
+		if k := string(rune('a' + i)); !exists(a, k) || !exists(b, k) {
+			t.Fatalf("%s not on both sides", k)
+		}
 	}
 }

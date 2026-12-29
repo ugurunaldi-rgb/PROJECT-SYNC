@@ -384,9 +384,14 @@ func TestDigestVerified(t *testing.T) {
 // file may not have reached its new name yet) and the next run continues.
 func TestMaxBytes(t *testing.T) {
 	ctx := context.Background()
-	for name, sync := range map[string]func(context.Context, provider.Provider, provider.Provider, syncer.Options) (*syncer.Result, error){
-		"mirror": syncer.Run, "bisync": syncer.RunBidirectional} {
+	// A two-way run deletes nothing anyway: the next one brings "old" back.
+	for name, c := range map[string]struct {
+		sync func(context.Context, provider.Provider, provider.Provider, syncer.Options) (*syncer.Result, error)
+		rest int64
+		old  bool // still on the destination after the last run
+	}{"mirror": {syncer.Run, 4, false}, "bisync": {syncer.RunBidirectional, 8, true}} {
 		t.Run(name, func(t *testing.T) {
+			sync := c.sync
 			src, dst := memory.New(), memory.New()
 			put(t, src, "old", "1234")
 			opts := syncer.Options{Delete: true, MaxDelete: -1, Workers: 2}
@@ -403,7 +408,7 @@ func TestMaxBytes(t *testing.T) {
 				t.Fatalf("limited run: %v %+v", err, res)
 			}
 			res, err = sync(ctx, src, dst, opts)
-			if err != nil || res.BytesCopied != 4 || exists(dst, "old") || !exists(dst, "new") {
+			if err != nil || res.BytesCopied != c.rest || exists(dst, "old") != c.old || exists(src, "old") != c.old || !exists(dst, "new") {
 				t.Fatalf("next run: %v %+v", err, res)
 			}
 		})

@@ -60,6 +60,24 @@ func TestDuplicateDeleteRefusesOtherContentAndTheSameAccountTwice(t *testing.T) 
 	}
 }
 
+// A two-way sync never deletes, so it does not stand in the way of deleting.
+func TestDuplicateDeleteAllowedInTwoWayFolder(t *testing.T) {
+	srv := setup(t)
+	boss, _ := newAccount(t, srv, "company")
+	upload(t, boss, "files/a", "twin.txt")
+	upload(t, boss, "files/b", "twin.txt")
+	if code, out := boss.do("POST", "/api/v1/pairs", map[string]any{"name": "p", "mode": "bisync", "enabled": true, "max_delete": -1,
+		"source_folder": "files/a", "source_connection": "drive", "destination_folder": "files/b", "destination_connection": "drive"}); code != 201 {
+		t.Fatalf("pair: %d %v", code, out)
+	}
+	at := func(f string) map[string]string {
+		return map[string]string{"connection": "drive", "path": "files/" + f + "/twin.txt"}
+	}
+	if code, out := boss.do("POST", "/api/v1/duplicates/delete", map[string]any{"keep": at("a"), "remove": at("b")}); code != 200 {
+		t.Fatalf("delete: %d %v", code, out)
+	}
+}
+
 // Deleting from a folder whose deletions a sync carries over could take the
 // kept copy with it, so it is refused.
 func TestDuplicateDeleteRefusesFoldersThatSyncDeletions(t *testing.T) {
@@ -67,8 +85,6 @@ func TestDuplicateDeleteRefusesFoldersThatSyncDeletions(t *testing.T) {
 		pair    map[string]any
 		refused string // the folder that must not be deleted from
 	}{
-		"two-way, source":           {map[string]any{"mode": "bisync"}, "a"},
-		"two-way, destination":      {map[string]any{"mode": "bisync"}, "b"},
 		"deletions mirrored":        {map[string]any{"delete_missing": true}, "a"},
 		"deletions mirrored, saved": {map[string]any{"delete_missing": true, "enabled": false}, "a"},
 	} {

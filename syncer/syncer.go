@@ -56,8 +56,7 @@ type Plan struct {
 	Copy   []Copy
 	Delete []string
 	Skip   []string
-	// Bidirectional runs only: deletes on the source side, and conflicts.
-	DeleteSrc []string
+	// Bidirectional runs only.
 	Conflicts []Conflict
 	// tokens of skipped keys, adopted into the manifest after the run
 	adopt map[string]Record
@@ -551,7 +550,7 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	if opts.MaxDelete >= 0 && len(plan.Delete) > opts.MaxDelete {
 		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, len(plan.Delete), opts.MaxDelete)
 	}
-	if n, total := len(plan.Delete)+len(plan.DeleteSrc), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
+	if n, total := len(plan.Delete), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
 		float64(n)*100 > opts.MaxDeletePercent*float64(max(total, 1)) {
 		return res, fmt.Errorf("%w: %d of %d synced objects (%.0f%%) > %.0f%%", ErrTooManyDeletes, n, total,
 			float64(n)*100/float64(max(total, 1)), opts.MaxDeletePercent)

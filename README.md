@@ -92,8 +92,8 @@ objects (and more than 5); an admin approves one run with `POST /api/v1/pairs/NA
 `POST /api/v1/pairs/NAME/preview` (panel: Önizle) is a dry run: what would be copied and deleted, and the
 estimated egress cost at the source's list price.
 
-Pairs run one way (`mirror`, default) or both ways (`bisync`, `--mode bisync`): new, changed and deleted
-files flow in both directions, an edit beats a delete, and a key changed on both sides is resolved by the
+Pairs run one way (`mirror`, default) or both ways (`bisync`, `--mode bisync`): new and changed files flow in both directions, a file
+missing on one side is copied from the other (a two-way pair never deletes), and a key changed on both sides is resolved by the
 pair's `conflict_policy` (`last_writer_wins` default, `source_wins`, `target_wins`, `keep_both`). The losing
 version is first copied to `.conflict/<UTC time>/<key>` (never synced), the conflict is recorded in the run
 history and announced through the webhook. Bisync runs list both sides every time (no delta).

@@ -2,7 +2,6 @@ package syncer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -42,11 +41,12 @@ func ValidPolicy(p string) bool {
 	return false
 }
 
-// RunBidirectional syncs both ways: changes on either side are copied to the
-// other, deletes are propagated, and keys changed on both sides since the last
-// run are resolved by opts.ConflictPolicy without losing data (the losing
-// version is copied under ConflictDir first). Records keep Src = source ETag
-// and Dst = destination ETag as in one-way runs. Every run lists both sides.
+// RunBidirectional makes both sides hold the same files: a file missing on one
+// side is copied from the other, a file changed on one side is copied over, and
+// nothing is ever deleted. Keys that differ on both sides are resolved by
+// opts.ConflictPolicy without losing data (the losing version is copied under
+// ConflictDir first). Records keep Src = source ETag and Dst = destination ETag
+// as in one-way runs. Every run lists both sides.
 func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Options) (*Result, error) {
 	if !ValidPolicy(opts.ConflictPolicy) {
 		return nil, fmt.Errorf("%w: unknown conflict policy %q", provider.ErrFatal, opts.ConflictPolicy)
@@ -76,14 +76,6 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	}
 	plan := planBidirectional(a, b, manifest, opts.ConflictPolicy)
 	res := &Result{Plan: plan, Errors: map[string]error{}, DryRun: opts.DryRun, Mode: ModeFull}
-	if n := len(plan.Delete) + len(plan.DeleteSrc); opts.MaxDelete >= 0 && n > opts.MaxDelete {
-		return res, fmt.Errorf("%w: %d > limit %d", ErrTooManyDeletes, n, opts.MaxDelete)
-	}
-	if n, total := len(plan.Delete)+len(plan.DeleteSrc), len(manifest); opts.MaxDeletePercent > 0 && n > MinDeleteGuard &&
-		float64(n)*100 > opts.MaxDeletePercent*float64(max(total, 1)) {
-		return res, fmt.Errorf("%w: %d of %d synced objects (%.0f%%) > %.0f%%", ErrTooManyDeletes, n, total,
-			float64(n)*100/float64(max(total, 1)), opts.MaxDeletePercent)
-	}
 	if opts.DryRun {
 		return res, nil
 	}
@@ -179,24 +171,6 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	wg.Wait()
 	sort.Strings(res.Copied)
 
-	if limited {
-		plan.Delete, plan.DeleteSrc = nil, nil // a moved file may not have reached its new place yet
-	}
-	for _, d := range []struct {
-		p    provider.Provider
-		keys []string
-	}{{dst, plan.Delete}, {src, plan.DeleteSrc}} {
-		for _, k := range d.keys {
-			if err := d.p.Delete(ctx, k, ""); err != nil && !errors.Is(err, provider.ErrNotFound) {
-				res.Errors[k] = err
-				emit("error", k)
-				continue
-			}
-			delete(manifest, k)
-			res.Deleted = append(res.Deleted, k)
-			emit("delete", k)
-		}
-	}
 	for k, r := range plan.adopt {
 		if r == (Record{}) {
 			delete(manifest, k) // gone on both sides
@@ -248,14 +222,10 @@ func planBidirectional(a, b map[string]provider.Object, manifest map[string]Reco
 			} else {
 				plan.Conflicts = append(plan.Conflicts, Conflict{Key: k, Winner: winner(s, d, policy), src: s, dst: d})
 			}
-		case inA && changedA: // new or changed on the source; wins over a delete on the destination
+		case inA && (!inB || changedA): // missing on the destination, or changed on the source
 			plan.Copy = append(plan.Copy, Copy{Object: s, Reason: reason(inB, known)})
-		case inB && changedB:
+		case inB && (!inA || changedB):
 			plan.Copy = append(plan.Copy, Copy{Object: d, Reason: reason(inA, known), Reverse: true})
-		case inA && !inB: // unchanged on the source, deleted on the destination
-			plan.DeleteSrc = append(plan.DeleteSrc, k)
-		case inB && !inA:
-			plan.Delete = append(plan.Delete, k)
 		default:
 			plan.Skip = append(plan.Skip, k)
 		}
@@ -268,7 +238,7 @@ func reason(otherSide, known bool) Reason {
 	case !known && !otherSide:
 		return ReasonNew
 	case !otherSide:
-		return ReasonDestModified // deleted on the other side, changed here: the change wins
+		return ReasonDestModified // no longer on the other side: copied back
 	}
 	return ReasonChanged
 }

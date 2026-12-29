@@ -24,7 +24,6 @@ type Preview struct {
 	// Bidirectional pairs: copies and deletes towards the source, and keys
 	// changed on both sides (resolved by the conflict policy).
 	CopyBack  []string `json:"copy_back,omitempty"`
-	DeleteSrc []string `json:"delete_src,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
 	// DeleteBlocked: a scheduled run would stop at the delete limits and wait
 	// for approval (run with allow_deletes).
@@ -82,7 +81,7 @@ func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener,
 
 func summarize(res *syncer.Result, cfg pgstate.PairConfig, synced int) *Preview {
 	p := &Preview{Mode: res.Mode, CopyCount: len(res.Plan.Copy) + len(res.Plan.Conflicts),
-		DeleteCount: len(res.Plan.Delete) + len(res.Plan.DeleteSrc),
+		DeleteCount: len(res.Plan.Delete),
 		SkipCount:   len(res.Plan.Skip), SyncedObjects: synced, Copy: []string{}, Delete: []string{}}
 	capped := func(list []string, k string) []string {
 		if len(list) < PreviewLimit {
@@ -111,9 +110,6 @@ func summarize(res *syncer.Result, cfg pgstate.PairConfig, synced int) *Preview 
 	sort.Strings(p.Copy)
 	for _, k := range res.Plan.Delete {
 		p.Delete = capped(p.Delete, k)
-	}
-	for _, k := range res.Plan.DeleteSrc {
-		p.DeleteSrc = capped(p.DeleteSrc, k)
 	}
 	n := p.DeleteCount
 	p.DeleteBlocked = cfg.MaxDelete >= 0 && n > cfg.MaxDelete ||

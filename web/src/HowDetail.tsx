@@ -27,7 +27,7 @@ const en: Text = {
       { title: "Each side has something new", text: "Each file is copied to the other side.", how: "⇄", a: ["a.txt"], b: ["b.txt"], a2: ["a.txt", "+b.txt"], b2: ["b.txt", "+a.txt"] },
       { title: "The same file is on both sides", text: "If the content is identical, nothing is copied.", how: "⇄", a: ["logo.png"], b: ["logo.png"], a2: ["logo.png"], b2: ["logo.png"] },
       { title: "Changed on both sides", text: "The newer version keeps the name. The older one is saved on both sides, in a folder called .conflict.", how: "⇄", a: ["plan.doc (Monday)"], b: ["plan.doc (Tuesday)"], a2: ["+plan.doc (Tuesday)", "+.conflict/…/plan.doc"], b2: ["plan.doc (Tuesday)", "+.conflict/…/plan.doc"] },
-      { title: "You delete on one side", text: "It is deleted on the other side too. If an unusually large number of files would be deleted, the sync stops and asks you first.", how: "⇄", a: ["-old.txt"], b: ["old.txt"], a2: [], b2: ["-old.txt"] },
+      { title: "Missing on one side", text: "It is copied back from the other side. Nothing is deleted: to remove a file, delete it on both sides.", how: "⇄", a: [], b: ["old.txt"], a2: ["+old.txt"], b2: ["old.txt"] },
     ] },
   ],
 };
@@ -50,7 +50,7 @@ const tr: Text = {
       { title: "İki tarafta da yeni dosya", text: "Her dosya karşı tarafa kopyalanır.", how: "⇄", a: ["a.txt"], b: ["b.txt"], a2: ["a.txt", "+b.txt"], b2: ["b.txt", "+a.txt"] },
       { title: "Aynı dosya iki tarafta da varsa", text: "İçerik birebir aynıysa hiçbir şey kopyalanmaz.", how: "⇄", a: ["logo.png"], b: ["logo.png"], a2: ["logo.png"], b2: ["logo.png"] },
       { title: "İki tarafta da değiştiyse", text: "Yeni olan sürüm adını korur. Eski sürüm iki tarafta da .conflict adlı klasöre kaydedilir.", how: "⇄", a: ["plan.doc (pazartesi)"], b: ["plan.doc (salı)"], a2: ["+plan.doc (salı)", "+.conflict/…/plan.doc"], b2: ["plan.doc (salı)", "+.conflict/…/plan.doc"] },
-      { title: "Bir taraftan silerseniz", text: "Diğer taraftan da silinir. Alışılmadık sayıda dosya silinecekse senkron durur ve önce size sorar.", how: "⇄", a: ["-eski.txt"], b: ["eski.txt"], a2: [], b2: ["-eski.txt"] },
+      { title: "Bir tarafta eksikse", text: "Öteki taraftan geri kopyalanır. Hiçbir şey silinmez: bir dosyayı kaldırmak için iki tarafta da silin.", how: "⇄", a: [], b: ["eski.txt"], a2: ["+eski.txt"], b2: ["eski.txt"] },
     ] },
   ],
 };
@@ -73,7 +73,7 @@ const es: Text = {
       { title: "Cada lado tiene algo nuevo", text: "Cada archivo se copia al otro lado.", how: "⇄", a: ["a.txt"], b: ["b.txt"], a2: ["a.txt", "+b.txt"], b2: ["b.txt", "+a.txt"] },
       { title: "El mismo archivo está en los dos lados", text: "Si el contenido es idéntico, no se copia nada.", how: "⇄", a: ["logo.png"], b: ["logo.png"], a2: ["logo.png"], b2: ["logo.png"] },
       { title: "Cambiado en los dos lados", text: "La versión más reciente mantiene el nombre. La anterior se guarda en los dos lados, en una carpeta llamada .conflict.", how: "⇄", a: ["plan.doc (lunes)"], b: ["plan.doc (martes)"], a2: ["+plan.doc (martes)", "+.conflict/…/plan.doc"], b2: ["plan.doc (martes)", "+.conflict/…/plan.doc"] },
-      { title: "Borras en un lado", text: "También se borra en el otro. Si se fuera a borrar un número inusualmente grande de archivos, la sincronización se detiene y te pregunta antes.", how: "⇄", a: ["-viejo.txt"], b: ["viejo.txt"], a2: [], b2: ["-viejo.txt"] },
+      { title: "Falta en un lado", text: "Se vuelve a copiar desde el otro. No se borra nada: para quitar un archivo, bórralo en los dos lados.", how: "⇄", a: [], b: ["viejo.txt"], a2: ["+viejo.txt"], b2: ["viejo.txt"] },
     ] },
   ],
 };
@@ -96,7 +96,7 @@ const it: Text = {
       { title: "Ogni lato ha qualcosa di nuovo", text: "Ogni file viene copiato sull'altro lato.", how: "⇄", a: ["a.txt"], b: ["b.txt"], a2: ["a.txt", "+b.txt"], b2: ["b.txt", "+a.txt"] },
       { title: "Lo stesso file è su entrambi i lati", text: "Se il contenuto è identico, non viene copiato nulla.", how: "⇄", a: ["logo.png"], b: ["logo.png"], a2: ["logo.png"], b2: ["logo.png"] },
       { title: "Modificato su entrambi i lati", text: "La versione più recente mantiene il nome. Quella più vecchia viene salvata su entrambi i lati, in una cartella chiamata .conflict.", how: "⇄", a: ["plan.doc (lunedì)"], b: ["plan.doc (martedì)"], a2: ["+plan.doc (martedì)", "+.conflict/…/plan.doc"], b2: ["plan.doc (martedì)", "+.conflict/…/plan.doc"] },
-      { title: "Elimini da un lato", text: "Viene eliminato anche dall'altro. Se dovesse essere eliminato un numero insolitamente alto di file, la sincronizzazione si ferma e prima te lo chiede.", how: "⇄", a: ["-vecchio.txt"], b: ["vecchio.txt"], a2: [], b2: ["-vecchio.txt"] },
+      { title: "Manca da un lato", text: "Viene copiato di nuovo dall'altro. Non viene eliminato nulla: per togliere un file, eliminalo da entrambi i lati.", how: "⇄", a: [], b: ["vecchio.txt"], a2: ["+vecchio.txt"], b2: ["vecchio.txt"] },
     ] },
   ],
 };
@@ -119,7 +119,7 @@ const de: Text = {
       { title: "Jede Seite hat etwas Neues", text: "Jede Datei wird auf die andere Seite kopiert.", how: "⇄", a: ["a.txt"], b: ["b.txt"], a2: ["a.txt", "+b.txt"], b2: ["b.txt", "+a.txt"] },
       { title: "Dieselbe Datei ist auf beiden Seiten", text: "Ist der Inhalt identisch, wird nichts kopiert.", how: "⇄", a: ["logo.png"], b: ["logo.png"], a2: ["logo.png"], b2: ["logo.png"] },
       { title: "Auf beiden Seiten geändert", text: "Die neuere Version behält den Namen. Die ältere wird auf beiden Seiten in einem Ordner namens .conflict gespeichert.", how: "⇄", a: ["plan.doc (Montag)"], b: ["plan.doc (Dienstag)"], a2: ["+plan.doc (Dienstag)", "+.conflict/…/plan.doc"], b2: ["plan.doc (Dienstag)", "+.conflict/…/plan.doc"] },
-      { title: "Sie löschen auf einer Seite", text: "Auch auf der anderen wird gelöscht. Würden ungewöhnlich viele Dateien gelöscht, hält die Synchronisierung an und fragt Sie zuerst.", how: "⇄", a: ["-alt.txt"], b: ["alt.txt"], a2: [], b2: ["-alt.txt"] },
+      { title: "Fehlt auf einer Seite", text: "Die Datei wird von der anderen Seite zurückkopiert. Nichts wird gelöscht: Um sie zu entfernen, löschen Sie sie auf beiden Seiten.", how: "⇄", a: [], b: ["alt.txt"], a2: ["+alt.txt"], b2: ["alt.txt"] },
     ] },
   ],
 };

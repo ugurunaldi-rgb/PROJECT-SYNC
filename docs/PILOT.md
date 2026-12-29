@@ -110,11 +110,11 @@ aktarır. Aylık mutabakat için `cloudsync enqueue NAME --full` çalıştırıl
   silecekse durur ve onay bekler. Yönetici Önizle → **Silmeleri onayla ve çalıştır** ile tek seferlik onay verir
   (`POST /api/v1/pairs/NAME/run?allow_deletes=true`, denetim kaydına yazılır).
 
-- **Çift yönlü senkron:** Çift ekle/düzenle → Yön: *Çift yönlü*. Yeni, değişen ve silinen dosyalar iki yönde
-  aktarılır; bir tarafta silinip diğerinde değişen dosyada değişiklik kazanır. İki tarafta da değişen dosya
+- **Çift yönlü senkron:** Çift ekle/düzenle → Yön: *Çift yönlü*. Yeni ve değişen dosyalar iki yönde
+  aktarılır; bir tarafta olmayan dosya öteki taraftan kopyalanır ve hiçbir dosya silinmez. İki tarafta da değişen dosya
   çakışmadır: kural (*son yazan kazanır* varsayılan, *kaynak kazanır*, *hedef kazanır*, *ikisini de sakla*)
   uygulanır, kaybeden sürüm `.conflict/<zaman>/<yol>` altına kopyalanır, çalışma geçmişinde listelenir ve
-  bildirim gönderilir. Silme freni çift yönlüde de geçerlidir. CLI: `cloudsync pair add AD A B --mode bisync --conflict keep_both`.
+  bildirim gönderilir. CLI: `cloudsync pair add AD A B --mode bisync --conflict keep_both`.
 
 - **Uçtan uca şifreleme:** Bağlantılar → *Şifreleme anahtarı* → **Rastgele anahtar oluştur**, anahtarı
   kaydetmeden önce güvenli bir yere kopyalayın (panel bir daha göstermez; anahtarsız yedek açılamaz).

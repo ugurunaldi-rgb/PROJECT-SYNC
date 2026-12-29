@@ -157,7 +157,7 @@ function PairForm({ editing, conns, onDone, onCancel }: {
           <input type="number" min={-1} value={form.max_delete} onChange={(e) => set("max_delete", Number(e.target.value))} />
         </label>
       </div>
-      {form.mode === "bisync" && <p className="hint">{t("Two-way: new, changed and deleted files on either side are synced to the other. If the same file changed on both sides, the selected rule applies; the losing version is not deleted but copied to the .conflict/ folder.")}</p>}
+      {form.mode === "bisync" && <p className="hint">{t("Two-way: a file that is new, changed or missing on one side is copied from the other; nothing is deleted. If the same file changed on both sides, the selected rule applies; the losing version is not deleted but copied to the .conflict/ folder.")}</p>}
       <p className="hint">
         {editing
           ? t("If the source or destination changes, the next run compares the folders from scratch; files in the clouds are not deleted (unless deletion is on).")
@@ -248,7 +248,6 @@ function PreviewView({ name, canApprove, onApprove, onClose }: {
       )}
       {pv.copy.length > 0 && <details><summary>{t("To copy")}</summary><ul className="keys">{pv.copy.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       {!!pv.copy_back?.length && <details><summary>{t("To copy from destination to source")}</summary><ul className="keys">{pv.copy_back.map((k) => <li key={k}>{k}</li>)}</ul></details>}
-      {!!pv.delete_src?.length && <details open><summary>{t("To delete from source")}</summary><ul className="keys">{pv.delete_src.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       {!!pv.conflicts?.length && <details open><summary>{t("Conflicts (changed on both sides)")}</summary><ul className="keys">{pv.conflicts.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       {pv.delete.length > 0 && <details open><summary>{t("To delete")}</summary><ul className="keys">{pv.delete.map((k) => <li key={k}>{k}</li>)}</ul></details>}
       <button className="secondary" onClick={onClose}>{t("Close")}</button>
