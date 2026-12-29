@@ -2,7 +2,9 @@ package syncer
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -27,6 +29,10 @@ func oneWayKeep(ctx context.Context, s *slots.Slots, src, dst provider.Provider,
 			ext = ""
 		}
 		beside := strings.TrimSuffix(k, ext) + mark + ext
+		if identical(ctx, src, dst, c) {
+			manifest[k] = Record{Src: c.src.ETag, Dst: c.dst.ETag, SrcID: c.src.ID}
+			continue
+		}
 		if c.dst.ModTime.After(c.src.ModTime) {
 			_, sum, err := transfer(ctx, s, src, dst, c.src, beside)
 			if err != nil {
@@ -34,7 +40,9 @@ func oneWayKeep(ctx context.Context, s *slots.Slots, src, dst provider.Provider,
 				emit("error", k)
 				continue
 			}
-			manifest[k] = Record{Src: c.src.ETag, Dst: c.dst.ETag, SrcID: c.src.ID, SHA256: sum}
+			// The destination's own version keeps the name: "kept" matches no
+			// ETag, so a later source change keeps both again.
+			manifest[k] = Record{Src: c.src.ETag, Dst: "kept", SrcID: c.src.ID, SHA256: sum}
 			res.Copied = append(res.Copied, beside)
 			res.BytesCopied += max(c.src.Size, 0)
 		} else {
@@ -47,4 +55,32 @@ func oneWayKeep(ctx context.Context, s *slots.Slots, src, dst provider.Provider,
 		}
 		emit("conflict", k)
 	}
+}
+
+// identical reads both sides of a clash and compares them, for clouds that
+// report no hash of the same kind. A read error counts as different: both are
+// then kept.
+func identical(ctx context.Context, src, dst provider.Provider, c clash) bool {
+	if c.src.Size < 0 || c.src.Size != c.dst.Size {
+		return false
+	}
+	for t, h := range c.src.Hashes {
+		if h != "" && c.dst.Hashes[t] != "" {
+			return false // comparable, and SameContent said no
+		}
+	}
+	sum := func(p provider.Provider, key string) string {
+		rc, _, err := p.Get(ctx, key, nil)
+		if err != nil {
+			return ""
+		}
+		defer rc.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, rc); err != nil {
+			return ""
+		}
+		return string(h.Sum(nil))
+	}
+	a := sum(src, c.src.Path)
+	return a != "" && a == sum(dst, c.dst.Path)
 }

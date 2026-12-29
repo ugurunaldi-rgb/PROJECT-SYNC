@@ -277,9 +277,13 @@ func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]R
 			plan.Skip = append(plan.Skip, k)
 		case rec.Dst == d.ETag:
 			plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonChanged})
-		case rec.Src == s.ETag || provider.SameContent(s, d): // the newer one is already there
+		case provider.SameContent(s, d):
 			plan.Skip = append(plan.Skip, k)
 			plan.adopt[k] = Record{Src: s.ETag, Dst: d.ETag, SrcID: s.ID}
+		case rec.Src == s.ETag:
+			// Only the destination's was edited. The record keeps saying what we
+			// wrote there, so a later source change keeps both.
+			plan.Skip = append(plan.Skip, k)
 		default:
 			plan.clashes = append(plan.clashes, clash{s, d})
 		}
