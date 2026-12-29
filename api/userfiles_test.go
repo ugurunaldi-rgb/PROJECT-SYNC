@@ -128,7 +128,7 @@ func TestMoveRefusesAFolderAroundASync(t *testing.T) {
 		call(t, srv, "DELETE", "/api/v1/pairs/"+pair, token, nil)
 		call(t, srv, "DELETE", "/api/v1/connections/"+drive, token, nil)
 	})
-	if code, body := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": pair, "mode": "bisync", "enabled": true, "max_delete": -1,
+	if code, body := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": pair, "delete_missing": true, "enabled": true, "max_delete": -1,
 		"source_connection": drive, "source_folder": "A/Photos", "destination_connection": drive, "destination_folder": "B"}); code != 201 {
 		t.Fatalf("pair: %d %s", code, body)
 	}
