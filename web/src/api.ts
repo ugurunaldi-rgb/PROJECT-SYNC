@@ -382,20 +382,23 @@ export const api = {
   userAccess: (id: number) => call<{ user_id: number; admin: boolean; access: Access[] }>("GET", `/users/${id}/access`),
   setUserAccess: (id: number, access: Access[]) => call<{ access: Access[] }>("PUT", `/users/${id}/access`, access),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
-  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean; yandex_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
   nextcloudStart: (name: string, address: string) =>
     call<{ url: string; handle: string }>("POST", "/connections/nextcloud/start", { name, address }),
   nextcloudPoll: (handle: string) => call<{ done: boolean }>("POST", "/connections/nextcloud/poll", { handle }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box") =>
+  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box" | "yandex") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
   browse: (conn: string, path: string) =>
     call<{ path: string; entries: Entry[] }>("GET", `/connections/${encodeURIComponent(conn)}/browse?path=${encodeURIComponent(path)}`),
-  space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
+  space: (conn: string) => call<{ known: boolean; used?: number; total?: number; files?: number; trash?: number; other?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
+  // all the folders under path at once, where the cloud can (Google Drive)
+  sizes: (conn: string, path: string) =>
+    call<{ known: boolean; sizes?: Record<string, number> }>("GET", `/connections/${encodeURIComponent(conn)}/sizes?path=${encodeURIComponent(path)}`),
   size: (conn: string, path: string) =>
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),

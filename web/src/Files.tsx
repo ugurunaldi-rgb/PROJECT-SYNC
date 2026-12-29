@@ -132,15 +132,17 @@ const pairName = (s: string) => s.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\
 
 
 type Listing = Entry[] | "loading" | { error: string };
-type Size = { bytes: number; files: number; partial?: boolean } | "loading" | "error";
-interface Space { used: number; total: number }
+type Size = { bytes: number; files?: number; partial?: boolean } | "loading" | "error";
+interface Space { used: number; total: number; files?: number; trash?: number; other?: number }
 
-const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }));
+const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }))
+  // what the used room is made of, where the cloud tells (Google)
+  + (sp.files || sp.other ? " (" + t("Files {files} · Recycle bin {trash} · Gmail and Photos {other}", { files: formatBytes(sp.files ?? 0), trash: formatBytes(sp.trash ?? 0), other: formatBytes(sp.other ?? 0) }) + ")" : "");
 
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);
 
-export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
+export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "google_photos" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState({ src: "", dst: "" }); // the cloud shown on each side
@@ -197,8 +199,26 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     api.size(conn, path).then((r) => setSizes((x) => ({ ...x, [k]: r })), () => setSizes((x) => ({ ...x, [k]: "error" })));
   }, []);
 
+  // One request for all the folders of a Drive folder; what it does not
+  // answer is left to be measured one by one.
+  const bulked = useRef(new Set<string>());
+  const measureAll = useCallback((dir: string, keys: string[]) => {
+    bulked.current.add(dir);
+    const [conn, path] = dir.split("\u0000");
+    setSizes((x) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, "loading" as const])) }));
+    const done = (all: Record<string, number>) => setSizes((x) => {
+      const next = { ...x };
+      for (const k of keys) {
+        const n = all[k.split("\u0000")[1]!];
+        if (n === undefined) delete next[k]; else next[k] = { bytes: n };
+      }
+      return next;
+    });
+    api.sizes(conn!, path!).then((r) => done(r.sizes ?? {}), () => done({}));
+  }, []);
+
   const loadSpace = useCallback((c: Connection) => {
-    api.space(c.name).then((r) => setSpaces((x) => ({ ...x, [c.name]: r.known ? { used: r.used ?? 0, total: r.total ?? 0 } : null })), () => setSpaces((x) => ({ ...x, [c.name]: null })));
+    api.space(c.name).then((r) => setSpaces((x) => ({ ...x, [c.name]: r.known ? { used: r.used ?? 0, total: r.total ?? 0, files: r.files, trash: r.trash, other: r.other } : null })), () => setSpaces((x) => ({ ...x, [c.name]: null })));
   }, []);
 
   const fetchConns = useCallback(() => api.connections().then((r) => {
@@ -229,6 +249,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
       if (c === conn) load(c, p);
     }
     setSizes((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(conn + "\u0000"))));
+    for (const k of [...bulked.current]) if (k.startsWith(conn + "\u0000")) bulked.current.delete(k);
   }, [load]);
 
   const rootOf = (name: string) => connOf(name)?.root ?? "";
@@ -422,7 +443,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     setClash({ from, targets, names, options, each: Object.fromEntries(names.map((n) => [n, "new" as Choice])) });
   };
   const moveAway = (from: Drag, targets: Loc[]) => {
-    if (window.confirm(t("Move {n} items? After each copy arrives, the original goes to the recycle bin of {name}.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
+    if (window.confirm(t("Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
   };
   const erase = async (from: Drag) => {
     const names = from.items.map((i) => baseName(i.path)).join(", ");
@@ -490,7 +511,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     if (!en.dir) return en.size > 0 ? formatBytes(en.size) : "";
     if (en.size > 0) return formatBytes(en.size);
     const s = sizes[keyOf(conn, en.path)];
-    if (s !== undefined) return <span title={s !== "loading" && s !== "error" ? t("{n} files", { n: s.files.toLocaleString(locale()) }) : undefined}>{sizeText(s)}</span>;
+    if (s !== undefined) return <span title={s !== "loading" && s !== "error" && s.files !== undefined ? t("{n} files", { n: s.files.toLocaleString(locale()) }) : undefined}>{sizeText(s)}</span>;
     return <button className="link size-calc" onClick={(e) => { e.stopPropagation(); measure(conn, en.path); }} title={t("Calculate folder size")}>{t("size")}</button>;
   };
 
@@ -542,9 +563,16 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const waiting = onScreen.filter((k) => sizes[k] === undefined);
   const measuring = Object.values(sizes).filter((s) => s === "loading").length;
   useEffect(() => { // two at a time, so a cloud is not flooded
+    const dirOf = (k: string) => (k.includes("/") ? k.slice(0, k.lastIndexOf("/")) : k.slice(0, k.indexOf("\u0000") + 1));
+    const drive = waiting.find((k) => connOf(k.split("\u0000")[0]!)?.kind === "gdrive_oauth" && !bulked.current.has(dirOf(k)));
+    if (drive) { measureAll(dirOf(drive), waiting.filter((k) => dirOf(k) === dirOf(drive))); return; }
     for (const k of waiting.slice(0, Math.max(0, 2 - measuring))) { const [c, p] = k.split("\u0000"); measure(c!, p!); }
   }, [waiting.join("\n"), measuring, measure]);
 
+  // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
+  const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
+  const [every, setEvery] = useState<"hour" | "night">("night");
+  useEffect(() => { if (!sel.paths.size) setMode("copy"); }, [sel]);
   if (conns === null) return <p className="muted">{t("Loading…")}</p>;
   if (conns.length === 0 && !can.manage(role)) return <section className="card"><h2>{t("Files")}</h2><p>{t("No clouds have been assigned to you yet. Ask your admin for access.")}</p></section>;
 
@@ -661,6 +689,32 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); }
   };
   const count = picked.length;
+  const canMove = !!from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "");
+  const moving = mode === "move" && canMove;
+  // A sync needs one folder to look into: everything ticked has to lie side by side
+  const canSync = !!from && ready && !pool && !also && from.items.every((i) => parentOf(i.path) === parentOf(from.items[0]!.path));
+  const syncing = mode === "sync" && canSync;
+  const syncNow = async () => {
+    if (!from || !to) return;
+    const first = from.items[0]!;
+    const one = from.items.length === 1 && first.dir ? first : null; // a single folder is synced as a folder
+    const base = pairName(`${from.items.length === 1 ? baseName(picked[0]) : from.conn} - ${to.conn}`);
+    let name = base;
+    for (let i = 2; pairs.some((p) => p.name === name); i++) name = `${base} ${i}`;
+    try {
+      await api.create({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parentOf(first.path),
+        destination_connection: to.conn, destination_folder: one && baseName(to.path) !== baseName(picked[0]) ? (to.path ? to.path + "/" : "") + baseName(picked[0]) : to.path,
+        only: one ? undefined : from.items.map((i) => i.path.slice(i.path.lastIndexOf("/") + 1)),
+        ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${tz} 0 0 * * *` }),
+        // Deleted at the source: to the destination's recycle bin, where it has
+        // one. Changed on both sides: the newer stays, the older beside it.
+        enabled: true, max_delete: -1, delete_missing: trashes.includes(connOf(to.conn)?.kind ?? ""), conflict_policy: "keep_both", mode: "mirror" });
+      setSel({ conn: from.conn, paths: new Set() });
+      await api.run(name); // the first copy does not wait for the schedule
+      setNews(t("Sync queued") + ". " + t("You can see it on the Syncs tab."));
+      loadPairs();
+    } catch (e) { onError(e); }
+  };
   const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
   const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read" && shareable.includes(c.kind); };
   return (
@@ -683,13 +737,14 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
           ) : (
             <>
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t(moving ? "Move: cut from here, put there." : syncing ? (trashes.includes(connOf(to?.conn ?? "")?.kind ?? "") ? "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin." : "Sync: copies now, then only what changes. Nothing is deleted.") : "Copy: stays here, also goes there.")}</>}</span>
               <span className="movebar-go">
-                {count > 0 && from && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
-                {from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && <button type="button" className="secondary" onClick={() => moveAway(from, targets)}>{t("Move instead")}</button>}
+                {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
+                {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
+                {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
                 {from && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "") && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (pool ? sendPooled(from, members) : send(from, targets))}>{count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : pool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>
             </>
           )}

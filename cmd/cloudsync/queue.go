@@ -427,6 +427,8 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 			ClientSecret: os.Getenv("CLOUDSYNC_DROPBOX_APP_SECRET")},
 		BoxCloud: connections.BoxApp{ClientID: os.Getenv("CLOUDSYNC_BOX_CLIENT_ID"),
 			ClientSecret: os.Getenv("CLOUDSYNC_BOX_CLIENT_SECRET")},
+		Yandex: connections.YandexApp{ClientID: os.Getenv("CLOUDSYNC_YANDEX_CLIENT_ID"),
+			ClientSecret: os.Getenv("CLOUDSYNC_YANDEX_CLIENT_SECRET")},
 		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT"),
 		AllowPrivateHosts: os.Getenv("CLOUDSYNC_ALLOW_PRIVATE_HOSTS") == "1"}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
@@ -434,6 +436,7 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		m.Google.RedirectURL = m.MS.RedirectURL
 		m.Dropbox.RedirectURL = m.MS.RedirectURL
 		m.BoxCloud.RedirectURL = m.MS.RedirectURL
+		m.Yandex.RedirectURL = m.MS.RedirectURL
 	}
 	return m, nil
 }

@@ -182,11 +182,14 @@ type Manager struct {
 	DriveURL                        string // default https://www.googleapis.com/drive/v3 (account lookup)
 	DropboxAuthURL, DropboxTokenURL string // defaults: Dropbox's OAuth endpoints (overridden in tests)
 	DropboxAPI                      string // default dropbox.DefaultAPI and DefaultContent (tests: one fake)
-	BoxAuthURL, BoxTokenURL         string // defaults: Box's OAuth endpoints (overridden in tests)
-	BoxAPI                          string // fake server base for tests ("" = Box)
-	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
-	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
-	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
+
+	Yandex                                   YandexApp // Yandex Disk sign-in; empty ClientID disables it
+	YandexAuthURL, YandexTokenURL, YandexAPI string    // overrides for tests
+	BoxAuthURL, BoxTokenURL                  string    // defaults: Box's OAuth endpoints (overridden in tests)
+	BoxAPI                                   string    // fake server base for tests ("" = Box)
+	S3Endpoint                               string    // file browser's S3 service URL ("" = AWS; tests use a fake)
+	GCSEndpoint                              string    // file browser's Cloud Storage URL ("" = Google)
+	KMSEndpoint                              string    // AWS KMS URL for tests ("" = AWS)
 	// AllowPrivateHosts lets FTP/SFTP/WebDAV/S3-compatible connections reach private networks
 	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
 	AllowPrivateHosts bool
@@ -481,6 +484,9 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 	case FTPLogin, SFTPLogin:
 		return m.openRemote(c, sec, u)
 	case WebDAVLogin:
+		if signedInYandex(c) {
+			return m.openFolderCloud(ctx, c, sec, u.Path)
+		}
 		return m.openWebDAV(c, sec, u)
 	case BoxOAuth:
 		if m.BoxCloud.ClientID == "" {

@@ -4,12 +4,13 @@ import { serviceOf, services } from "./services";
 
 // The clouds a visitor can pick on the home page. The first ones show their
 // logo at once, the rest open with "all clouds".
-export interface Brand { id: string; name: string; signIn?: "microsoft" | "google" | "dropbox" }
+export interface Brand { id: string; name: string; signIn?: "microsoft" | "google" | "google_photos" | "dropbox" }
 
 export const brands: Brand[] = [
   { id: "onedrive_oauth", name: "OneDrive", signIn: "microsoft" },
   { id: "gdrive_oauth", name: "Google Drive", signIn: "google" },
   { id: "dropbox_oauth", name: "Dropbox", signIn: "dropbox" },
+  { id: "gphotos_oauth", name: "Google Photos", signIn: "google_photos" }, // a source only
   ...["aws", "azure"].map((id) => services.find((s) => s.id === id)!),
   ...services.filter((s) => s.id !== "aws" && s.id !== "azure"),
 ].map(({ id, name, ...x }) => ({ id, name, signIn: "signIn" in x ? x.signIn as Brand["signIn"] : undefined }));

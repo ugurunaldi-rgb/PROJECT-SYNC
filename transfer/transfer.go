@@ -634,6 +634,11 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 		if err != nil {
 			return nil, fmt.Errorf("source %s: %w", it.Path, err)
 		}
+		// Google documents are copied as what they export to. A move leaves the
+		// originals (size unknown, see removeOriginal).
+		if e, ok := src.(interface{ ExportNative() }); ok {
+			e.ExportNative()
+		}
 		name := path.Base(strings.Trim(it.Path, "/"))
 		target := strings.Trim(path.Join(dstRel, name), "/")
 		if !it.Dir {
@@ -826,6 +831,9 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		var o provider.Object
 		if f.part != nil {
 			rc, o, err = f.src.Get(ctx, f.srcKey, &provider.Range{Offset: f.part.offset, Length: f.size})
+			if err == nil {
+				rc = readahead.Resume(ctx, f.src, f.srcKey, o.ETag, rc, f.part.offset, f.size)
+			}
 		} else {
 			rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
 		}

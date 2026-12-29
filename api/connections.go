@@ -105,7 +105,8 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
-		"google_sign_in": s.Conns.GoogleEnabled(), "dropbox_sign_in": s.Conns.DropboxEnabled(), "box_sign_in": s.Conns.BoxEnabled()})
+		"google_sign_in": s.Conns.GoogleEnabled(), "dropbox_sign_in": s.Conns.DropboxEnabled(), "box_sign_in": s.Conns.BoxEnabled(),
+		"yandex_sign_in": s.Conns.YandexEnabled()})
 }
 
 type connInput struct {
@@ -321,6 +322,12 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind = connections.DropboxOAuth
+	case "yandex":
+		if !s.Conns.YandexEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Yandex sign-in is not configured on the server")
+			return
+		}
+		kind = "yandex"
 	case "box":
 		if !s.Conns.BoxEnabled() {
 			fail(w, http.StatusServiceUnavailable, "Box sign-in is not configured on the server")
@@ -328,7 +335,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = connections.BoxOAuth
 	default:
-		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "google_photos", "dropbox" or "box"`)
+		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "google_photos", "dropbox", "box" or "yandex"`)
 		return
 	}
 	u, err := s.Conns.StartSignIn(r.Context(), kind, in.Name, actorOf(r))

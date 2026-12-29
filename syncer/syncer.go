@@ -61,6 +61,9 @@ type Plan struct {
 	Conflicts []Conflict
 	// tokens of skipped keys, adopted into the manifest after the run
 	adopt map[string]Record
+	// one-way KeepBoth runs: keys both sides changed
+	keep    bool
+	clashes []clash
 }
 
 type Record struct {
@@ -95,7 +98,8 @@ type Options struct {
 	// one run; 0 = no limit. The run then deletes nothing and returns
 	// ErrByteLimit; the next run continues with what is left.
 	MaxBytes int64
-	// ConflictPolicy resolves keys changed on both sides (RunBidirectional only).
+	// ConflictPolicy resolves keys changed on both sides. One-way runs know
+	// only KeepBoth, see oneWayKeep.
 	ConflictPolicy string
 }
 
@@ -243,14 +247,15 @@ func BuildPlan(ctx context.Context, src, dst provider.Provider, manifest map[str
 	}
 	sort.Strings(keys)
 
-	plan := Plan{adopt: map[string]Record{}}
+	plan := Plan{adopt: map[string]Record{}, keep: opts.ConflictPolicy == KeepBoth}
 	for _, k := range keys {
 		d, inDst := dstObjs[k]
 		plan.decide(srcObjs[k], d, inDst, manifest)
 	}
 	if opts.Delete {
 		for k := range dstObjs {
-			if _, ok := srcObjs[k]; !ok {
+			_, synced := manifest[k]
+			if _, ok := srcObjs[k]; !ok && (synced || !plan.keep) {
 				plan.Delete = append(plan.Delete, k)
 			}
 		}
@@ -266,6 +271,20 @@ func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]R
 	switch {
 	case !inDst:
 		plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonNew})
+	case plan.keep && known:
+		switch {
+		case rec.Src == s.ETag && rec.Dst == d.ETag:
+			plan.Skip = append(plan.Skip, k)
+		case rec.Dst == d.ETag:
+			plan.Copy = append(plan.Copy, Copy{Object: s, Reason: ReasonChanged})
+		case rec.Src == s.ETag || provider.SameContent(s, d): // the newer one is already there
+			plan.Skip = append(plan.Skip, k)
+			plan.adopt[k] = Record{Src: s.ETag, Dst: d.ETag, SrcID: s.ID}
+		default:
+			plan.clashes = append(plan.clashes, clash{s, d})
+		}
+	case plan.keep && !provider.SameContent(s, d):
+		plan.clashes = append(plan.clashes, clash{s, d})
 	case !known:
 		if provider.SameContent(s, d) { // never synced by us, but provably identical
 			plan.Skip = append(plan.Skip, k)
@@ -286,7 +305,7 @@ func (plan *Plan) decide(s, d provider.Object, inDst bool, manifest map[string]R
 // against the destination with Stat; deletes reported by ID only are mapped
 // to paths through the records' source ids.
 func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[string]Record, cs provider.ChangeSet, opts Options) (Plan, error) {
-	plan := Plan{adopt: map[string]Record{}}
+	plan := Plan{adopt: map[string]Record{}, keep: opts.ConflictPolicy == KeepBoth}
 	byID := map[string]string{}
 	for k, r := range manifest {
 		if r.SrcID != "" {
@@ -350,7 +369,8 @@ func BuildDeltaPlan(ctx context.Context, dst provider.Provider, manifest map[str
 	}
 	if opts.Delete {
 		for k := range deleted {
-			if !opts.hidden(k) {
+			_, synced := manifest[k]
+			if !opts.hidden(k) && (synced || !plan.keep) {
 				plan.Delete = append(plan.Delete, k)
 			}
 		}
@@ -543,6 +563,8 @@ func Run(ctx context.Context, src, dst provider.Provider, opts Options) (*Result
 	}
 
 	share := opts.Slots.PerRun(bigFiles)
+	oneWayKeep(ctx, share, src, dst, &plan, manifest, res, emit)
+	res.Plan = plan
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4

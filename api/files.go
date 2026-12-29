@@ -199,7 +199,8 @@ func (s *Server) space(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusBadGateway, err.Error())
 	default:
-		writeJSON(w, 200, map[string]any{"known": known, "used": sp.Used, "total": sp.Total})
+		writeJSON(w, 200, map[string]any{"known": known, "used": sp.Used, "total": sp.Total,
+			"files": sp.Files, "trash": sp.Trash, "other": sp.Other})
 	}
 }
 
@@ -229,6 +230,38 @@ func (s *Server) limits(w http.ResponseWriter, r *http.Request) {
 			l.Free, l.FreeKnown = 0, false
 		}
 		writeJSON(w, 200, l)
+	}
+}
+
+// sizes adds up every folder under a path at once, where the cloud allows it;
+// known is false where each folder has to be asked for by itself.
+func (s *Server) sizes(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	name, p := r.PathValue("name"), r.URL.Query().Get("path")
+	a, ok, err := s.right(r, name)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if ok && p == "" {
+		p = a.Root
+	}
+	if !ok || !within(a.Root, p) {
+		fail(w, http.StatusForbidden, errNoAccess.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sizeTimeout)
+	defer cancel()
+	sizes, known, err := s.Conns.FolderSizes(ctx, name, p)
+	switch {
+	case errors.Is(err, pgstate.ErrConnNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		writeJSON(w, 200, map[string]any{"known": known, "sizes": sizes})
 	}
 }
 

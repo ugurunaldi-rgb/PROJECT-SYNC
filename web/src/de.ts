@@ -861,6 +861,18 @@ const de: Record<keyof typeof tr, string> = {
   "Back up a folder of this computer": "Einen Ordner dieses Computers sichern",
   "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Neue und geänderte Dateien werden gesendet; nichts wird gelöscht. Es läuft, solange diese Seite offen ist, jedes Mal, wenn Sie den Ordner wählen.",
   "Choose a folder and back it up": "Ordner wählen und sichern",
+  "Copy: stays here, also goes there.": "Kopieren: bleibt hier und geht auch dorthin.",
+  "Move: cut from here, put there.": "Verschieben: wird hier ausgeschnitten und dort eingefügt.",
+  "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Jede Datei verlässt {name} erst, wenn sie angekommen ist. Sie landet dort im Papierkorb.",
+  "Every day at 00:00": "Täglich um 00:00",
+  "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.": "Synchronisieren: kopiert jetzt, danach nur Änderungen. Was du in der Quelle löschst, kommt in den Papierkorb des Ziels.",
+  "Sync: copies now, then only what changes. Nothing is deleted.": "Synchronisieren: kopiert jetzt, danach nur Änderungen. Nichts wird gelöscht.",
+  "You can see it on the Syncs tab.": "Du findest es im Tab „Synchronisierungen“.",
+  "No changes": "Keine Änderungen",
+  "Sync {name}": "{name} synchronisieren",
+  "Sync {n} items": "{n} Elemente synchronisieren",
+  "Synchronize": "Synchronisieren",
+  "Files {files} · Recycle bin {trash} · Gmail and Photos {other}": "Dateien {files} · Papierkorb {trash} · Gmail und Fotos {other}",
 };
 
 export default de;

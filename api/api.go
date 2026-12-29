@@ -312,6 +312,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/connections/{name}/thumb", s.need(auth.Read, s.thumb))
 	api.Handle("GET /api/v1/connections/{name}/space", s.need(auth.Read, s.space))
 	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
+	api.Handle("GET /api/v1/connections/{name}/sizes", s.need(auth.Read, s.sizes))
 	api.Handle("GET /api/v1/connections/{name}/limits", s.need(auth.Read, s.limits))
 	api.Handle("GET /api/v1/search", s.need(auth.Read, s.search))
 	api.Handle("GET /api/v1/duplicates", s.need(auth.Read, s.duplicates))

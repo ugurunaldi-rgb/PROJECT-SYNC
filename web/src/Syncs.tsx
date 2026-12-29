@@ -10,9 +10,11 @@ import { locale, t, tServer, type Key } from "./i18n";
 
 // Customer "Syncs": pick two folders, a frequency and a direction.
 const every: [string, Key][] = [["e:0", "Manual only"], ["e:3600", "Every hour"], ["e:21600", "Every 6 hours"], ["e:86400", "Every day"],
-  ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["c:0 2 1 * *", "1st of each month at 2:00 AM"], ["e:604800", "Every week"]];
+  ["c:0 0 * * *", "Every day at 00:00"], ["c:0 2 * * *", "Nightly at 2:00 AM"], ["c:0 2 * * 1", "Mondays at 2:00 AM"], ["c:0 2 1 * *", "1st of each month at 2:00 AM"], ["e:604800", "Every week"]];
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const stripTZ = (c: string) => c.replace(/^CRON_TZ=\S+\s+/, "");
+// The last run is newer than the last one that moved anything: nothing had changed.
+const unchanged = (p: Pair) => p.last_status === "ok" && !!p.last_synced_at && (!p.last_transfer || Date.parse(p.last_synced_at) - Date.parse(p.last_transfer.at) > 60_000);
 const everyLabel = (p: Pair) => {
   const known = every.find(([v]) => v === (p.cron ? "c:" + stripTZ(p.cron) : "e:" + p.every_seconds));
   if (known) return t(known[1]);
@@ -117,7 +119,7 @@ export default function Syncs({ role, onError }: { role: Role; onError: (e: unkn
                 <div>
                   <strong>{p.name}</strong> {status(p)}
                   <div className="muted small">{p.source_connection ?? p.source} → {p.destination_connection ?? p.destination} · {p.mode === "bisync" ? t("two-way") : t("one-way")} · {p.enabled ? everyLabel(p) : t("paused")}
-                    {p.last_synced_at && " · " + t("last: {time}", { time: new Date(p.last_synced_at).toLocaleString(locale()) })}</div>
+                    {p.last_synced_at && " · " + t("last: {time}", { time: new Date(p.last_synced_at).toLocaleString(locale()) }) + (unchanged(p) ? " · " + t("No changes") : "")}</div>
                   {p.last_status === "error" && p.last_error && <div className="err-short" title={p.last_error}>{tServer(p.last_error)}</div>}
                 </div>
                 {operate && (
