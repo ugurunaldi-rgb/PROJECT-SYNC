@@ -205,6 +205,6 @@ html:has(.home) { scroll-padding-top: 76px; }
 .tile > .under { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 600; color: #fff; }
 .social { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px var(--gutter); background: var(--night); color: #fff; }
 .social h2 { margin: 0; }
-.social-banner { width: min(100%, 720px); height: auto; border-radius: 16px; }
+.social-banner { width: min(100%, 720px); height: auto; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.22); }
 .social ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .social li a { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 12px; background: #fff; color: var(--night); font-weight: 600; text-decoration: none; }
