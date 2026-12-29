@@ -208,11 +208,13 @@ const tr: Record<string, string> = {
   "Move {0} items": "{0} öğeyi taşı",
   "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Her dosya {0} bulutundan ancak vardıktan sonra silinir; oranın çöp kutusuna gider.",
   "Every day at 00:00": "Her gün 00:00'da",
+  "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.": "Senkronize et: şimdi kopyalar, sonra yalnız değişenleri. Kaynakta sildiğiniz, hedefin çöp kutusuna gider.",
   "Sync: copies now, then only what changes. Nothing is deleted.": "Senkronize et: şimdi kopyalar, sonra yalnız değişenleri. Hiçbir şey silinmez.",
   "You can see it on the Syncs tab.": "Senkron sekmesinde görebilirsin.",
   "No changes": "Değişiklik yok",
   "Sync {0}": "Senkronize et: {0}",
   "Sync {0} items": "{0} öğeyi senkronize et",
   "Synchronize": "Senkronize et",
+  "Files {0} · Recycle bin {1} · Gmail and Photos {2}": "Dosyalar {0} · Çöp kutusu {1} · Gmail ve Fotoğraflar {2}",
 };
 export default tr;

@@ -356,7 +356,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         destination_connection: to.conn, destination_folder: one && to.path.split("/").pop() !== one.name ? [to.path, one.name].filter(Boolean).join("/") : to.path,
         only: one ? undefined : picked.map((e) => e.path.slice(e.path.lastIndexOf("/") + 1)),
         ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 0 * * *` }),
-        enabled: true, max_delete: -1, delete_missing: false, mode: "mirror" });
+        // Deleted at the source: to the destination's recycle bin, where it has
+        // one. Changed on both sides: the newer stays, the older beside it.
+        enabled: true, max_delete: -1, delete_missing: !!dst?.trash, conflict_policy: "keep_both", mode: "mirror" });
       setTicked(new Map());
       await api.runPair(name); // the first copy does not wait for the schedule
       Alert.alert(tx("Sync queued"), tx("You can see it on the Syncs tab."));
@@ -713,7 +715,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </Pressable>
           ) : <Button kind="secondary" title={tx("Choose a cloud")} onPress={onConnect} />}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>{tx("Connect a second cloud to copy files there.")}</Text></Pressable>
-            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : syncing ? tx("Sync: copies now, then only what changes. Nothing is deleted.") : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
+            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : syncing ? (dst?.trash ? tx("Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.") : tx("Sync: copies now, then only what changes. Nothing is deleted.")) : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
           {count > 0 && (canMove || canSync) && (
             <View style={[ui.row, { gap: 8, flexWrap: "wrap" }]}>
               {([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => <Button key={v} small kind={(moving ? "move" : syncing ? "sync" : "copy") === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setMode(v)} />)}

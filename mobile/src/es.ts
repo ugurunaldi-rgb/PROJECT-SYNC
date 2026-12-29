@@ -547,11 +547,13 @@ const es: Record<string, string> = {
   "Move {0} items": "Mover {0} elementos",
   "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Cada archivo sale de {0} solo cuando ha llegado. Va a la papelera de allí.",
   "Every day at 00:00": "Cada día a las 00:00",
+  "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.": "Sincronizar: copia ahora y después solo lo que cambie. Lo que borres en la fuente va a la papelera del destino.",
   "Sync: copies now, then only what changes. Nothing is deleted.": "Sincronizar: copia ahora y después solo lo que cambie. No se borra nada.",
   "You can see it on the Syncs tab.": "Puedes verlo en la pestaña de sincronizaciones.",
   "No changes": "Sin cambios",
   "Sync {0}": "Sincronizar {0}",
   "Sync {0} items": "Sincronizar {0} elementos",
   "Synchronize": "Sincronizar",
+  "Files {0} · Recycle bin {1} · Gmail and Photos {2}": "Archivos {0} · Papelera {1} · Gmail y Fotos {2}",
 };
 export default es;

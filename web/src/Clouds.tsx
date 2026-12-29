@@ -10,16 +10,17 @@ import StorageForm from "./StorageForm";
 import { t } from "./i18n";
 
 // Customer-facing "My clouds": connect a cloud by signing in, see health, reconnect.
-const providers: { id: "microsoft" | "google" | "dropbox" | "box"; label: string; color: string; base: string }[] = [
+const providers: { id: "microsoft" | "google" | "dropbox" | "box" | "yandex"; label: string; color: string; base: string }[] = [
   { id: "microsoft", label: "Microsoft OneDrive", color: "#0078d4", base: "OneDrive" },
   { id: "google", label: "Google Drive", color: "#1fa463", base: "Google Drive" },
   { id: "dropbox", label: "Dropbox", color: "#0061ff", base: "Dropbox" },
   { id: "box", label: "Box", color: "#0061d5", base: "Box" },
+  { id: "yandex", label: "Yandex Disk", color: "#e03e2f", base: "Yandex Disk" },
 ];
 
 export default function Clouds({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const [list, setList] = useState<Connection[] | null>(null);
-  const [enabled, setEnabled] = useState({ microsoft: false, google: false, dropbox: false, box: false });
+  const [enabled, setEnabled] = useState({ microsoft: false, google: false, dropbox: false, box: false, yandex: false });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [spaces, setSpaces] = useState<Record<string, string>>({});
@@ -27,7 +28,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
   const { askTerms, termsDialog } = useCloudTerms(onError);
   const load = useCallback(() => api.connections().then((r) => {
     setList(r.connections.filter((c) => browsable(c.kind) || c.kind === "onedrive_app"));
-    setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in, box: !!r.box_sign_in });
+    setEnabled({ microsoft: r.microsoft_sign_in, google: r.google_sign_in, dropbox: !!r.dropbox_sign_in, box: !!r.box_sign_in, yandex: !!r.yandex_sign_in });
   }, onError), [onError]);
   useLive(["connections"], load);
   useEffect(() => {
@@ -43,7 +44,8 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     for (const name of names ? names.split("\n") : []) {
       api.space(name).then((r) => {
         if (!r.known) return;
-        setSpaces((x) => ({ ...x, [name]: r.total ? t("{used} used of {total}", { used: formatBytes(r.used ?? 0), total: formatBytes(r.total) }) : t("{used} used", { used: formatBytes(r.used ?? 0) }) }));
+        const made = r.files || r.other ? " (" + t("Files {files} · Recycle bin {trash} · Gmail and Photos {other}", { files: formatBytes(r.files ?? 0), trash: formatBytes(r.trash ?? 0), other: formatBytes(r.other ?? 0) }) + ")" : "";
+        setSpaces((x) => ({ ...x, [name]: (r.total ? t("{used} used of {total}", { used: formatBytes(r.used ?? 0), total: formatBytes(r.total) }) : t("{used} used", { used: formatBytes(r.used ?? 0) })) + made }));
       }, () => undefined);
     }
   }, [names]);
@@ -111,8 +113,8 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
                     <button type="button" className="secondary" disabled={i === 0} aria-label={t("Move {name} left", { name: c.name })} onClick={() => move(all.map((x) => x.name), c.name, -1)}>←</button>
                     <button type="button" className="secondary" disabled={i === all.length - 1} aria-label={t("Move {name} right", { name: c.name })} onClick={() => move(all.map((x) => x.name), c.name, 1)}>→</button>
                   </span>}
-                  {operate && c.kind in signInKind && <button className="secondary" onClick={() => reconnect(c)}>{t("Reconnect")}</button>}
-                  {operate && !(c.kind in signInKind) && checkable(c) && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>{t("Test")}</button>}
+                  {operate && (c.kind in signInKind || c.meta.signin) && <button className="secondary" onClick={() => reconnect(c)}>{t("Reconnect")}</button>}
+                  {operate && !(c.kind in signInKind || c.meta.signin) && checkable(c) && <button className="secondary" onClick={() => api.checkConnection(c.name).then(() => load(), onError)}>{t("Test")}</button>}
                   {can.manage(role) && c.used_by.length === 0 && <button className="danger" onClick={() => remove(c)}>{t("Remove")}</button>}
                 </div>
               </div>

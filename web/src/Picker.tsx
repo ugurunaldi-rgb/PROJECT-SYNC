@@ -13,13 +13,15 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
   const choose = (side: Side, id: string) => {
     const other: Side = side === "from" ? "to" : "from";
     // Picking the other side's cloud swaps them.
-    setPick((p) => (p[other] === id ? { from: p.to, to: p.from } : { ...p, [side]: id }));
+    // Google Photos is only a source: it never ends up on the right.
+    setPick((p) => (p[other] === id && p.from !== "gphotos_oauth" ? { from: p.to, to: p.from } : { ...p, [side]: id }));
     setAll(null);
   };
   const start = link(signedIn ? "/app" : "/signup");
   const half = (side: Side) => {
     const open = all === side;
-    const list = open ? brands : brands.slice(0, shownFirst);
+    const clouds = side === "from" ? brands : brands.filter((b) => b.id !== "gphotos_oauth");
+    const list = open ? clouds : clouds.slice(0, shownFirst);
     const id = pick[side];
     return (
       <section className={"shore " + side} aria-label={t[side]}>
@@ -29,7 +31,7 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
           {list.map((b) => (
             <button key={b.id} type="button" className="tile" aria-pressed={b.id === id} aria-label={b.name} title={b.name} onClick={() => choose(side, b.id)}><BrandLogo id={b.id} />{open && <span>{b.name}</span>}</button>
           ))}
-          <button type="button" className="tile more" aria-expanded={open} onClick={() => setAll(open ? null : side)}>{open ? t.less : t.more(brands.length - shownFirst)}</button>
+          <button type="button" className="tile more" aria-expanded={open} onClick={() => setAll(open ? null : side)}>{open ? t.less : t.more(clouds.length - shownFirst)}</button>
         </div>
       </section>
     );
