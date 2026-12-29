@@ -218,9 +218,9 @@ export function DirectionInfo({ two }: { two: boolean }) {
   const lines = two ? [
     "Both folders are kept the same.",
     "A file you add or change on either side is copied to the other.",
-    "A file you delete on one side is deleted on the other side too.",
+    "A file missing on one side is copied from the other side.",
     "If the same file was changed on both sides, both versions are kept.",
-    "If an unusually large number of files would be deleted, the sync stops and asks you first.",
+    "Nothing is deleted: to remove a file, delete it on both sides.",
     "Example: one work folder used from two clouds.",
   ] : [
     "Files go one way only: from the source to the destination.",
