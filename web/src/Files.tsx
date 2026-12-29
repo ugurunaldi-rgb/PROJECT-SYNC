@@ -422,7 +422,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     setClash({ from, targets, names, options, each: Object.fromEntries(names.map((n) => [n, "new" as Choice])) });
   };
   const moveAway = (from: Drag, targets: Loc[]) => {
-    if (window.confirm(t("Move {n} items? After each copy arrives, the original goes to the recycle bin of {name}.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
+    if (window.confirm(t("Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
   };
   const erase = async (from: Drag) => {
     const names = from.items.map((i) => baseName(i.path)).join(", ");
@@ -545,6 +545,9 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     for (const k of waiting.slice(0, Math.max(0, 2 - measuring))) { const [c, p] = k.split("\u0000"); measure(c!, p!); }
   }, [waiting.join("\n"), measuring, measure]);
 
+  // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
+  const [moveMode, setMoveMode] = useState(false);
+  useEffect(() => { if (!sel.paths.size) setMoveMode(false); }, [sel]);
   if (conns === null) return <p className="muted">{t("Loading…")}</p>;
   if (conns.length === 0 && !can.manage(role)) return <section className="card"><h2>{t("Files")}</h2><p>{t("No clouds have been assigned to you yet. Ask your admin for access.")}</p></section>;
 
@@ -661,6 +664,8 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); }
   };
   const count = picked.length;
+  const canMove = !!from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "");
+  const moving = moveMode && canMove;
   const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
   const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read" && shareable.includes(c.kind); };
   return (
@@ -683,13 +688,13 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
           ) : (
             <>
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t(moving ? "Move: cut from here, put there." : "Copy: stays here, also goes there.")}</>}</span>
               <span className="movebar-go">
                 {count > 0 && from && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
-                {from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && <button type="button" className="secondary" onClick={() => moveAway(from, targets)}>{t("Move instead")}</button>}
+                {count > 0 && canMove && <span role="group">{[false, true].map((m) => <button key={String(m)} type="button" className={moving === m ? "" : "secondary"} aria-pressed={moving === m} onClick={() => setMoveMode(m)}>{m ? t("Move") : t("Copy")}</button>)}</span>}
                 {from && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "") && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (pool ? sendPooled(from, members) : send(from, targets))}>{count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (moving ? moveAway(from, targets) : pool ? sendPooled(from, members) : send(from, targets))}>{moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>
             </>
           )}

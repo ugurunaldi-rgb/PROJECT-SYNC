@@ -541,5 +541,10 @@ const de: Record<string, string> = {
   "Back up": "Sichern",
   "These look like one file seen through two connections, so nothing was deleted.": "Das scheint eine Datei über zwei Verbindungen zu sein, nichts wurde gelöscht.",
   "The two files are not the same, so nothing was deleted.": "Die beiden Dateien sind nicht gleich, nichts wurde gelöscht.",
+  "Copy: stays here, also goes there.": "Kopieren: bleibt hier und geht auch dorthin.",
+  "Move: cut from here, put there.": "Verschieben: wird hier ausgeschnitten und dort eingefügt.",
+  "Move {0}": "{0} verschieben",
+  "Move {0} items": "{0} Elemente verschieben",
+  "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Jede Datei verlässt {0} erst, wenn sie angekommen ist. Sie landet dort im Papierkorb.",
 };
 export default de;

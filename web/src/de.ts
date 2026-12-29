@@ -861,6 +861,9 @@ const de: Record<keyof typeof tr, string> = {
   "Back up a folder of this computer": "Einen Ordner dieses Computers sichern",
   "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Neue und geänderte Dateien werden gesendet; nichts wird gelöscht. Es läuft, solange diese Seite offen ist, jedes Mal, wenn Sie den Ordner wählen.",
   "Choose a folder and back it up": "Ordner wählen und sichern",
+  "Copy: stays here, also goes there.": "Kopieren: bleibt hier und geht auch dorthin.",
+  "Move: cut from here, put there.": "Verschieben: wird hier ausgeschnitten und dort eingefügt.",
+  "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Jede Datei verlässt {name} erst, wenn sie angekommen ist. Sie landet dort im Papierkorb.",
 };
 
 export default de;

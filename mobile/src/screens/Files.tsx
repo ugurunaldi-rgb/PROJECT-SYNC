@@ -335,6 +335,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   useEffect(() => { api.me().then((m) => setMailChosen(!!m.mail_tell), () => undefined); }, []);
   // 38: names already taken at the destination are asked about, when the
   // server can do what is chosen.
+  // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
+  const [moveMode, setMoveMode] = useState(false);
+  const canMove = !!cur?.trash && cur.access !== "read" && ready && !also && !pool;
+  const moving = moveMode && canMove;
+  useEffect(() => { if (!picked.length) setMoveMode(false); }, [picked.length]);
   const move = async (options: TransferOptions = {}) => {
     if (!to || !take()) return;
     await start(options);
@@ -386,7 +391,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     if (!alive.current) return Alert.alert(tx("Nothing has been copied yet."), tx("Some of these names are already at the destination. Tick them and press Copy again to choose what to do."));
     setClash({ names: [...taken], options });
   };
-  const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("After each copy arrives, the original goes to the recycle bin of {0}. Skipped files, Google documents and empty folders stay where they are.", [from.conn]), [
+  const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("Each file leaves {0} only after it has arrived. It goes to the recycle bin there.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
   ]);
   const erase = () => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, from.conn]),
@@ -664,7 +669,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={(count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -685,7 +690,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </Pressable>
           ) : <Button kind="secondary" title={tx("Choose a cloud")} onPress={onConnect} />}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>{tx("Connect a second cloud to copy files there.")}</Text></Pressable>
-            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? tx("The originals stay where they are.") : tx("Choose another folder to put them in.")}</Text>}
+            : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
+          {count > 0 && canMove && (
+            <View style={[ui.row, { gap: 8 }]}>
+              {[false, true].map((m) => <Button key={String(m)} small kind={moving === m ? "primary" : "secondary"} title={m ? tx("Move") : tx("Copy")} onPress={() => setMoveMode(m)} />)}
+            </View>
+          )}
           {also ? (
             <View style={ui.row}>
               <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setChoosing("also")}><Text style={st.small} numberOfLines={1}>{tx("Also to {0}", [[also.conn, ...also.path.split("/")].filter(Boolean).join(" › ")])}</Text></Pressable>
@@ -695,7 +705,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               {<Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
-              {cur?.trash && cur.access !== "read" && ready && !also && <Pressable accessibilityRole="button" hitSlop={8} onPress={moveAway}><Text style={[st.small, st.under]}>{tx("Move instead")}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}

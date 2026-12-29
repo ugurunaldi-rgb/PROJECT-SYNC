@@ -202,5 +202,10 @@ const tr: Record<string, string> = {
   "Back up": "Yedekle",
   "These look like one file seen through two connections, so nothing was deleted.": "Bunlar iki bağlantıdan görünen tek bir dosyaya benziyor, hiçbir şey silinmedi.",
   "The two files are not the same, so nothing was deleted.": "İki dosya aynı değil, hiçbir şey silinmedi.",
+  "Copy: stays here, also goes there.": "Kopyala: burada kalır, oraya da gider.",
+  "Move: cut from here, put there.": "Taşı: buradan keser, oraya koyar.",
+  "Move {0}": "Taşı: {0}",
+  "Move {0} items": "{0} öğeyi taşı",
+  "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Her dosya {0} bulutundan ancak vardıktan sonra silinir; oranın çöp kutusuna gider.",
 };
 export default tr;

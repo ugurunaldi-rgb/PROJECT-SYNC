@@ -912,4 +912,7 @@ export default {
   "Back up a folder of this computer": "Bu bilgisayardan bir klasörü yedekle",
   "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Yeni ve değişen dosyalar gönderilir; hiçbir şey silinmez. Klasörü her seçtiğinizde, bu sayfa açıkken çalışır.",
   "Choose a folder and back it up": "Klasör seç ve yedekle",
+  "Copy: stays here, also goes there.": "Kopyala: burada kalır, oraya da gider.",
+  "Move: cut from here, put there.": "Taşı: buradan keser, oraya koyar.",
+  "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Her dosya {name} bulutundan ancak vardıktan sonra silinir; oranın çöp kutusuna gider.",
 } as const;

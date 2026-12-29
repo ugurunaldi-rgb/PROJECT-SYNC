@@ -541,5 +541,10 @@ const es: Record<string, string> = {
   "Back up": "Copiar",
   "These look like one file seen through two connections, so nothing was deleted.": "Parecen un solo archivo visto por dos conexiones; no se borró nada.",
   "The two files are not the same, so nothing was deleted.": "Los dos archivos no son iguales; no se borró nada.",
+  "Copy: stays here, also goes there.": "Copiar: se queda aquí y también va allí.",
+  "Move: cut from here, put there.": "Mover: se corta de aquí y se pone allí.",
+  "Move {0}": "Mover {0}",
+  "Move {0} items": "Mover {0} elementos",
+  "Each file leaves {0} only after it has arrived. It goes to the recycle bin there.": "Cada archivo sale de {0} solo cuando ha llegado. Va a la papelera de allí.",
 };
 export default es;

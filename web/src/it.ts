@@ -861,6 +861,9 @@ const it: Record<keyof typeof tr, string> = {
   "Back up a folder of this computer": "Backup di una cartella di questo computer",
   "New and changed files are sent; nothing is deleted. It runs while this page is open, each time you choose the folder.": "Vengono inviati i file nuovi e modificati; non si elimina nulla. Funziona con questa pagina aperta, ogni volta che scegli la cartella.",
   "Choose a folder and back it up": "Scegli una cartella e fai il backup",
+  "Copy: stays here, also goes there.": "Copia: resta qui e va anche lì.",
+  "Move: cut from here, put there.": "Sposta: si taglia da qui e si mette lì.",
+  "Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.": "Ogni file lascia {name} solo dopo essere arrivato. Va nel cestino di lì.",
 };
 
 export default it;
