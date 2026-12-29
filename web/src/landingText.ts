@@ -23,6 +23,7 @@ const en = {
   how: {
     h2: "Your files pass through. They never stay.",
     p: "FlingSync is the connection between your clouds, not another place to keep files.",
+    video: "Watch how it works (1 minute, with sound)",
     steps: [
       ["Connect", "Sign in on Microsoft's, Google's or Dropbox's own page. We never see that password, and you can withdraw access at any time."],
       ["Stream", "Each file is read from the source and written to the destination in one pass, through memory. No copy is saved on our servers."],
@@ -30,11 +31,30 @@ const en = {
       ["Record", "We keep the file name, size and time, so the next run can skip what has not changed. Never the content."],
     ],
   },
+  get: {
+    h2: "Get the app", android: "Download for Android",
+    note: "Test version. Your phone will ask you to allow the install. No iPhone app yet: use the site.",
+  },
   promise: {
     h2: "Our promise to early members",
     p: "It is free today, up to 50 GB a month, with every feature open. If paid plans come later, we tell you beforehand, nothing is charged by itself, and the first members keep a discount for life.",
   },
-  routes: "Popular routes between clouds",
+  demo: {
+    label: "Try it: send a file from one cloud to another", file: "Contract.pdf",
+    hint: "Try it: drag the file onto a cloud, or tap a cloud.",
+    send: (to: string) => `Send Contract.pdf to ${to}`, source: (name: string) => `${name}, where Contract.pdf is stored`,
+    running: (to: string) => `Copying to ${to}`, done: (to: string) => `Copied to ${to} and verified`,
+  },
+  show: {
+    h2: "Move files between clouds without downloading them",
+    p: "Connect OneDrive, Google Drive, Dropbox, Amazon S3 and others. Send a folder from one to another, or keep the two in step.",
+  },
+  night: {
+    h2: "Syncs that run while you sleep",
+    p: "Pair two folders and pick a schedule. After the first run only the changes are copied, so a nightly sync of a large folder stays quick.",
+  },
+  end: "Connect two clouds and send your first file",
+  routes: "Popular cloud pairs",
   faq: {
     h2: "Questions people ask first",
     items: [
@@ -67,6 +87,7 @@ const tr: LandingText = {
   how: {
     h2: "Dosyalarınız buradan geçer, burada kalmaz.",
     p: "FlingSync bulutlarınız arasındaki bağlantıdır; dosya saklanan yeni bir yer değildir.",
+    video: "Nasıl çalıştığını izleyin (1 dakika, İngilizce anlatım)",
     steps: [
       ["Bağlayın", "Microsoft, Google ya da Dropbox'ın kendi sayfasında oturum açın. Parolanızı görmeyiz, izni istediğiniz an geri alabilirsiniz."],
       ["Aktarın", "Her dosya kaynaktan okunup tek geçişte, bellek üzerinden hedefe yazılır. Sunucularımıza kopya kaydedilmez."],
@@ -74,11 +95,30 @@ const tr: LandingText = {
       ["Kaydedin", "Sonraki çalışmada değişmeyenleri atlamak için dosya adını, boyutunu ve zamanını tutarız. İçeriği asla."],
     ],
   },
+  get: {
+    h2: "Uygulamayı indirin", android: "Android için indir",
+    note: "Test sürümü. Telefonunuz kurulum için izin isteyecek. iPhone uygulaması henüz yok; siteyi kullanın.",
+  },
   promise: {
     h2: "İlk üyelere sözümüz",
     p: "Bugün ücretsiz: ayda 50 GB'a kadar, bütün özellikler açık. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz ve ilk üyeler ömür boyu indirimli kalır.",
   },
-  routes: "Bulutlar arasında en çok kullanılan yönler",
+  demo: {
+    label: "Deneyin: bir dosyayı başka bir buluta gönderin", file: "Sözleşme.pdf",
+    hint: "Deneyin: dosyayı bir buluta sürükleyin ya da buluta dokunun.",
+    send: (to) => `Sözleşme.pdf dosyasını gönder: ${to}`, source: (name) => `${name}, Sözleşme.pdf burada duruyor`,
+    running: (to) => `Kopyalanıyor: ${to}`, done: (to) => `Kopyalandı ve doğrulandı: ${to}`,
+  },
+  show: {
+    h2: "Dosyalarınızı indirmeden buluttan buluta taşıyın",
+    p: "OneDrive, Google Drive, Dropbox, Amazon S3 ve diğerlerini bağlayın. Bir klasörü birinden öbürüne gönderin ya da ikisini eşit tutun.",
+  },
+  night: {
+    h2: "Siz uyurken çalışan senkronlar",
+    p: "İki klasörü eşleştirin, sıklığı seçin. İlk çalışmadan sonra yalnızca değişenler kopyalanır; büyük bir klasörün gece senkronu bile kısa sürer.",
+  },
+  end: "İki bulutu bağlayın, ilk dosyanızı gönderin",
+  routes: "En çok kullanılan bulut çiftleri",
   faq: {
     h2: "Sık sorulanlar",
     items: [
@@ -109,6 +149,7 @@ const es: LandingText = {
   how: {
     h2: "Tus archivos pasan. Nunca se quedan.",
     p: "FlingSync es la conexión entre tus nubes, no otro sitio donde guardar archivos.",
+    video: "Mira cómo funciona (1 minuto, audio en inglés)",
     steps: [
       ["Conecta", "Inicia sesión en la página de Microsoft, Google o Dropbox. Nunca vemos esa contraseña y puedes retirar el acceso cuando quieras."],
       ["Transfiere", "Cada archivo se lee del origen y se escribe en el destino de una sola pasada, por la memoria. No se guarda copia en nuestros servidores."],
@@ -116,11 +157,30 @@ const es: LandingText = {
       ["Registra", "Guardamos nombre, tamaño y hora para que la próxima vez se salte lo que no ha cambiado. Nunca el contenido."],
     ],
   },
+  get: {
+    h2: "Descarga la aplicación", android: "Descargar para Android",
+    note: "Versión de prueba. Tu teléfono pedirá permiso para instalarla. Aún no hay app para iPhone: usa la web.",
+  },
   promise: {
     h2: "Nuestra promesa a los primeros usuarios",
     p: "Hoy es gratis, hasta 50 GB al mes, con todas las funciones. Si más adelante hay planes de pago, te avisamos antes, no se cobra nada automáticamente y los primeros usuarios conservan un descuento de por vida.",
   },
-  routes: "Rutas populares entre nubes",
+  demo: {
+    label: "Pruébalo: envía un archivo de una nube a otra", file: "Contrato.pdf",
+    hint: "Pruébalo: arrastra el archivo a una nube o toca una nube.",
+    send: (to) => `Enviar Contrato.pdf a ${to}`, source: (name) => `${name}, donde está Contrato.pdf`,
+    running: (to) => `Copiando a ${to}`, done: (to) => `Copiado a ${to} y verificado`,
+  },
+  show: {
+    h2: "Mueve archivos entre nubes sin descargarlos",
+    p: "Conecta OneDrive, Google Drive, Dropbox, Amazon S3 y otras. Envía una carpeta de una a otra o mantén ambas iguales.",
+  },
+  night: {
+    h2: "Sincronizaciones que trabajan mientras duermes",
+    p: "Une dos carpetas y elige el horario. Tras la primera vez solo se copian los cambios, así que la sincronización nocturna de una carpeta grande sigue siendo rápida.",
+  },
+  end: "Conecta dos nubes y envía tu primer archivo",
+  routes: "Parejas de nubes populares",
   faq: {
     h2: "Lo primero que se pregunta",
     items: [
@@ -151,6 +211,7 @@ const it: LandingText = {
   how: {
     h2: "I tuoi file passano. Non restano mai.",
     p: "FlingSync è il collegamento tra i tuoi cloud, non un altro posto dove conservare file.",
+    video: "Guarda come funziona (1 minuto, audio in inglese)",
     steps: [
       ["Collega", "Accedi sulla pagina di Microsoft, Google o Dropbox. Quella password non la vediamo mai e puoi revocare l'accesso quando vuoi."],
       ["Trasferisci", "Ogni file viene letto dall'origine e scritto nella destinazione in un solo passaggio, in memoria. Nessuna copia resta sui nostri server."],
@@ -158,11 +219,30 @@ const it: LandingText = {
       ["Registra", "Teniamo nome, dimensione e orario del file, così la volta dopo si salta ciò che non è cambiato. Mai il contenuto."],
     ],
   },
+  get: {
+    h2: "Scarica l'app", android: "Scarica per Android",
+    note: "Versione di prova. Il telefono chiederà il permesso di installarla. Non c'è ancora l'app per iPhone: usa il sito.",
+  },
   promise: {
     h2: "La nostra promessa ai primi iscritti",
     p: "Oggi è gratis, fino a 50 GB al mese, con tutte le funzioni. Se in futuro arriveranno piani a pagamento, te lo diciamo prima, nulla viene addebitato da solo e i primi iscritti mantengono uno sconto a vita.",
   },
-  routes: "Percorsi più usati tra cloud",
+  demo: {
+    label: "Prova: invia un file da un cloud a un altro", file: "Contratto.pdf",
+    hint: "Prova: trascina il file su un cloud o tocca un cloud.",
+    send: (to) => `Invia Contratto.pdf a ${to}`, source: (name) => `${name}, dove si trova Contratto.pdf`,
+    running: (to) => `Copia su ${to} in corso`, done: (to) => `Copiato su ${to} e verificato`,
+  },
+  show: {
+    h2: "Sposta file tra cloud senza scaricarli",
+    p: "Collega OneDrive, Google Drive, Dropbox, Amazon S3 e altri. Invia una cartella da uno all'altro o tienile allineate.",
+  },
+  night: {
+    h2: "Sincronizzazioni che lavorano mentre dormi",
+    p: "Abbina due cartelle e scegli l'orario. Dopo la prima volta si copiano solo le modifiche, così la sincronizzazione notturna di una cartella grande resta veloce.",
+  },
+  end: "Collega due cloud e invia il tuo primo file",
+  routes: "Coppie di cloud più usate",
   faq: {
     h2: "Le prime domande che ci fanno",
     items: [
@@ -193,6 +273,7 @@ const de: LandingText = {
   how: {
     h2: "Deine Dateien fließen durch. Sie bleiben nie.",
     p: "FlingSync ist die Verbindung zwischen deinen Clouds, kein weiterer Ablageort.",
+    video: "So funktioniert es (1 Minute, Ton auf Englisch)",
     steps: [
       ["Verbinden", "Melde dich auf der Seite von Microsoft, Google oder Dropbox an. Dieses Passwort sehen wir nie, und du kannst den Zugriff jederzeit entziehen."],
       ["Übertragen", "Jede Datei wird aus der Quelle gelesen und in einem Durchgang über den Arbeitsspeicher ins Ziel geschrieben. Auf unseren Servern bleibt keine Kopie."],
@@ -200,11 +281,30 @@ const de: LandingText = {
       ["Merken", "Wir speichern Dateiname, Größe und Zeit, damit der nächste Lauf Unverändertes überspringt. Nie den Inhalt."],
     ],
   },
+  get: {
+    h2: "App herunterladen", android: "Für Android herunterladen",
+    note: "Testversion. Ihr Telefon fragt vor der Installation nach Erlaubnis. Noch keine iPhone-App: Nutzen Sie die Website.",
+  },
   promise: {
     h2: "Unser Versprechen an die ersten Mitglieder",
     p: "Heute kostenlos, bis 50 GB im Monat, mit allen Funktionen. Falls später Bezahltarife kommen, sagen wir es vorher, nichts wird automatisch berechnet und die ersten Mitglieder behalten lebenslang einen Rabatt.",
   },
-  routes: "Beliebte Wege zwischen Clouds",
+  demo: {
+    label: "Ausprobieren: eine Datei von einer Cloud in eine andere senden", file: "Vertrag.pdf",
+    hint: "Ausprobieren: Ziehen Sie die Datei auf eine Cloud oder tippen Sie eine an.",
+    send: (to) => `Vertrag.pdf an ${to} senden`, source: (name) => `${name}, hier liegt Vertrag.pdf`,
+    running: (to) => `Wird nach ${to} kopiert`, done: (to) => `Nach ${to} kopiert und geprüft`,
+  },
+  show: {
+    h2: "Dateien zwischen Clouds verschieben, ohne sie herunterzuladen",
+    p: "Verbinden Sie OneDrive, Google Drive, Dropbox, Amazon S3 und weitere. Senden Sie einen Ordner von einer zur anderen oder halten Sie beide gleich.",
+  },
+  night: {
+    h2: "Synchronisierung, während Sie schlafen",
+    p: "Verbinden Sie zwei Ordner und wählen Sie einen Zeitplan. Nach dem ersten Lauf werden nur Änderungen kopiert, so bleibt auch die nächtliche Synchronisierung großer Ordner schnell.",
+  },
+  end: "Verbinden Sie zwei Clouds und senden Sie Ihre erste Datei",
+  routes: "Beliebte Cloud-Paare",
   faq: {
     h2: "Das wird zuerst gefragt",
     items: [

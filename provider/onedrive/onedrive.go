@@ -361,6 +361,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err != nil {
 		return nil, provider.Object{}, err
 	}
+	if err := provider.CheckRange(resp, rng); err != nil {
+		return nil, provider.Object{}, err
+	}
 	return resp.Body, o, nil
 }
 
@@ -446,9 +449,18 @@ func (s *Store) cancel(uploadURL string) {
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.ensureFolder(ctx, s.full(p))
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	return s.call(ctx, http.MethodDelete, s.itemURL(s.full(p)), nil, map[string]string{"If-Match": ifMatch}, nil)
 }
+
+// RemoveFolder: the same call as for a file takes the folder's content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error { return s.Delete(ctx, p, "") }
 
 // ensureFolder returns the id of folder full, creating missing levels.
 func (s *Store) ensureFolder(ctx context.Context, full string) (string, error) {
@@ -605,7 +617,7 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 	for page := 0; u != "" && page < searchPages && len(out) < limit; page++ {
 		var col collection
 		if err := s.call(ctx, http.MethodGet, u, nil, nil, &col); err != nil {
-			return nil, err
+			return out, err // what was found before stays
 		}
 		for _, it := range col.Value {
 			if it.Folder == nil && it.File == nil || !provider.NameContains(it.Name, name) {

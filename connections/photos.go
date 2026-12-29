@@ -20,6 +20,7 @@ type Source struct {
 	Files      int      `json:"files"`
 	Bytes      int64    `json:"bytes"`
 	Paths      []string `json:"paths"` // the first batch of them
+	Items      []Entry  `json:"items"` // the same ones, to show and choose from
 }
 
 // Gather picks the photos and videos to copy into folder of connection to, by
@@ -55,6 +56,7 @@ func Gather(files []File, to, folder string, batch int) (out []Source, already i
 		s.Files, s.Bytes = s.Files+1, s.Bytes+f.Size
 		if len(s.Paths) < batch {
 			s.Paths = append(s.Paths, f.Path)
+			s.Items = append(s.Items, f.Entry)
 		}
 	}
 	for _, s := range by {

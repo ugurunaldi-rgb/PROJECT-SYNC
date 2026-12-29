@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -66,17 +67,43 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if !s.openOK(w, err) {
 		return
 	}
-	key, _, err := transfer.FreeKey(r.Context(), dst, path.Join(base, rel), -1)
-	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
-		return
-	}
 	size := r.ContentLength
 	if size < 0 {
 		size = -1
 	}
+	var cut int64 // send in pieces of this size
+	if l, err := s.Conns.FileLimits(r.Context(), conn); err == nil {
+		if p := l.PieceSize(); r.URL.Query().Get("split") == "1" && p > 0 && size > p {
+			cut = p
+		} else if l.MaxFile > 0 && size > l.MaxFile {
+			fail(w, http.StatusRequestEntityTooLarge, transfer.TooLarge(l.MaxFile).Error())
+			return
+		}
+	}
 	cr := &countingReader{r: r.Body}
-	o, err := dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})
+	var key string
+	var o provider.Object
+	if q := r.URL.Query(); q.Get("sync") == "1" && cut == 0 { // phonesync.go
+		var same bool
+		was, werr := strconv.ParseInt(q.Get("was"), 10, 64)
+		if werr != nil {
+			was = -1
+		}
+		ms, _ := strconv.ParseInt(q.Get("mtime"), 10, 64)
+		key, same, err = syncKey(r.Context(), dst, path.Join(base, rel), size, was, time.UnixMilli(ms))
+		if err == nil && same {
+			_, _ = io.Copy(io.Discard, r.Body)
+			writeJSON(w, http.StatusCreated, map[string]any{"path": path.Join(folder, rel), "size": size, "same": true})
+			return
+		}
+		if err == nil {
+			o, err = dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})
+		}
+	} else if cut > 0 {
+		key, o, err = putPieces(r.Context(), dst, path.Join(base, rel), cr, size, cut)
+	} else if key, _, err = transfer.FreeKey(r.Context(), dst, path.Join(base, rel), -1); err == nil {
+		o, err = dst.Put(r.Context(), key, cr, provider.PutMeta{Size: size, ContentType: r.Header.Get("Content-Type")})
+	}
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
@@ -133,6 +160,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src, key, err := s.Conns.OpenAt(r.Context(), conn, p)
+	if err == nil {
+		connections.ShowNative(src)
+	}
 	if errors.Is(err, connections.ErrNeedFolder) {
 		fail(w, http.StatusBadRequest, "choose a file or folder to download")
 		return
@@ -228,4 +258,33 @@ func (s *Server) meterDownload(r *http.Request, bytes, files int64, conn string,
 	}
 	s.audit1(r, "download", conn+":/"+it.Path)
 	s.recordOwn(r, record.Download, transfer.Request{SrcConn: conn, Items: []transfer.Item{it}}, started, bytes, files, whole)
+}
+
+// putPieces stores size bytes of r as "name.001", ".002"… of at most cut bytes
+// each, and returns the first one. Nothing is left behind if one fails.
+func putPieces(ctx context.Context, dst provider.Provider, name string, r io.Reader, size, cut int64) (string, provider.Object, error) {
+	n := int((size + cut - 1) / cut)
+	name, err := transfer.FreeSet(ctx, dst, name, n)
+	if err != nil {
+		return "", provider.Object{}, err
+	}
+	var first provider.Object
+	for i := 1; i <= n; i++ {
+		part := min(cut, size-int64(i-1)*cut)
+		body := &countingReader{r: io.LimitReader(r, part)}
+		o, err := dst.Put(ctx, transfer.PartName(name, i), body, provider.PutMeta{Size: part})
+		if err == nil && body.n != part {
+			err = errors.New("the upload ended early")
+		}
+		if err != nil {
+			for k := 1; k <= i; k++ {
+				_ = dst.Delete(context.WithoutCancel(ctx), transfer.PartName(name, k), "")
+			}
+			return "", provider.Object{}, err
+		}
+		if i == 1 {
+			first = o
+		}
+	}
+	return transfer.PartName(name, 1), first, nil
 }

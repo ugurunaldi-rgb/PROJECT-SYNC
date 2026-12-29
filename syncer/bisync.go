@@ -66,11 +66,11 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	if manifest == nil {
 		manifest = map[string]Record{}
 	}
-	a, err := index(ctx, src, opts.Exclude)
+	a, err := index(ctx, src, opts)
 	if err != nil {
 		return nil, fmt.Errorf("list source: %w", err)
 	}
-	b, err := index(ctx, dst, opts.Exclude)
+	b, err := index(ctx, dst, opts)
 	if err != nil {
 		return nil, fmt.Errorf("list destination: %w", err)
 	}
@@ -130,6 +130,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 	sem := make(chan struct{}, workers)
 	left := budget{max: opts.MaxBytes}
 	limited := false
+	step := opts.steps(res.Plan.Copy)
 	for _, c := range res.Plan.Copy {
 		sem <- struct{}{}
 		mu.Lock()
@@ -143,6 +144,7 @@ func RunBidirectional(ctx context.Context, src, dst provider.Provider, opts Opti
 		wg.Add(1)
 		go func(c Copy) {
 			defer wg.Done()
+			defer step(c.Object.Size)
 			defer func() { <-sem }()
 			from, to := src, dst
 			if c.Reverse {

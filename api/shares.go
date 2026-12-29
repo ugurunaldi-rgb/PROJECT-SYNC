@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,8 +29,12 @@ const (
 	searchAtOnce = 6
 )
 
-// searchTimeout bounds the search in one cloud.
-var searchTimeout = 20 * time.Second
+// searchTimeout bounds the search in one cloud, searchTotal the whole
+// answer: the page must hear back even when a cloud never does.
+var (
+	searchTimeout = 20 * time.Second
+	searchTotal   = 30 * time.Second
+)
 
 type found struct {
 	Connection string `json:"connection"`
@@ -54,15 +59,19 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		Results []found  `json:"results"`
 		More    []string `json:"more"`              // clouds that may hold further matches
 		Failed  []string `json:"failed"`            // clouds that could not be searched
+		Slow    []string `json:"slow"`              // clouds that did not finish in time
 		Similar bool     `json:"similar,omitempty"` // no name had the words: these are close
-	}{Results: []found{}, More: []string{}, Failed: []string{}}
+	}{Results: []found{}, More: []string{}, Failed: []string{}, Slow: []string{}}
+	total, stop := context.WithTimeout(r.Context(), searchTotal)
+	defer stop()
+	only := r.URL.Query().Get("c") // one cloud; "" = all of them
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, searchAtOnce)
 	type target struct{ conn, root string }
 	var targets []target
 	for _, c := range cs {
-		if !connections.Browsable(c.Kind) {
+		if !connections.Browsable(c.Kind) || (only != "" && c.Name != only) {
 			continue
 		}
 		a, ok, err := s.right(r, c.Name)
@@ -76,11 +85,37 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	look := func(c target, search func(context.Context, string, string, string, int) ([]connections.Entry, bool, error)) {
 		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
+			ctx, cancel := context.WithTimeout(total, searchTimeout)
 			defer cancel()
-			es, more, err := search(ctx, c.conn, c.root, q, searchLimit)
+			type answer struct {
+				es   []connections.Entry
+				more bool
+				err  error
+			}
+			done := make(chan answer, 1) // buffered: a late answer is dropped
+			go func() {
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					done <- answer{err: ctx.Err()}
+					return
+				}
+				defer func() { <-slots }()
+				es, more, err := search(ctx, c.conn, c.root, q, searchLimit)
+				done <- answer{es, more, err}
+			}()
+			var a answer
+			select {
+			case a = <-done:
+			case <-ctx.Done():
+				select { // a moment to hand over what it has
+				case a = <-done:
+				case <-time.After(time.Second):
+					a.err = ctx.Err()
+				}
+			}
+			es, more, err := a.es, a.more, a.err
+			late := ctx.Err() == context.DeadlineExceeded
 			mu.Lock()
 			defer mu.Unlock()
 			for _, e := range es {
@@ -88,7 +123,9 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 					out.Results = append(out.Results, found{c.conn, e})
 				}
 			}
-			if err != nil {
+			if late {
+				out.Slow = append(out.Slow, c.conn)
+			} else if err != nil {
 				out.Failed = append(out.Failed, c.conn)
 			} else if more {
 				out.More = append(out.More, c.conn)
@@ -100,7 +137,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	if len(out.Results) == 0 {
-		out.More, out.Failed, out.Similar = []string{}, []string{}, true
+		out.More, out.Similar = []string{}, true // what failed or was slow stays said
 		for _, c := range targets {
 			look(c, s.Conns.SearchSimilar)
 		}
@@ -121,7 +158,13 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	})
 	sort.Strings(out.More)
 	sort.Strings(out.Failed)
+	out.Failed, out.Slow = slices.Compact(out.Failed), sortedSet(out.Slow)
 	writeJSON(w, 200, out)
+}
+
+func sortedSet(l []string) []string {
+	slices.Sort(l)
+	return slices.Compact(l)
 }
 
 func (s *Server) listShares(w http.ResponseWriter, r *http.Request) {

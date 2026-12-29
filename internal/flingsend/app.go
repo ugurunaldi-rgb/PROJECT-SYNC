@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -256,6 +257,7 @@ func (a *App) Handler() http.Handler {
 			_ = json.NewEncoder(w).Encode(out)
 		})
 	}
+	mux.Handle("/x/api/", a.proxy())
 	api("GET /x/state", func(r *http.Request, _ map[string]string, c *Client) (any, error) {
 		var p pending
 		a.read("pending.json", &p)
@@ -355,6 +357,37 @@ func (a *App) Handler() http.Handler {
 		return map[string]bool{}, a.Remove()
 	})
 	return mux
+}
+
+// proxy passes the window's requests under /x/api/ to the server's API with
+// the stored session. The same key and Host check as above guard it.
+func (a *App) proxy() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.Host)
+		if a.key == "" || r.Header.Get("X-FS") != a.key || host != "127.0.0.1" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		a.seen.Store(time.Now().UnixNano())
+		c, _ := a.client()
+		base, err := url.Parse(strings.TrimRight(c.Base, "/"))
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		(&httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+			p.Out.URL.Path = "/api/v1/" + strings.TrimPrefix(p.In.URL.Path, "/x/api/")
+			p.Out.URL.RawPath = ""
+			p.SetURL(base)
+			for _, h := range []string{"X-FS", "Cookie", "Origin", "Referer", "Authorization"} {
+				p.Out.Header.Del(h)
+			}
+			p.Out.Header.Set("X-CloudSync-Client", "app")
+			if c.Token != "" {
+				p.Out.Header.Set("Authorization", "Bearer "+c.Token)
+			}
+		}}).ServeHTTP(w, r)
+	})
 }
 
 // Run shows the window and returns when it has been closed for a while and

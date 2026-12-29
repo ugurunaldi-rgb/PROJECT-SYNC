@@ -89,7 +89,7 @@ type rt func(*http.Request) (*http.Response, error)
 func (f rt) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func (s *Store) Capabilities() provider.Caps {
-	return provider.Caps{Delta: true, Hashes: []provider.HashType{HashContent}, MaxObjectSize: 350 << 30,
+	return provider.Caps{Delta: true, Hashes: []provider.HashType{HashContent}, MaxObjectSize: 1<<41 - 1<<22,
 		ServerSideCopy: true, ConditionalPut: true, ReportsModTime: true}
 }
 
@@ -268,6 +268,15 @@ type listResult struct {
 	HasMore bool   `json:"has_more"`
 }
 
+// Refuses names the system files Dropbox never stores.
+func (s *Store) Refuses(name string) bool {
+	switch strings.ToLower(name) {
+	case "thumbs.db", "desktop.ini", ".ds_store", "icon\r", ".dropbox", ".dropbox.attr":
+		return true
+	}
+	return false
+}
+
 // List walks the folder holding prefix recursively and keeps the files whose
 // key starts with prefix. The cursor is Dropbox's own.
 func (s *Store) List(ctx context.Context, prefix, cursor string) (provider.Page, error) {
@@ -353,6 +362,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err != nil {
 		return nil, provider.Object{}, err
 	}
+	if err := provider.CheckRange(resp, rng); err != nil {
+		return nil, provider.Object{}, err
+	}
 	var m meta
 	if err := json.Unmarshal([]byte(resp.Header.Get("Dropbox-API-Result")), &m); err != nil {
 		resp.Body.Close()
@@ -418,6 +430,11 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	return s.rpc(ctx, "/files/create_folder_v2", map[string]any{"path": s.full(p), "autorename": false}, nil)
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	in := map[string]string{"path": s.full(p)}
 	if ifMatch != "" {
@@ -425,6 +442,9 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	}
 	return s.rpc(ctx, "/files/delete_v2", in, nil)
 }
+
+// RemoveFolder: the same call as for a file takes the folder's content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error { return s.Delete(ctx, p, "") }
 
 func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
 	var res struct {

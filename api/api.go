@@ -37,6 +37,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +78,13 @@ type Server struct {
 	TrustProxy bool
 
 	limiter limiter
-	hub     hub
+	// PublicURL and SendReset make "forgot password" work; without them it is
+	// refused.
+	PublicURL string
+	SendReset func(to, link, lang string) error
+	// SendMoved tells the old address that the account has a new one.
+	SendMoved func(old, email string) error
+	hub       hub
 }
 
 // Pair is the JSON shape of a sync pair.
@@ -100,6 +107,9 @@ type Pair struct {
 	// Stored connections by name; "" = the worker's environment credentials.
 	SrcConnection string `json:"source_connection,omitempty"`
 	DstConnection string `json:"destination_connection,omitempty"`
+	Progress      *int   `json:"progress,omitempty"` // read-only: percent of the run going on
+	// Only these files and folders of the source (paths below it) take part.
+	Only []string `json:"only,omitempty"`
 	// Mode: "mirror" (one way, default) or "bisync" (both ways, MVP-SPEC §4-5).
 	Mode           string `json:"mode,omitempty"`
 	ConflictPolicy string `json:"conflict_policy,omitempty"` // bisync: last_writer_wins (default), source_wins, target_wins, keep_both
@@ -133,7 +143,7 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
 		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
-		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun}
+		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun, Only: c.Only, Progress: c.Progress}
 }
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
@@ -193,7 +203,18 @@ func (s *Server) toConfig(ctx context.Context, p Pair) (pgstate.PairConfig, erro
 		}
 		cryptConn = &k.ID
 	}
-	return pgstate.PairConfig{CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
+	only := make([]string, 0, len(p.Only))
+	for _, o := range p.Only {
+		clean, ok := cleanRel(o)
+		if !ok {
+			return pgstate.PairConfig{}, fmt.Errorf("only: %q is not a path inside the folder", o)
+		}
+		only = append(only, clean)
+	}
+	if len(only) > 1000 {
+		return pgstate.PairConfig{}, errors.New("only: at most 1000 files and folders")
+	}
+	return pgstate.PairConfig{Only: only, CryptConn: cryptConn, CryptSide: cryptSide, Name: p.Name, Src: p.Source, Dst: p.Destination, SrcEndpoint: p.SrcEndpoint,
 		DstEndpoint: p.DstEndpoint, Delete: p.DeleteMissing, MaxDelete: p.MaxDelete,
 		Interval: time.Duration(p.EverySeconds) * time.Second, Cron: strings.TrimSpace(p.Cron), Enabled: p.Enabled, SrcConn: srcConn, DstConn: dstConn,
 		Mode: cmp.Or(p.Mode, pgstate.ModeMirror), ConflictPolicy: p.ConflictPolicy}, nil
@@ -248,6 +269,8 @@ func (s *Server) Handler() http.Handler {
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
 	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.HandleFunc("POST /api/v1/auth/forgot", s.forgot)
+	api.HandleFunc("POST /api/v1/auth/reset", s.resetPassword)
 	api.HandleFunc("GET /api/v1/auth/providers", s.loginProviders)
 	api.HandleFunc("POST /api/v1/auth/oauth/start", s.loginStart)
 	api.HandleFunc("POST /api/v1/auth/oauth/finish", s.loginFinish)
@@ -256,10 +279,13 @@ func (s *Server) Handler() http.Handler {
 	// password-authenticated session, MFA pending allowed
 	api.Handle("GET /api/v1/auth/me", s.need(preMFA, s.me))
 	api.Handle("POST /api/v1/auth/logout", s.need(preMFA, s.logout))
+	api.Handle("POST /api/v1/auth/terms", s.need(auth.Read, s.acceptTerms))
 	api.Handle("POST /api/v1/auth/mfa/setup", s.need(preMFA, s.mfaSetup))
 	api.Handle("POST /api/v1/auth/mfa/verify", s.need(preMFA, s.mfaVerify))
+	api.Handle("POST /api/v1/auth/mfa/disable", s.need(auth.Read, s.mfaDisable))
 	// full sessions, by role
 	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
+	api.Handle("PUT /api/v1/auth/mail", s.need(auth.Read, s.setMail))
 	api.Handle("DELETE /api/v1/auth/account", s.need(auth.Read, s.deleteAccount))
 	api.Handle("GET /api/v1/pairs", s.need(auth.Read, s.list))
 	api.Handle("POST /api/v1/pairs", s.need(auth.Operate, s.create))
@@ -276,12 +302,19 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/connections/{name}", s.need(auth.Manage, s.deleteConn))
 	api.Handle("POST /api/v1/connections/{name}/check", s.need(auth.Operate, s.checkConn))
 	api.Handle("GET /api/v1/connections/{name}/browse", s.need(auth.Read, s.browse))
+	api.Handle("POST /api/v1/connections/{name}/picker", s.need(auth.Operate, s.pickStart))
+	api.Handle("GET /api/v1/connections/{name}/picker", s.need(auth.Read, s.pickState))
+	api.Handle("POST /api/v1/files/delete", s.need(auth.Operate, s.deleteFiles))
+	api.Handle("POST /api/v1/files/folder", s.need(auth.Operate, s.makeFolder))
 	api.Handle("GET /api/v1/events", s.need(auth.Read, s.events))
 	api.Handle("PUT /api/v1/connections/{name}/upload", s.need(auth.Operate, s.upload))
 	api.Handle("GET /api/v1/connections/{name}/download", s.need(auth.Read, s.download))
 	api.Handle("POST /api/v1/uploads/recall", s.need(auth.Operate, s.recallUpload))
+	api.Handle("GET /api/v1/connections/{name}/thumb", s.need(auth.Read, s.thumb))
 	api.Handle("GET /api/v1/connections/{name}/space", s.need(auth.Read, s.space))
 	api.Handle("GET /api/v1/connections/{name}/size", s.need(auth.Read, s.size))
+	api.Handle("GET /api/v1/connections/{name}/sizes", s.need(auth.Read, s.sizes))
+	api.Handle("GET /api/v1/connections/{name}/limits", s.need(auth.Read, s.limits))
 	api.Handle("GET /api/v1/search", s.need(auth.Read, s.search))
 	api.Handle("GET /api/v1/duplicates", s.need(auth.Read, s.duplicates))
 	api.Handle("GET /api/v1/photos", s.need(auth.Operate, s.photos))
@@ -291,8 +324,12 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/shares/{id}", s.need(auth.Operate, s.closeShare))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
+	api.Handle("PUT /api/v1/transfers/{id}/support", s.need(auth.Read, s.transferSupport))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
+	api.Handle("POST /api/v1/transfers/clashes", s.need(auth.Operate, s.transferClashes))
 	api.Handle("POST /api/v1/transfers/{id}/cancel", s.need(auth.Operate, s.cancelTransfer))
+	api.Handle("POST /api/v1/connections/nextcloud/start", s.need(auth.Manage, s.nextcloudStart))
+	api.Handle("POST /api/v1/connections/nextcloud/poll", s.need(auth.Manage, s.nextcloudPoll))
 	api.Handle("POST /api/v1/connections/oauth/start", s.need(auth.Operate, s.oauthStart))
 	api.HandleFunc("GET /api/v1/connections/oauth/callback", s.oauthCallback) // authenticated by its single-use state
 	api.Handle("GET /api/v1/users", s.need(auth.Manage, s.listUsers))
@@ -308,10 +345,14 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/site/transfers", s.site(pgstate.StaffOperator, s.siteTransfers))
 	api.Handle("PUT /api/v1/site/users/{id}/blocked", s.site(pgstate.StaffOperator, s.siteBlock))
 	api.Handle("POST /api/v1/site/users/{id}/reset-mfa", s.site(pgstate.StaffAdmin, s.siteResetMFA))
+	api.Handle("PUT /api/v1/site/users/{id}/email", s.site(pgstate.StaffAdmin, s.siteEmail))
+	api.Handle("POST /api/v1/site/users/{id}/send-reset", s.site(pgstate.StaffAdmin, s.siteSendReset))
 	api.Handle("DELETE /api/v1/site/users/{id}", s.site(pgstate.StaffAdmin, s.siteDelete))
 	api.Handle("PUT /api/v1/site/users/{id}/team", s.site(pgstate.StaffOwner, s.siteTeam))
 	api.Handle("POST /api/v1/site/team", s.site(pgstate.StaffOwner, s.siteNewMember))
 	api.Handle("GET /api/v1/site/log", s.site(pgstate.StaffOwner, s.siteLog))
+	api.Handle("GET /api/v1/site/users/{id}/sign-ins", s.site(pgstate.StaffOperator, s.siteSignIns))
+	api.Handle("GET /api/v1/site/users/{id}", s.site(pgstate.StaffOperator, s.siteCard))
 	mux.Handle("/api/", limitBody(api))
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
@@ -338,7 +379,12 @@ func limitBody(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r) // file uploads stream to the cloud (any size)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		n := int64(64 << 10)
+		// A copy names up to 1000 files.
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/transfers" || r.URL.Path == "/api/v1/transfers/clashes") {
+			n = 4 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, n)
 		h.ServeHTTP(w, r)
 	})
 }
@@ -475,7 +521,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) update(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.pair(w, r); !ok {
+	old, ok := s.pair(w, r)
+	if !ok {
 		return
 	}
 	p, ok := decode(w, r)
@@ -492,12 +539,21 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	if !s.pairFolders(w, r, &p) {
 		return
 	}
+	if p.Only == nil { // a form that does not know the choice leaves it as it was
+		p.Only = old.Only
+	}
 	c, err := s.toConfig(r.Context(), p)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.audit1(r, "pair.update", p.Name)
+	if !slices.Equal(old.Only, c.Only) { // newly chosen files are not in the change feed
+		if err := s.DB.DropCursors(r.Context(), old.ID); err != nil {
+			s.internal(w, err)
+			return
+		}
+	}
 	s.save(w, r, c, http.StatusOK)
 }
 

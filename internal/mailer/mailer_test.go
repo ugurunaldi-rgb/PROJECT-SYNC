@@ -32,7 +32,7 @@ func TestTransferEnded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(sent) != 1 || !strings.Contains(sent[0], "3 dosya (2,5 GB)") || strings.Contains(sent[0], "chosen-by-someone") {
+	if len(sent) != 1 || !strings.Contains(sent[0], "3 dosya (2,5 GB)") || !strings.Contains(sent[0], "Süre: 5 dk 0 sn · ortalama hız: 8,3 MB/sn") || strings.Contains(sent[0], "chosen-by-someone") {
 		t.Fatalf("sent %q", sent)
 	}
 	if m, err := FromEnv(func(string) string { return "" }); m != nil || err != nil {

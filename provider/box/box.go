@@ -405,6 +405,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err != nil {
 		return nil, provider.Object{}, err
 	}
+	if err := provider.CheckRange(resp, rng); err != nil {
+		return nil, provider.Object{}, err
+	}
 	return resp.Body, s.object(path.Dir("/"+p), it), nil
 }
 
@@ -553,12 +556,27 @@ func (s *Store) chunked(ctx context.Context, pid, name, fileID string, r io.Read
 	}
 }
 
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.folderID(ctx, s.full(p), true)
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	it, _, err := s.lookup(ctx, p)
 	if err != nil {
 		return err
 	}
 	return s.call(ctx, http.MethodDelete, s.API+"/files/"+it.ID, nil, map[string]string{"If-Match": ifMatch}, nil)
+}
+
+// RemoveFolder trashes the folder and what is in it.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error {
+	id, err := s.folderID(ctx, s.full(p), false)
+	if err != nil {
+		return err
+	}
+	return s.call(ctx, http.MethodDelete, s.API+"/folders/"+id+"?recursive=true", nil, nil, nil)
 }
 
 func (s *Store) Move(ctx context.Context, from, to string) (provider.Object, error) {
@@ -614,4 +632,13 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 		return provider.Space{}, err
 	}
 	return provider.Space{Used: u.Used, Total: u.Amount}, nil
+}
+
+// MaxUpload is the largest file the user's Box plan accepts.
+func (s *Store) MaxUpload(ctx context.Context) (int64, error) {
+	var u struct {
+		Max int64 `json:"max_upload_size"`
+	}
+	err := s.call(ctx, http.MethodGet, s.API+"/users/me?fields=max_upload_size", nil, nil, &u)
+	return u.Max, err
 }

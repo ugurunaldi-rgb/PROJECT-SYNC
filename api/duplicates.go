@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +31,8 @@ const (
 
 // allFiles reads the files of every cloud the caller may see. more and failed
 // name the clouds read in part or not at all.
-func (s *Server) allFiles(w http.ResponseWriter, r *http.Request) (files []connections.File, more, failed []string, ok bool) {
+// allFiles lists every cloud the person may see, or only the named ones.
+func (s *Server) allFiles(w http.ResponseWriter, r *http.Request, only ...string) (files []connections.File, more, failed []string, ok bool) {
 	cs, err := s.DB.Connections(r.Context())
 	if err != nil {
 		s.internal(w, err)
@@ -41,7 +43,7 @@ func (s *Server) allFiles(w http.ResponseWriter, r *http.Request) (files []conne
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, searchAtOnce)
 	for _, c := range cs {
-		if !connections.Browsable(c.Kind) {
+		if !connections.Browsable(c.Kind) || (len(only) > 0 && !slices.Contains(only, c.Name)) {
 			continue
 		}
 		a, may, err := s.right(r, c.Name)
@@ -98,7 +100,11 @@ func (s *Server) photos(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allowed(w, r, to, folder, pgstate.AccessWrite); !ok {
 		return
 	}
-	files, more, failed, ok := s.allFiles(w, r)
+	var only []string
+	if from := r.URL.Query().Get("from"); from != "" {
+		only = []string{from, to} // the target too, to skip what is already there
+	}
+	files, more, failed, ok := s.allFiles(w, r, only...)
 	if !ok {
 		return
 	}
@@ -179,7 +185,7 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "these look like one file seen through two connections, so nothing was deleted")
 		return
 	}
-	synced, err := s.syncsDeletions(r.Context(), in.Remove)
+	synced, err := s.syncsDeletions(r.Context(), in.Remove, false)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -226,7 +232,8 @@ func (s *Server) deleteDuplicate(w http.ResponseWriter, r *http.Request) {
 // syncsDeletions reports whether deleting at p could make a sync delete
 // elsewhere: p lies in a side of a two-way sync, or in the source of one that
 // mirrors deletions. Paused syncs count, they can be switched on again.
-func (s *Server) syncsDeletions(ctx context.Context, p place) (bool, error) {
+// dir: p is a folder, so a synced folder inside it counts too.
+func (s *Server) syncsDeletions(ctx context.Context, p place, dir bool) (bool, error) {
 	c, err := s.DB.ConnectionByName(ctx, p.Connection)
 	if err != nil {
 		return false, err
@@ -240,7 +247,7 @@ func (s *Server) syncsDeletions(ctx context.Context, p place) (bool, error) {
 			return false
 		}
 		folder, ok := connections.FolderOf(c.Kind, uri)
-		return !ok || within(folder, p.Path) // an address we cannot read: assume it is inside
+		return !ok || within(folder, p.Path) || dir && within(p.Path, folder) // an address we cannot read: assume it is inside
 	}
 	for _, x := range pairs {
 		both := x.Mode == pgstate.ModeBisync

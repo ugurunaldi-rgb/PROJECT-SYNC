@@ -12,28 +12,30 @@ import (
 var ErrUserNotFound = errors.New("user not found")
 
 type User struct {
-	ID           int64     `json:"id"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"-"`
-	Role         string    `json:"role"`
-	TOTPSealed   string    `json:"-"`
-	TOTPPending  string    `json:"-"`
-	TOTPLastStep int64     `json:"-"`
-	Disabled     bool      `json:"disabled"`          // blocked users count as disabled
-	Blocked      bool      `json:"blocked,omitempty"` // by the site's own team, see SetBlocked
-	Staff        string    `json:"-"`                 // rank in that team, "" = none
+	ID           int64  `json:"id"`
+	Email        string `json:"email"`
+	PasswordHash string `json:"-"`
+	Role         string `json:"role"`
+	TOTPSealed   string `json:"-"`
+	TOTPPending  string `json:"-"`
+	TOTPLastStep int64  `json:"-"`
+	Disabled     bool   `json:"disabled"`          // blocked users count as disabled
+	Blocked      bool   `json:"blocked,omitempty"` // by the site's own team, see SetBlocked
+	Staff        string `json:"-"`                 // rank in that team, "" = none
+	MailTell     string
+	TermsDue     bool      `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
 	MFAEnrolled  bool      `json:"mfa_enrolled"`
 	OrgID        int64     `json:"-"`
 }
 
-const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id, blocked, staff"
+const userCols = "id, email, password_hash, role, totp_sealed, totp_pending, totp_last_step, disabled, created_at, org_id, blocked, staff, mail_tell, terms_due"
 
 // scanUser reads userCols, and into extra the columns in front of them.
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append(extra, &u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.TOTPSealed, &u.TOTPPending, &u.TOTPLastStep,
-		&u.Disabled, &u.CreatedAt, &u.OrgID, &u.Blocked, &u.Staff)...)
+		&u.Disabled, &u.CreatedAt, &u.OrgID, &u.Blocked, &u.Staff, &u.MailTell, &u.TermsDue)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
@@ -127,6 +129,34 @@ func (db *DB) ResetTOTP(ctx context.Context, id int64) error {
 	return db.DeleteSessions(ctx, id)
 }
 
+// DisableTOTP is the user's own "off": unlike a reset it keeps the sessions.
+func (db *DB) DisableTOTP(ctx context.Context, id int64) error {
+	return db.exec1(ctx, "UPDATE users SET totp_sealed = '', totp_pending = '', totp_last_step = 0 WHERE id = $1", id)
+}
+
+// Consent is one acceptance of the terms, for the account or for one cloud.
+type Consent struct {
+	Cloud, Version string
+	At             time.Time
+}
+
+// Accept records it; the account's own acceptance ends the asking.
+func (db *DB) Accept(ctx context.Context, userID int64, cloud, version string) error {
+	_, err := db.pool.Exec(ctx, `WITH done AS (UPDATE users SET terms_due = false WHERE id = $1 AND $2 = '')
+		INSERT INTO consents (user_id, cloud, version) VALUES ($1, $2, $3)`, userID, cloud, version)
+	return err
+}
+
+// Consents lists what the person with email accepted, oldest first.
+func (db *DB) Consents(ctx context.Context, email string) ([]Consent, error) {
+	rows, err := db.pool.Query(ctx, `SELECT c.cloud, c.version, c.at FROM consents c JOIN users u ON u.id = c.user_id
+		WHERE u.email = $1 ORDER BY c.at`, NormalizeEmail(email))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Consent])
+}
+
 func (db *DB) DeleteUser(ctx context.Context, id int64) error {
 	return db.exec1(ctx, "DELETE FROM users WHERE id = $1", id)
 }
@@ -143,6 +173,9 @@ func (db *DB) CreateSession(ctx context.Context, tokenHash string, userID int64,
 		tokenHash, userID, ttl.Seconds())
 	if err == nil {
 		_, err = db.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
+	}
+	if err == nil { // the privacy policy names this year
+		_, err = db.pool.Exec(ctx, "DELETE FROM audit_log WHERE at < now() - interval '1 year'")
 	}
 	return err
 }
@@ -203,4 +236,26 @@ func (db *DB) AuditLog(ctx context.Context, limit int) ([]AuditEntry, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}
+
+// NewReset keeps a password reset token for a user, replacing an older one.
+// It reports false when one was made only moments ago.
+func (db *DB) NewReset(ctx context.Context, userID int64, hash string) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `INSERT INTO password_resets AS r (user_id, token_hash, expires_at)
+		VALUES ($1, $2, now() + interval '1 hour')
+		ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), expires_at = EXCLUDED.expires_at
+		WHERE r.created_at < now() - interval '2 minutes'`, userID, hash)
+	return tag.RowsAffected() > 0, err
+}
+
+// TakeReset uses a reset token up and returns whose it was.
+func (db *DB) TakeReset(ctx context.Context, hash string) (int64, error) {
+	var id int64
+	err := db.pool.QueryRow(ctx, "DELETE FROM password_resets WHERE token_hash = $1 AND expires_at > now() RETURNING user_id", hash).Scan(&id)
+	return id, err
+}
+
+// SetMailTell keeps which endings of a transfer the user wants mailed.
+func (db *DB) SetMailTell(ctx context.Context, id int64, tell, lang string) error {
+	return db.exec1(ctx, "UPDATE users SET mail_tell = $2, mail_lang = $3 WHERE id = $1", id, tell, lang)
 }

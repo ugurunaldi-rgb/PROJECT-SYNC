@@ -1,0 +1,75 @@
+package readahead
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
+)
+
+// resumes is how many times one download is taken up again where it broke off.
+const resumes = 8
+
+var resumeWait = time.Second
+
+// resume is a download that goes on from where it was cut: a long one is often
+// dropped by the cloud or the network before its last byte.
+type resume struct {
+	ctx        context.Context
+	p          provider.Provider
+	key, etag  string
+	rc         io.ReadCloser
+	from, size int64 // the bytes wanted: size of them, starting at from
+	done       int64
+	tries      int
+}
+
+// Resume wraps rc, the size bytes of key starting at from.
+func Resume(ctx context.Context, p provider.Provider, key, etag string, rc io.ReadCloser, from, size int64) io.ReadCloser {
+	return &resume{ctx: ctx, p: p, key: key, etag: etag, rc: rc, from: from, size: size}
+}
+
+func (r *resume) Read(b []byte) (int, error) {
+	n, err := r.rc.Read(b)
+	r.done += int64(n)
+	if err != nil && r.done >= r.size {
+		return n, io.EOF // every byte is here, however the connection ended
+	}
+	if err == nil {
+		return n, nil
+	}
+	if !r.again() {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return n, err
+	}
+	return n, nil
+}
+
+// again opens the rest of the file, if it is still the same file.
+func (r *resume) again() bool {
+	for r.tries < resumes {
+		r.tries++
+		select {
+		case <-r.ctx.Done():
+			return false
+		case <-time.After(time.Duration(r.tries) * resumeWait):
+		}
+		rc, o, err := r.p.Get(r.ctx, r.key, &provider.Range{Offset: r.from + r.done, Length: r.size - r.done})
+		if err != nil {
+			continue
+		}
+		if r.etag != "" && o.ETag != "" && o.ETag != r.etag {
+			rc.Close()
+			return false
+		}
+		r.rc.Close()
+		r.rc = rc
+		return true
+	}
+	return false
+}
+
+func (r *resume) Close() error { return r.rc.Close() }

@@ -44,6 +44,12 @@ func (s *Server) allowed(w http.ResponseWriter, r *http.Request, name, p, level 
 		s.internal(w, err)
 		return a, false
 	}
+	if level == pgstate.AccessWrite {
+		if c, err := s.DB.ConnectionByName(r.Context(), name); err == nil && connections.ReadOnly(c.Kind) {
+			fail(w, http.StatusForbidden, "this cloud can only be copied from")
+			return a, false
+		}
+	}
 	if !ok || !within(a.Root, p) || (level == pgstate.AccessWrite && a.Level != pgstate.AccessWrite) {
 		fail(w, http.StatusForbidden, errNoAccess.Error())
 		return a, false
@@ -135,6 +141,10 @@ func (s *Server) pairFolders(w http.ResponseWriter, r *http.Request, p *Pair) bo
 		c, err := s.DB.ConnectionByName(r.Context(), conn)
 		if err != nil {
 			fail(w, http.StatusBadRequest, fmt.Sprintf("connection %q: %v", conn, err))
+			return false
+		}
+		if connections.ReadOnly(c.Kind) { // what was picked does not stay
+			fail(w, http.StatusForbidden, "this cloud cannot be part of a sync")
 			return false
 		}
 		// A pair's endpoint decides where the server connects (and sends

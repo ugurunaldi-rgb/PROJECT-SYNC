@@ -150,7 +150,8 @@ var reContains = regexp.MustCompile(`name contains '((?:[^'\\]|\\.)*)'`)
 
 func containsAll(name string, words [][]string) bool {
 	for _, w := range words {
-		if !strings.Contains(strings.ToLower(name), strings.ToLower(unq(w[1]))) {
+		// As Drive does: only the beginning of a word of the name matches.
+		if !strings.Contains(" "+strings.ToLower(name), " "+strings.ToLower(unq(w[1]))) {
 			return false
 		}
 	}

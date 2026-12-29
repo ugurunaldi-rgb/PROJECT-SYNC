@@ -111,7 +111,7 @@ func TestSitePanelIsForTheTeam(t *testing.T) {
 	}
 }
 
-// The team sees every account and who moved which file, but no contents.
+// The team sees every account and how much each moved, but no file names.
 func TestSiteUsersAndRecords(t *testing.T) {
 	srv := setup(t)
 	op, _ := newStaff(t, srv, "operator")
@@ -139,18 +139,56 @@ func TestSiteUsersAndRecords(t *testing.T) {
 		}
 	}
 
+	// The team sees that something moved, never what: no name in any answer.
 	const records = "/api/v1/site/transfers"
-	if got := moved(t, op, records+"?q="+word); !slices.Equal(got, []string{"upload " + word + " Tatil.jpg", "upload " + word + " Acme.pdf"}) {
-		t.Errorf("everybody's records: %v", got)
+	bossRecords := records + "?user=" + url.QueryEscape(bossEmail)
+	card := siteUser(t, bossEmail)
+	hidden := func(when string) {
+		t.Helper()
+		for _, p := range []string{records, bossRecords, card} {
+			code, out := op.do("GET", p, nil)
+			if code != 200 || strings.Contains(fmt.Sprint(out), word) {
+				t.Errorf("%s, %s: %d %v", when, p, code, out)
+			}
+		}
 	}
-	if got := moved(t, op, records+"?q="+word+"&user="+url.QueryEscape(bossEmail)); !slices.Equal(got, []string{"upload " + word + " Acme.pdf"}) {
-		t.Errorf("one person's records: %v", got)
+	hidden("at first")
+	_, out := op.do("GET", bossRecords, nil)
+	list := out["transfers"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("one person's records: %v", list)
 	}
-	_, out := op.do("GET", records+"?q="+word, nil)
-	if by := out["transfers"].([]any)[0].(map[string]any)["by"]; by != soloEmail {
-		t.Errorf("by: %v", by)
+	entry := list[0].(map[string]any)
+	id := entry["id"].(string)
+	if entry["by"] != bossEmail || entry["bytes_done"] == 0.0 || entry["files_done"] != 1.0 {
+		t.Errorf("the entry: %v", entry)
 	}
-	// The team may look at names, not into the clouds.
+	// by number, not by name
+	if _, out := op.do("GET", records+"?q="+id[:8], nil); len(out["transfers"].([]any)) != 1 {
+		t.Errorf("by number: %v", out)
+	}
+	if _, out := op.do("GET", records+"?q="+word, nil); len(out["transfers"].([]any)) != 0 {
+		t.Errorf("by name: %v", out)
+	}
+	if _, out := op.do("GET", card, nil); len(out["transfers"].([]any)) != 1 || out["total_bytes"] == nil || out["clouds"] == nil {
+		t.Errorf("the card: %v", out)
+	}
+	// Only its owner may share a transfer, and take it back.
+	support := "/api/v1/transfers/" + id + "/support"
+	if code, _ := solo.do("PUT", support, map[string]any{"share": true}); code != 404 {
+		t.Errorf("another user shares it: %d", code)
+	}
+	if code, out := boss.do("PUT", support, map[string]any{"share": true}); code != 200 || out["shared_until"] == nil {
+		t.Fatalf("share: %d %v", code, out)
+	}
+	if _, out := op.do("GET", bossRecords, nil); !strings.Contains(fmt.Sprint(out), word) {
+		t.Errorf("shared, but hidden: %v", out)
+	}
+	if code, _ := boss.do("PUT", support, map[string]any{"share": false}); code != 200 {
+		t.Errorf("take back: %d", code)
+	}
+	hidden("taken back")
+	// The team does not look into the clouds either.
 	if code, _ := op.do("GET", "/api/v1/connections/drive/download?path="+url.QueryEscape(folder+"/"+word+" Acme.pdf"), nil); code == 200 {
 		if got := moved(t, op, "/api/v1/transfers/history?q="+word); len(got) != 1 {
 			t.Errorf("download from the operator's own cloud: %v", got)
@@ -352,5 +390,62 @@ func TestSiteDelete(t *testing.T) {
 	}
 	if code, out := admin.do("DELETE", siteUser(t, mateEmail), nil); code != 200 || out["account_deleted"] != false {
 		t.Errorf("delete a colleague: %d %v", code, out)
+	}
+}
+
+// The team sees when a user signed in or failed to, from where, and no more.
+func TestSiteSignIns(t *testing.T) {
+	srv := setup(t)
+	op, _ := newStaff(t, srv, "operator")
+	user, email := newAccount(t, srv, "personal")
+	call(t, srv, "POST", "/api/v1/auth/login", "", map[string]any{"email": email, "password": "not the password"})
+	path := fmt.Sprintf("/api/v1/site/users/%d/sign-ins", idOf(t, email))
+	if code, _ := user.do("GET", path, nil); code != 403 {
+		t.Fatalf("a user: %d", code)
+	}
+	code, out := op.do("GET", path, nil)
+	list := fmt.Sprint(out["entries"])
+	if code != 200 || !strings.Contains(list, "login.fail") || strings.Contains(list, "connection.create") {
+		t.Fatalf("sign-ins: %d %v", code, out)
+	}
+}
+
+// An admin of the site moves a user to a new address: their record goes along.
+func TestSiteChangeEmail(t *testing.T) {
+	srv := setup(t)
+	admin, _ := newStaff(t, srv, "admin")
+	op, _ := newStaff(t, srv, "operator")
+	b, email := newAccount(t, srv, "personal")
+	word := fmt.Sprintf("taşı%d", time.Now().UnixNano())
+	upload(t, b, "files/m", word+".txt")
+	path, to := siteUser(t, email), uniqueEmail("new")
+	if code, _ := op.do("PUT", path+"/email", map[string]any{"email": to}); code != 403 {
+		t.Errorf("by an operator: %d", code)
+	}
+	_, other := newAccount(t, srv, "personal")
+	if code, _ := admin.do("PUT", path+"/email", map[string]any{"email": other}); code != 409 {
+		t.Errorf("to a taken address: %d", code)
+	}
+	var told []string
+	testAPI.SendMoved = func(old, new string) error { told = append(told, old, new); return nil }
+	if code, out := admin.do("PUT", path+"/email", map[string]any{"email": to}); code != 204 {
+		t.Fatalf("change: %d %v", code, out)
+	}
+	if code, _ := b.do("GET", "/api/v1/auth/me", nil); code != 401 {
+		t.Errorf("still signed in: %d", code)
+	}
+	again := newBrowser(t, srv)
+	if code, out := again.do("POST", "/api/v1/auth/login", map[string]any{"email": to, "password": longPassword}); code != 200 {
+		t.Fatalf("sign in with the new address: %d %v", code, out)
+	}
+	if got := moved(t, again, "/api/v1/transfers/history?q="+word); len(got) != 1 {
+		t.Errorf("the record went along: %v", got)
+	}
+	_, out := admin.do("GET", "/api/v1/site/transfers?user="+url.QueryEscape(to), nil)
+	if list := out["transfers"].([]any); len(list) != 1 || list[0].(map[string]any)["by"] != to {
+		t.Errorf("the team's list: %v", list)
+	}
+	if !slices.Equal(told, []string{email, to}) {
+		t.Errorf("the old address was told: %v", told)
 	}
 }

@@ -75,6 +75,7 @@ func TestGCSValidate(t *testing.T) {
 
 func TestGCSConnection(t *testing.T) {
 	m, _ := setup(t)
+	m.AllowPrivateHosts = true // fake token server
 	ctx := context.Background()
 	srv, err := fakestorage.NewServerWithOptions(fakestorage.Options{Scheme: "http", NoListener: false})
 	if err != nil {

@@ -85,3 +85,43 @@ func (db *DB) SiteLog(ctx context.Context, limit int) ([]AuditEntry, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
 }
+
+// ChangeEmail moves a user to a new address, with what is filed under the old
+// one (transfers, syncs, connections, shared links), and signs them out. The
+// audit log stays as it was written. A taken address fails with ErrEmailTaken.
+func (db *DB) ChangeEmail(ctx context.Context, u User, email string) error {
+	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE users SET email = $2 WHERE id = $1", u.ID, email); err != nil {
+			return err
+		}
+		for _, q := range []string{
+			"UPDATE transfers SET by_email = $3 WHERE org_id = $1 AND by_email = $2",
+			"UPDATE sync_pairs SET created_by = $3 WHERE org_id = $1 AND created_by = $2",
+			"UPDATE connections SET created_by = $3 WHERE org_id = $1 AND created_by = $2",
+			"UPDATE share_links SET created_by = $3 WHERE org_id = $1 AND created_by = $2",
+		} {
+			if _, err := tx.Exec(ctx, q, u.OrgID, u.Email, email); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM password_resets WHERE user_id = $1", u.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", u.ID)
+		return err
+	})
+	if pgCode(err) == "23505" {
+		return ErrEmailTaken
+	}
+	return err
+}
+
+// SignIns returns the last sign-ins and failed tries of one user.
+func (db *DB) SignIns(ctx context.Context, org int64, email string, limit int) ([]AuditEntry, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id, at, actor, action, target, ip FROM audit_log
+		WHERE org_id = $1 AND actor = $2 AND action LIKE 'login.%' ORDER BY id DESC LIMIT $3`, org, email, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}

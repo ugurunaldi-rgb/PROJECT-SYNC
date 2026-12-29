@@ -21,7 +21,7 @@ var ErrNeedFolder = errors.New("choose a bucket or folder first")
 // Browsable reports whether the file browser can open a connection kind.
 func Browsable(kind string) bool {
 	switch kind {
-	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount, FTPLogin, SFTPLogin, WebDAVLogin:
+	case OneDriveOAuth, GDriveOAuth, GPhotosOAuth, DropboxOAuth, BoxOAuth, S3Keys, S3Role, AzureConnStr, GCSAccount, FTPLogin, SFTPLogin, WebDAVLogin:
 		return true
 	}
 	return false
@@ -59,6 +59,8 @@ func (m *Manager) OpenAt(ctx context.Context, name, p string) (provider.Provider
 		uri, rel = "onedrive://me/", p
 	case GDriveOAuth:
 		uri, rel = "gdrive://root/", p
+	case GPhotosOAuth:
+		uri, rel = "gphotos://library/", p
 	case DropboxOAuth:
 		uri, rel = "dropbox://root/", p
 	case BoxOAuth:
@@ -108,6 +110,7 @@ func (m *Manager) Browse(ctx context.Context, name, p string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	ShowNative(pr) // Google documents are files too: listed as what they export to
 	objs, err := provider.ListDir(ctx, pr, rel)
 	if err != nil {
 		return nil, err
@@ -126,6 +129,37 @@ func (m *Manager) Browse(ctx context.Context, name, p string) ([]Entry, error) {
 	}
 	sortEntries(out)
 	return out, nil
+}
+
+// ShowNative makes pr show documents that have no bytes of their own, under
+// the name they export to. Only for reading and deleting them: a destination
+// must never see them, or it would overwrite them.
+func ShowNative(pr provider.Provider) {
+	if e, ok := pr.(interface{ ExportNative() }); ok {
+		e.ExportNative()
+	}
+}
+
+// FolderSizes adds up every folder right under p in one pass, where the cloud
+// can do that. ok is false where it cannot.
+func (m *Manager) FolderSizes(ctx context.Context, name, p string) (sizes map[string]int64, ok bool, err error) {
+	pr, rel, err := m.OpenAt(ctx, name, p)
+	if err != nil {
+		return nil, false, err
+	}
+	d, ok := pr.(provider.DirSizer)
+	if !ok {
+		return nil, false, nil
+	}
+	byName, err := d.DirSizes(ctx, rel)
+	if err != nil {
+		return nil, false, err
+	}
+	sizes = map[string]int64{}
+	for n, v := range byName {
+		sizes[strings.Trim(p+"/"+n, "/")] = v
+	}
+	return sizes, true, nil
 }
 
 func sortEntries(es []Entry) {
@@ -162,7 +196,7 @@ func (m *Manager) rootsOf(ctx context.Context, c pgstate.Connection) ([]Entry, e
 			names, err = pr.(*s3p.Store).Buckets(ctx)
 		}
 	case AzureConnStr:
-		names, err = azblob.Containers(ctx, sec.ConnectionString)
+		names, err = azblob.Containers(ctx, sec.ConnectionString, m.azureOptions()...)
 	case GCSAccount:
 		names, err = m.gcsBuckets(ctx, c, sec)
 	}
@@ -189,6 +223,8 @@ func URIFor(kind, folder string) (string, error) {
 		return "onedrive://me/" + p, nil
 	case GDriveOAuth:
 		return "gdrive://root/" + p, nil
+	case GPhotosOAuth:
+		return "gphotos://library/" + p, nil
 	case DropboxOAuth:
 		return "dropbox://root/" + p, nil
 	case BoxOAuth:
@@ -214,6 +250,8 @@ func FolderOf(kind, uri string) (string, bool) {
 		rest, found = strings.CutPrefix(uri, "onedrive://me/")
 	case GDriveOAuth:
 		rest, found = strings.CutPrefix(uri, "gdrive://root/")
+	case GPhotosOAuth:
+		rest, found = strings.CutPrefix(uri, "gphotos://library/")
 	case DropboxOAuth:
 		rest, found = strings.CutPrefix(uri, "dropbox://root/")
 	case BoxOAuth:

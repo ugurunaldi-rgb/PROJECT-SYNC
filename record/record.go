@@ -6,6 +6,7 @@ package record
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
@@ -26,6 +27,8 @@ const MaxNames = 100
 type Entry struct {
 	Kind string `json:"kind"`
 	transfer.Status
+	// Shared: the team may see the names until then.
+	Shared *time.Time `json:"shared_until,omitempty"`
 }
 
 // Add puts st on the record. runner is the process that runs it, "" when it
@@ -55,6 +58,10 @@ func List(ctx context.Context, db *pgstate.DB, q pgstate.LogQuery) ([]Entry, err
 			return nil, err
 		}
 		out[i].Kind = t.Kind
+		out[i].By = t.By // the column follows a change of email, the stored status does not
+		if t.Shared != nil && t.Shared.After(time.Now()) {
+			out[i].Shared = t.Shared
+		}
 	}
 	return out, nil
 }

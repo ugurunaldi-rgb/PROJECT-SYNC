@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -289,6 +290,16 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		srv := &api.Server{DB: db, Token: token, Box: box, Validate: registry.Validate, Panel: panel, InsecureCookies: *insecure, Conns: conns,
 			Open: jobs.Opener(openFn), DisableSignup: os.Getenv("CLOUDSYNC_DISABLE_SIGNUP") == "1",
 			TrustProxy: os.Getenv("CLOUDSYNC_TRUST_PROXY") == "1"}
+		mails, err := mailer.FromEnv(os.Getenv)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 2
+		}
+		if mails != nil {
+			srv.PublicURL, srv.SendReset = strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"), mails.Reset
+			srv.SendMoved = mails.Moved
+			go dailyMails(ctx, db, mails, stderr)
+		}
 		if conns != nil {
 			atOnce, err := freeTransfers()
 			if err != nil {
@@ -300,12 +311,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				fmt.Fprintln(stderr, "error:", err)
 				return 2
 			}
-			mails, err := mailer.FromEnv(os.Getenv)
-			if err != nil {
-				fmt.Fprintln(stderr, "error:", err)
-				return 2
-			}
-			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
+			srv.Transfers = &transfer.Manager{Open: conns.OpenAt, Limits: conns.Limits, Slots: files, Meter: db.RecordTransfer, Left: transferLeft(db),
 				MaxRunning: func(org int64) int {
 					if org == pgstate.DefaultOrg {
 						return 0
@@ -314,8 +320,12 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 				},
 				Finished: func(st transfer.Status) {
 					_ = db.Notify(context.Background(), st.Request.Org, "transfers")
-					if mails != nil {
+					if mails != nil && st.State != transfer.Held {
 						go func() {
+							// what the person chose to hear about; unknown people get all
+							if u, err := db.UserByEmail(context.Background(), st.By); err == nil && (st.Request.Mail == nil || !*st.Request.Mail) && !wantsMail(u.MailTell, st.State) {
+								return
+							}
 							if err := mails.TransferEnded(st); err != nil {
 								fmt.Fprintln(stderr, "transfer mail:", err)
 							}
@@ -417,6 +427,8 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 			ClientSecret: os.Getenv("CLOUDSYNC_DROPBOX_APP_SECRET")},
 		BoxCloud: connections.BoxApp{ClientID: os.Getenv("CLOUDSYNC_BOX_CLIENT_ID"),
 			ClientSecret: os.Getenv("CLOUDSYNC_BOX_CLIENT_SECRET")},
+		Yandex: connections.YandexApp{ClientID: os.Getenv("CLOUDSYNC_YANDEX_CLIENT_ID"),
+			ClientSecret: os.Getenv("CLOUDSYNC_YANDEX_CLIENT_SECRET")},
 		S3Endpoint: os.Getenv("CLOUDSYNC_S3_BROWSE_ENDPOINT"), GCSEndpoint: os.Getenv("CLOUDSYNC_GCS_BROWSE_ENDPOINT"),
 		AllowPrivateHosts: os.Getenv("CLOUDSYNC_ALLOW_PRIVATE_HOSTS") == "1"}
 	if pub := strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"); pub != "" {
@@ -424,6 +436,49 @@ func connManager(db *pgstate.DB) (*connections.Manager, error) {
 		m.Google.RedirectURL = m.MS.RedirectURL
 		m.Dropbox.RedirectURL = m.MS.RedirectURL
 		m.BoxCloud.RedirectURL = m.MS.RedirectURL
+		m.Yandex.RedirectURL = m.MS.RedirectURL
 	}
 	return m, nil
+}
+
+// wantsMail reports whether a transfer that ended in state is mailed to a
+// user who chose tell.
+func wantsMail(tell, state string) bool {
+	switch tell {
+	case "never", "daily": // daily: one mail a day instead
+		return false
+	case "finished":
+		return state == transfer.Done
+	case "stopped":
+		return state != transfer.Done
+	}
+	return true
+}
+
+// dailyMails looks every hour for users whose daily summary is due.
+func dailyMails(ctx context.Context, db *pgstate.DB, mails *mailer.Mailer, stderr io.Writer) {
+	for {
+		list, err := db.DueSummaries(ctx)
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintln(stderr, "daily mail:", err)
+		}
+		for _, u := range list {
+			var sts []transfer.Status
+			for _, raw := range u.Transfers {
+				var st transfer.Status
+				if json.Unmarshal(raw, &st) == nil {
+					sts = append(sts, st)
+				}
+			}
+			if err := mails.Summary(u.Email, u.Lang, sts); err != nil {
+				_ = db.UndoSummary(ctx, u.Email, u.Before)
+				fmt.Fprintln(stderr, "daily mail:", err)
+			}
+		}
+		select {
+		case <-time.After(time.Hour):
+		case <-ctx.Done():
+			return
+		}
+	}
 }

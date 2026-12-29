@@ -49,6 +49,7 @@ const (
 	GCSAccount    = "gcs_service_account" // Google Cloud service account key and/or impersonation (MVP-SPEC §6)
 	DropboxOAuth  = "dropbox_oauth"       // a user's Dropbox sign-in (refresh token)
 	BoxOAuth      = "box_oauth"           // a user's Box sign-in (rotating refresh token)
+	GPhotosOAuth  = "gphotos_oauth"       // Google Photos, picked by the user; a source only
 	FTPLogin      = "ftp_login"           // FTP / FTPS server, user name and password
 	SFTPLogin     = "sftp_login"          // SFTP (SSH) server, password or private key
 	WebDAVLogin   = "webdav_login"        // WebDAV server (Nextcloud, pCloud, NAS...), user name and (app) password
@@ -65,6 +66,8 @@ func Scheme(kind string) string {
 		return "az"
 	case GDriveOAuth:
 		return "gdrive"
+	case GPhotosOAuth:
+		return "gphotos"
 	case DropboxOAuth:
 		return "dropbox"
 	case BoxOAuth:
@@ -83,16 +86,20 @@ func Scheme(kind string) string {
 
 // Secret is the sealed part of a connection.
 type Secret struct {
-	ClientSecret       string `json:"client_secret,omitempty"`
-	RefreshToken       string `json:"refresh_token,omitempty"`
-	AccessKeyID        string `json:"access_key_id,omitempty"`
-	SecretAccessKey    string `json:"secret_access_key,omitempty"`
-	ConnectionString   string `json:"connection_string,omitempty"`
-	EncryptionKey      string `json:"encryption_key,omitempty"`       // base64, 32 bytes
-	ServiceAccountJSON string `json:"service_account_json,omitempty"` // Google service account key file
-	Password           string `json:"password,omitempty"`             // FTP / SFTP / WebDAV
-	PrivateKey         string `json:"private_key,omitempty"`          // SFTP, PEM
-	Passphrase         string `json:"passphrase,omitempty"`           // of an encrypted private_key
+	ClientSecret string `json:"client_secret,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	// Box only: the access token got with RefreshToken, shared by every user
+	// of the connection until it runs out (see box.go).
+	AccessToken        string    `json:"access_token,omitempty"`
+	TokenExpiry        time.Time `json:"token_expiry,omitzero"`
+	AccessKeyID        string    `json:"access_key_id,omitempty"`
+	SecretAccessKey    string    `json:"secret_access_key,omitempty"`
+	ConnectionString   string    `json:"connection_string,omitempty"`
+	EncryptionKey      string    `json:"encryption_key,omitempty"`       // base64, 32 bytes
+	ServiceAccountJSON string    `json:"service_account_json,omitempty"` // Google service account key file
+	Password           string    `json:"password,omitempty"`             // FTP / SFTP / WebDAV
+	PrivateKey         string    `json:"private_key,omitempty"`          // SFTP, PEM
+	Passphrase         string    `json:"passphrase,omitempty"`           // of an encrypted private_key
 }
 
 // decodeKey parses an encryption key (standard or URL base64, 32 bytes).
@@ -175,14 +182,20 @@ type Manager struct {
 	DriveURL                        string // default https://www.googleapis.com/drive/v3 (account lookup)
 	DropboxAuthURL, DropboxTokenURL string // defaults: Dropbox's OAuth endpoints (overridden in tests)
 	DropboxAPI                      string // default dropbox.DefaultAPI and DefaultContent (tests: one fake)
-	BoxAuthURL, BoxTokenURL         string // defaults: Box's OAuth endpoints (overridden in tests)
-	BoxAPI                          string // fake server base for tests ("" = Box)
-	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
-	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
-	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
+
+	Yandex                                   YandexApp // Yandex Disk sign-in; empty ClientID disables it
+	YandexAuthURL, YandexTokenURL, YandexAPI string    // overrides for tests
+	BoxAuthURL, BoxTokenURL                  string    // defaults: Box's OAuth endpoints (overridden in tests)
+	BoxAPI                                   string    // fake server base for tests ("" = Box)
+	S3Endpoint                               string    // file browser's S3 service URL ("" = AWS; tests use a fake)
+	GCSEndpoint                              string    // file browser's Cloud Storage URL ("" = Google)
+	KMSEndpoint                              string    // AWS KMS URL for tests ("" = AWS)
 	// AllowPrivateHosts lets FTP/SFTP/WebDAV/S3-compatible connections reach private networks
 	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
 	AllowPrivateHosts bool
+	B2API             string // Backblaze's sign-in API ("" = Backblaze; tests use a fake)
+	logins            loginFlows
+	PhotosAPI         string // replaces Google Photos' address (tests)
 }
 
 // DelegatedScopes are requested for a user's sign-in.
@@ -315,7 +328,7 @@ func Validate(in Input) error {
 		return validateRemote(in)
 	case WebDAVLogin:
 		return validateWebDAV(in)
-	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth:
+	case OneDriveOAuth, GDriveOAuth, DropboxOAuth, BoxOAuth, GPhotosOAuth:
 		return fmt.Errorf("%s connections are created by signing in", in.Kind)
 	default:
 		return fmt.Errorf("unknown kind %q", in.Kind)
@@ -323,10 +336,28 @@ func Validate(in Input) error {
 	return nil
 }
 
+// azureOptions keeps a customer's connection string out of private networks.
+func (m *Manager) azureOptions() []azblob.Option {
+	if m.AllowPrivateHosts {
+		return nil
+	}
+	return []azblob.Option{azblob.Guarded()}
+}
+
 // Create validates, seals and stores a connection entered in the panel.
 func (m *Manager) Create(ctx context.Context, in Input, actor string) (pgstate.Connection, error) {
 	if err := Validate(in); err != nil {
 		return pgstate.Connection{}, err
+	}
+	if in.Kind == GCSAccount {
+		if err := m.checkKeyHosts(in.Secret.ServiceAccountJSON); err != nil {
+			return pgstate.Connection{}, fmt.Errorf("%w: %w", ErrConnect, err)
+		}
+	}
+	if in.Kind == S3Keys && in.Meta["service"] == "b2" && in.Meta["endpoint"] == "" {
+		if err := m.fillB2(ctx, in); err != nil {
+			return pgstate.Connection{}, err
+		}
 	}
 	c := pgstate.Connection{Name: in.Name, Kind: in.Kind, Meta: in.Meta, Sealed: m.seal(in.Name, in.Secret), CreatedBy: actor}
 	if in.Kind == S3Role {
@@ -420,7 +451,7 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 		}
 		return st, err
 	case AzureConnStr:
-		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path)
+		return azblob.OpenConnString(sec.ConnectionString, u.Host, u.Path, m.azureOptions()...)
 	case GCSAccount:
 		cl, err := m.gcsClient(ctx, c, sec, endpoint)
 		if err != nil {
@@ -437,6 +468,8 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 			opts = append(opts, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/"))
 		}
 		return gdrive.Open(ctx, u.Host, u.Path, opts...)
+	case GPhotosOAuth:
+		return m.photos(ctx, c, sec)
 	case DropboxOAuth:
 		if m.Dropbox.ClientID == "" {
 			return nil, errors.New("Dropbox connections need CLOUDSYNC_DROPBOX_APP_KEY/SECRET on the worker")
@@ -451,12 +484,15 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 	case FTPLogin, SFTPLogin:
 		return m.openRemote(c, sec, u)
 	case WebDAVLogin:
+		if signedInYandex(c) {
+			return m.openFolderCloud(ctx, c, sec, u.Path)
+		}
 		return m.openWebDAV(c, sec, u)
 	case BoxOAuth:
 		if m.BoxCloud.ClientID == "" {
 			return nil, errors.New("Box connections need CLOUDSYNC_BOX_CLIENT_ID/SECRET on the worker")
 		}
-		ts := m.refreshing(ctx, c, sec, m.boxConfig())
+		ts := m.boxSource(ctx, c, false)
 		st := box.New(oauth2.NewClient(ctx, ts), box.RootID(u.Host), u.Path)
 		st.SetEndpoint(cmp.Or(endpoint, m.BoxAPI))
 		return st, nil
@@ -642,6 +678,11 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 			return c, errors.New("Google sign-in is not configured on the server")
 		}
 		ts = m.refreshing(ctx, c, sec, m.googleConfig())
+	case GPhotosOAuth:
+		if m.Google.ClientID == "" {
+			return c, errors.New("Google sign-in is not configured on the server")
+		}
+		ts = m.refreshing(ctx, c, sec, m.photosConfig())
 	case DropboxOAuth:
 		if m.Dropbox.ClientID == "" {
 			return c, errors.New("Dropbox sign-in is not configured on the server")
@@ -651,7 +692,7 @@ func (m *Manager) Check(ctx context.Context, name string) (pgstate.Connection, e
 		if m.BoxCloud.ClientID == "" {
 			return c, errors.New("Box sign-in is not configured on the server")
 		}
-		ts = m.refreshing(ctx, c, sec, m.boxConfig())
+		ts = m.boxSource(ctx, c, true)
 	case FTPLogin, SFTPLogin:
 		return m.checkRemote(ctx, c, sec)
 	case WebDAVLogin, S3Keys, AzureConnStr, GCSAccount:

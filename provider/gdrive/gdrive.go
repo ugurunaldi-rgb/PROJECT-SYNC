@@ -354,6 +354,9 @@ func (s *Store) Get(ctx context.Context, p string, rng *provider.Range) (io.Read
 	if err != nil {
 		return nil, provider.Object{}, mapErr(err)
 	}
+	if err := provider.CheckRange(resp, rng); err != nil {
+		return nil, provider.Object{}, err
+	}
 	return resp.Body, toObject(f, p), nil
 }
 
@@ -397,6 +400,12 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.Pu
 }
 
 // Delete moves the file to the customer's Drive trash (recoverable for 30 days).
+// MakeFolder implements provider.FolderMaker.
+func (s *Store) MakeFolder(ctx context.Context, p string) error {
+	_, err := s.folderID(ctx, s.full(p), true)
+	return err
+}
+
 func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 	f, err := s.lookup(ctx, p)
 	if err != nil {
@@ -406,6 +415,16 @@ func (s *Store) Delete(ctx context.Context, p, ifMatch string) error {
 		return fmt.Errorf("%w: %s changed", provider.ErrConflict, p)
 	}
 	_, err = s.svc.Files.Update(f.Id, &drive.File{Trashed: true}).Context(ctx).SupportsAllDrives(true).Fields("id").Do()
+	return mapErr(err)
+}
+
+// RemoveFolder trashes the folder; Drive takes its content along.
+func (s *Store) RemoveFolder(ctx context.Context, p string) error {
+	id, err := s.folderID(ctx, s.full(p), false)
+	if err != nil {
+		return err
+	}
+	_, err = s.svc.Files.Update(id, &drive.File{Trashed: true}).Context(ctx).SupportsAllDrives(true).Fields("id").Do()
 	return mapErr(err)
 }
 
@@ -560,11 +579,66 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	if a.StorageQuota == nil {
 		return provider.Space{}, nil
 	}
-	return provider.Space{Used: a.StorageQuota.Usage, Total: a.StorageQuota.Limit}, nil
+	q := a.StorageQuota
+	return provider.Space{Used: q.Usage, Total: q.Limit, Files: max(q.UsageInDrive-q.UsageInDriveTrash, 0),
+		Trash: q.UsageInDriveTrash, Other: max(q.Usage-q.UsageInDrive, 0)}, nil
+}
+
+// DirSizes adds up every folder under dir from one listing of the whole drive
+// (provider.DirSizer): one request per 1000 files instead of one per folder.
+func (s *Store) DirSizes(ctx context.Context, dir string) (map[string]int64, error) {
+	root, err := s.folderID(ctx, s.full(dir), false)
+	if err != nil {
+		return nil, err
+	}
+	if root == "root" { // parents name My Drive by its id
+		f, err := s.svc.Files.Get(root).Context(ctx).Fields("id").Do()
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		root = f.Id
+	}
+	kids := map[string][]*drive.File{}
+	for token := ""; ; {
+		l, err := s.list(ctx, "trashed = false", token, 1000)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range l.Files {
+			if len(f.Parents) > 0 {
+				kids[f.Parents[0]] = append(kids[f.Parents[0]], f)
+			}
+		}
+		if token = l.NextPageToken; token == "" {
+			break
+		}
+	}
+	var sum func(id string, depth int) int64
+	sum = func(id string, depth int) (n int64) {
+		for _, f := range kids[id] {
+			if f.MimeType != folderMime {
+				n += f.Size
+			} else if depth < 100 {
+				n += sum(f.Id, depth+1)
+			}
+		}
+		return n
+	}
+	out := map[string]int64{}
+	for _, f := range kids[root] {
+		if f.MimeType == folderMime {
+			out[f.Name] += sum(f.Id, 0)
+		}
+	}
+	return out, nil
 }
 
 // searchPages bounds one Search.
 const searchPages = 5
+
+// lookPages of 1000: how far a search goes through the file list itself when
+// Drive's own search, which only matches the beginnings of words, finds nothing.
+const lookPages = 10
 
 // Search finds items by name (provider.Searcher).
 func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]provider.Object, error) {
@@ -578,8 +652,9 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 	}
 	var out []provider.Object
 	token := ""
-	for range searchPages {
-		l, err := s.list(ctx, q, token, listPageSize)
+	size, pages := int64(listPageSize), searchPages
+	for page := 0; page < pages; page++ {
+		l, err := s.list(ctx, q, token, size)
 		if err != nil {
 			return nil, err
 		}
@@ -608,9 +683,14 @@ func (s *Store) Search(ctx context.Context, dir, name string, limit int) ([]prov
 				return out, nil
 			}
 		}
-		if token = l.NextPageToken; token == "" {
+		token = l.NextPageToken
+		if token != "" && page+1 < pages {
+			continue
+		}
+		if len(out) > 0 || size != int64(listPageSize) {
 			break
 		}
+		q, token, size, pages, page = "trashed = false", "", 1000, lookPages, -1
 	}
 	return out, nil
 }

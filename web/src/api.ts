@@ -22,11 +22,12 @@ export interface Pair {
   encryption_key?: string;
   encrypted_side?: "destination" | "source";
   conflict_policy?: string;
+  only?: string[];
   last_transfer?: { at: string; bytes: number; objects_copied: number; objects_deleted: number };
   active?: "queued" | "running";
 }
 
-export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login";
+export type ConnKind = "onedrive_app" | "onedrive_oauth" | "s3_keys" | "azblob_connstr" | "gdrive_oauth" | "gphotos_oauth" | "encryption_key" | "s3_role" | "gcs_service_account" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login";
 
 export interface Connection {
   name: string;
@@ -45,7 +46,7 @@ export interface Connection {
 export interface Access { connection: string; level: "read" | "write"; root: string }
 
 // Kinds renewed by signing in again, and kinds with a quick credential check.
-export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", dropbox_oauth: "dropbox", box_oauth: "box" };
+export const signInKind: Partial<Record<ConnKind, "microsoft" | "google" | "google_photos" | "dropbox" | "box">> = { onedrive_oauth: "microsoft", gdrive_oauth: "google", gphotos_oauth: "google_photos", dropbox_oauth: "dropbox", box_oauth: "box" };
 export const checkable = ({ kind: k, meta }: Pick<Connection, "kind" | "meta">) => k === "onedrive_app" || k === "ftp_login" || k === "sftp_login" || k === "webdav_login" || k in signInKind
   || (k === "s3_keys" || k === "azblob_connstr" || k === "gcs_service_account") && !!(meta.service || meta.endpoint || meta.bucket);
 
@@ -70,7 +71,7 @@ export interface ConnSecret {
 
 // URI scheme each connection kind serves (mirrors connections.Scheme).
 export const connScheme: Record<ConnKind, string> = {
-  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", webdav_login: "webdav://", encryption_key: "\u0000",
+  onedrive_app: "onedrive://", onedrive_oauth: "onedrive://", s3_keys: "s3://", azblob_connstr: "az://", gdrive_oauth: "gdrive://", gphotos_oauth: "gphotos://", s3_role: "s3://", gcs_service_account: "gs://", dropbox_oauth: "dropbox://", box_oauth: "box://", ftp_login: "ftp://", sftp_login: "sftp://", webdav_login: "webdav://", encryption_key: "\u0000",
 };
 
 export interface Run {
@@ -118,6 +119,12 @@ export interface Preview {
   estimated_cost_usd: number;
 }
 
+export type Answer = "both" | "skip" | "overwrite";
+export interface TransferOptions { move?: boolean; conflict?: Answer; each?: Record<string, Answer>; mail?: boolean; check?: boolean; split?: boolean }
+// Something the destination would not take (transfer/limits.go).
+export interface Limits { max_file?: number; may_max_file?: number; free: number; free_known: boolean }
+export interface Problem { kind: "file_too_big" | "needs_plan" | "name_too_long" | "path_too_long" | "too_deep" | "folder_full" | "no_space" | "daily_limit"; path?: string; size?: number; limit: number }
+
 export type Role = "admin" | "operator" | "viewer";
 
 export interface Org { id: number; name: string; kind: "company" | "personal"; require_mfa: boolean }
@@ -128,6 +135,7 @@ export interface Me {
   mfa_enrolled: boolean;
   mfa_ok: boolean;
   no_password?: boolean; // signs in with Google or Microsoft only
+  terms_due?: boolean; mail_tell?: string; // a new account that has not accepted the terms yet
   staff?: Staff;
   org?: Org;
 }
@@ -207,9 +215,10 @@ export interface TransferItem { path: string; dir: boolean }
 
 export interface Transfer {
   id: string;
-  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] };
+  request: { source_connection: string; destination_connection: string; destination_path: string; items: TransferItem[] } & TransferOptions;
   by?: string;
-  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled";
+  state: "listing" | "copying" | "done" | "partial" | "failed" | "canceled" | "held";
+  problems?: Problem[]; problem_count?: number;
   files: number;
   files_done: number;
   skipped: number;
@@ -222,11 +231,13 @@ export interface Transfer {
 }
 
 // One line of the record of what was moved (History.tsx).
-export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync" }
+// shared_until: its owner lets the site's team see the names until then.
+export interface LogEntry extends Transfer { kind: "copy" | "upload" | "download" | "sync"; shared_until?: string }
+export interface SiteCard { clouds: { name: string; kind: string }[] | null; month_bytes: number; total_bytes: number; transfers: LogEntry[] }
 export interface LogPage { transfers: LogEntry[]; more: boolean }
 
 // Connection kinds the file browser can open.
-export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
+export const browsable = (k: ConnKind) => ["onedrive_oauth", "gdrive_oauth", "gphotos_oauth", "dropbox_oauth", "box_oauth", "s3_keys", "s3_role", "azblob_connstr", "gcs_service_account", "ftp_login", "sftp_login", "webdav_login"].includes(k);
 
 export class Unauthorized extends Error {}
 
@@ -235,8 +246,10 @@ export const can = {
   manage: (r: Role) => r === "admin",
 };
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// within gives up after so many seconds: a request must not wait for ever.
+async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
+    signal: within ? AbortSignal.timeout(within * 1000) : undefined,
     method,
     credentials: "same-origin",
     headers: {
@@ -253,7 +266,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export type Copies = { size: number; sure: boolean; files: { connection: string; name: string; path: string }[] };
-export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[] }[]; already: number; more: string[]; failed: string[] };
+export type PhotoScan = { sources: { connection: string; files: number; bytes: number; paths: string[]; items: Entry[] }[]; already: number; more: string[]; failed: string[] };
 export type DuplicateScan = { groups: Copies[]; total: number; more: string[]; failed: string[] };
 
 // Friendly wording for the server's error messages (unknown ones are shown as is).
@@ -297,7 +310,8 @@ const messages: Record<string, Key> = {
   "invalid file name": "Invalid file name",
   "connection test failed: the service refused the user name, password or key": "The service refused the username, password or key",
   "connection test failed: no such bucket or folder": "There is no such bucket or folder",
-  "connection test failed: this key may not list buckets: enter the bucket name": "This key can't list buckets. Enter the bucket name as well.",
+  "connection test failed: the key was refused or may not list buckets: check the key, or enter the bucket name": "The key was refused or can't list buckets. Check the key, or enter the bucket name.",
+  "connection test failed: the service refused: check the key and its access to this bucket": "The service refused. Check the key and its access to this bucket.",
   "connection test failed: this server address is on a private network and is not allowed": "This address is on a private network. The server must be reachable from the internet.",
   "the server address must start with https://": "The address must start with https://",
   "choose a file or folder to download": "Choose a file or folder to download",
@@ -325,6 +339,9 @@ export const api = {
   loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
   loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
     call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company }),
+  setMail: (tell: string, lang: string) => call<void>("PUT", "/auth/mail", { tell, lang }),
+  forgot: (email: string, lang: string) => call<void>("POST", "/auth/forgot", { email, lang }),
+  resetPassword: (token: string, password: string) => call<void>("POST", "/auth/reset", { token, password }),
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
   signup: (email: string, password: string, account_type: "personal" | "company", company: string) =>
     call<Me>("POST", "/auth/signup", { email, password, account_type, company }),
@@ -332,6 +349,7 @@ export const api = {
   setOrg: (name: string, require_mfa: boolean) => call<Org>("PUT", "/org", { name, require_mfa }),
   me: () => call<Me>("GET", "/auth/me"),
   logout: () => call<void>("POST", "/auth/logout"),
+  mfaDisable: (code: string) => call<Me>("POST", "/auth/mfa/disable", { code }),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
   deleteAccount: (password: string) => call<{ account_deleted: boolean }>("DELETE", "/auth/account", { password }),
@@ -341,10 +359,10 @@ export const api = {
   create: (pair: Partial<Pair>) => call<Pair>("POST", "/pairs", pair),
   update: (pair: Pair) => {
     const { name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side } = pair;
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only } = pair;
     return call<Pair>("PUT", p(name), { // cron too: leaving it out would drop the schedule
       name, source, destination, source_endpoint, destination_endpoint, delete_missing, max_delete, every_seconds, cron, enabled,
-      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side,
+      source_connection, destination_connection, mode, conflict_policy, encryption_key, encrypted_side, only,
     });
   },
   remove: (name: string) => call<void>("DELETE", p(name)),
@@ -364,29 +382,41 @@ export const api = {
   userAccess: (id: number) => call<{ user_id: number; admin: boolean; access: Access[] }>("GET", `/users/${id}/access`),
   setUserAccess: (id: number, access: Access[]) => call<{ access: Access[] }>("PUT", `/users/${id}/access`, access),
   audit: () => call<AuditEntry[]>("GET", "/audit"),
-  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean; yandex_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: ConnSecret) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
+  nextcloudStart: (name: string, address: string) =>
+    call<{ url: string; handle: string }>("POST", "/connections/nextcloud/start", { name, address }),
+  nextcloudPoll: (handle: string) => call<{ done: boolean }>("POST", "/connections/nextcloud/poll", { handle }),
   deleteConnection: (name: string) => call<void>("DELETE", `/connections/${encodeURIComponent(name)}`),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "dropbox" | "box") =>
+  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box" | "yandex") =>
     call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
   browse: (conn: string, path: string) =>
     call<{ path: string; entries: Entry[] }>("GET", `/connections/${encodeURIComponent(conn)}/browse?path=${encodeURIComponent(path)}`),
-  space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
+  space: (conn: string) => call<{ known: boolean; used?: number; total?: number; files?: number; trash?: number; other?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
+  // all the folders under path at once, where the cloud can (Google Drive)
+  sizes: (conn: string, path: string) =>
+    call<{ known: boolean; sizes?: Record<string, number> }>("GET", `/connections/${encodeURIComponent(conn)}/sizes?path=${encodeURIComponent(path)}`),
   size: (conn: string, path: string) =>
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
+  acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
+  makeFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
+  deleteFiles: (connection: string, paths: string[], folders: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders }),
+  clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
+    call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
-  record: (q: string, before?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before })),
-  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
-    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang() }),
+  record: (q: string, before?: string, from?: string) => call<LogPage>("GET", "/transfers/history" + query({ q, before, from })),
+  startTransfer: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string, options: TransferOptions = {}) =>
+    call<Transfer>("POST", "/transfers", { source_connection, items, destination_connection, destination_path, lang: appLang(), ...options }),
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
   // upload streams one file from the user's computer into folder of conn (XHR for progress).
-  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal) =>
+  limits: (conn: string) => call<Limits>("GET", `/connections/${encodeURIComponent(conn)}/limits`),
+  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal, split = false) =>
     new Promise<{ path: string; size: number; renamed: boolean }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}`);
+      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}${split ? "&split=1" : ""}`);
       xhr.setRequestHeader("X-CloudSync", "1");
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (e) => onProgress(e.loaded);
@@ -402,8 +432,8 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort());
       xhr.send(file);
     }),
-  search: (q: string) => call<{ results: Found[]; more: string[]; failed: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}`),
-  photos: (to: string, folder: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}`),
+  search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
+  photos: (to: string, folder: string, from: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}&from=${encodeURIComponent(from)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),
   deleteDuplicate: (keep: { connection: string; path: string }, remove: { connection: string; path: string }) =>
     call<object>("POST", "/duplicates/delete", { keep: { connection: keep.connection, path: keep.path }, remove: { connection: remove.connection, path: remove.path } }),
@@ -420,6 +450,13 @@ export const api = {
   siteDelete: (id: number) => call<void>("DELETE", `/site/users/${id}`),
   siteTeam: (id: number, role: "" | "operator" | "admin") => call<void>("PUT", `/site/users/${id}/team`, { role }),
   siteAdd: (email: string, password: string, role: "operator" | "admin") => call<void>("POST", "/site/team", { email, password, role }),
+  siteEmail: (id: number, email: string) => call<void>("PUT", `/site/users/${id}/email`, { email }),
+  siteSendReset: (id: number) => call<void>("POST", `/site/users/${id}/send-reset`),
+  pickStart: (name: string) => call<{ url: string }>("POST", `/connections/${encodeURIComponent(name)}/picker`),
+  picked: (name: string) => call<{ picked: boolean }>("GET", `/connections/${encodeURIComponent(name)}/picker`),
+  siteCard: (id: number) => call<SiteCard>("GET", `/site/users/${id}`),
+  shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
+  siteSignIns: (id: number) => call<{ entries: AuditEntry[] }>("GET", `/site/users/${id}/sign-ins`),
   siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),
 
   usage: (month?: string) => call<Usage>("GET", "/usage" + (month ? `?month=${encodeURIComponent(month)}` : "")),

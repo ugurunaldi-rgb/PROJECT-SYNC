@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { api, type ConnSecret } from "./api";
+import { useCloudTerms } from "./extras";
 import { t } from "./i18n";
 
 // Connect an FTP/FTPS or SFTP server (a NAS, hosting account or company server).
@@ -10,8 +11,8 @@ export default function ServerForm({ taken, onAdded }: { taken: string[]; onAdde
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const { askTerms, termsDialog } = useCloudTerms((e) => setError((e as Error).message));
+  const submit = async () => {
     setBusy(true);
     setError("");
     try {
@@ -41,7 +42,9 @@ export default function ServerForm({ taken, onAdded }: { taken: string[]; onAdde
     }
   };
   return (
-    <form onSubmit={submit}>
+    <>
+    {termsDialog}
+    <form onSubmit={(e) => { e.preventDefault(); askTerms((f.name ?? "").trim() || (f.host ?? "").trim(), submit); }}>
       <div className="grid">
         <label>
           {t("Protocol")}
@@ -85,5 +88,6 @@ export default function ServerForm({ taken, onAdded }: { taken: string[]; onAdde
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>{busy ? t("Connecting…") : t("Connect and save")}</button>
     </form>
+    </>
   );
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/api"
 	"github.com/ugurunaldi-rgb/project-sync/internal/graphfake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
@@ -65,6 +66,24 @@ func TestSearchAndShare(t *testing.T) {
 	if code != 200 || len(res.Results) != 2 || res.Results[0].Path != "Belgeler/"+word+".pdf" || res.Results[1].Path != "files/arsiv "+word || !res.Results[1].Dir {
 		t.Fatalf("search: %d %s", code, body)
 	}
+	// One cloud chosen: only it is searched.
+	_, body = call(t, srv, "GET", "/api/v1/search?q="+word+"&c="+url.QueryEscape(bucket), token, nil)
+	res.Results = nil
+	_ = json.Unmarshal(body, &res)
+	if len(res.Results) != 1 || res.Results[0].Connection != bucket {
+		t.Fatalf("one cloud: %s", body)
+	}
+	// Time runs out: the answer still comes, naming the clouds not finished.
+	old := *api.SearchTotal
+	*api.SearchTotal = time.Nanosecond
+	code, body = call(t, srv, "GET", "/api/v1/search?q="+word+"&c="+url.QueryEscape(drive), token, nil)
+	*api.SearchTotal = old
+	var late struct{ Slow []string }
+	_ = json.Unmarshal(body, &late)
+	if code != 200 || len(late.Slow) != 1 || late.Slow[0] != drive {
+		t.Fatalf("slow: %d %s", code, body)
+	}
+
 	// A mistyped name: nothing is named so, the similar ones are offered.
 	code, body = call(t, srv, "GET", "/api/v1/search?q="+url.QueryEscape("fatrua"+stamp), token, nil)
 	var near struct {

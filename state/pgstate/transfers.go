@@ -25,6 +25,7 @@ type Transfer struct {
 	Started  time.Time
 	Finished *time.Time
 	Names    map[string]TransferName
+	Shared   *time.Time // the team may see its names until then
 }
 
 // TransferName is the destination name chosen for one file.
@@ -55,7 +56,9 @@ type LogQuery struct {
 	Org    int64     // one account; 0 = all
 	By     string    // one person; "" = everybody
 	Q      string    // words that all occur in the names; "" = all
+	Ref    string    // start of the number, or part of a cloud's name; "" = all. For the team, who do not search names
 	Before time.Time // only older ones; zero = from the latest on
+	From   time.Time // none older than this; zero = no lower end
 	Limit  int       // 0 = no limit
 }
 
@@ -65,15 +68,24 @@ func (db *DB) TransferLog(ctx context.Context, q LogQuery) ([]Transfer, error) {
 	if !q.Before.IsZero() {
 		before = &q.Before
 	}
-	rows, err := db.pool.Query(ctx, `SELECT id, org_id, COALESCE(by_email, ''), kind, status, started_at, finished_at FROM transfers
+	var from *time.Time
+	if !q.From.IsZero() {
+		from = &q.From
+	}
+	rows, err := db.pool.Query(ctx, `SELECT id, org_id, COALESCE(by_email, ''), kind, status, started_at, finished_at, shared_until FROM transfers
 		WHERE ($1 = 0 OR org_id = $1) AND ($2 = '' OR by_email = $2) AND ($3::timestamptz IS NULL OR started_at < $3)
+		  AND ($7::timestamptz IS NULL OR started_at >= $7)
+		  AND status::text NOT LIKE '%"state":"held"%'
 		  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) word WHERE strpos(names, word) = 0)
-		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit)
+		  AND ($6 = '' OR strpos(id, $6) = 1
+		    OR strpos(lower(status->'request'->>'source_connection'), $6) > 0
+		    OR strpos(lower(status->'request'->>'destination_connection'), $6) > 0)
+		ORDER BY started_at DESC LIMIT NULLIF($5, 0)`, q.Org, q.By, before, strings.Fields(provider.FoldName(q.Q)), q.Limit, strings.ToLower(q.Ref), from)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (t Transfer, err error) {
-		err = r.Scan(&t.ID, &t.Org, &t.By, &t.Kind, &t.Status, &t.Started, &t.Finished)
+		err = r.Scan(&t.ID, &t.Org, &t.By, &t.Kind, &t.Status, &t.Started, &t.Finished, &t.Shared)
 		return t, err
 	})
 }
@@ -97,6 +109,45 @@ func (db *DB) SetTransferName(ctx context.Context, id, want string, n TransferNa
 	_, err := db.pool.Exec(ctx, `INSERT INTO transfer_names (transfer_id, want, got, done) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (transfer_id, want) DO UPDATE SET got = EXCLUDED.got, done = EXCLUDED.done`, id, want, n.Got, n.Done)
 	return err
+}
+
+// ShareTransfer lets the team see the names of one transfer of by until then
+// (nil takes it back). found is false when by has no such transfer.
+func (db *DB) ShareTransfer(ctx context.Context, org int64, by, id string, until *time.Time) (found bool, err error) {
+	tag, err := db.pool.Exec(ctx, "UPDATE transfers SET shared_until = $4 WHERE id = $1 AND org_id = $2 AND by_email = $3", id, org, by, until)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// MovedBytes is what an account has copied: since a day, and ever.
+func (db *DB) MovedBytes(ctx context.Context, org int64, since time.Time) (month, total int64, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT coalesce(sum(bytes_copied) FILTER (WHERE run_at >= $2), 0)::bigint, coalesce(sum(bytes_copied), 0)::bigint
+		FROM usage WHERE org_id = $1`, org, since).Scan(&month, &total)
+	return month, total, err
+}
+
+// Cloud is a connected cloud as the team sees it: never its keys.
+type Cloud struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+// Clouds lists the clouds connected in an account.
+func (db *DB) Clouds(ctx context.Context, org int64) ([]Cloud, error) {
+	rows, err := db.pool.Query(ctx, "SELECT name, kind FROM connections WHERE org_id = $1 ORDER BY name", org)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Cloud])
+}
+
+// Copying reports whether a copy from connection conn is still running.
+func (db *DB) Copying(ctx context.Context, conn string) (busy bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM transfers WHERE org_id = $1 AND finished_at IS NULL
+		AND status->'request'->>'source_connection' = $2)`, OrgOf(ctx), conn).Scan(&busy)
+	return busy, err
 }
 
 // ReleaseTransfers gives up runner's unfinished transfers (clean shutdown).

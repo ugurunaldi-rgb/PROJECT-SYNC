@@ -90,7 +90,7 @@ func (s *Server) recallUpload(w http.ResponseWriter, r *http.Request) {
 		changed()
 		return
 	}
-	synced, err := s.syncsDeletions(r.Context(), at)
+	synced, err := s.syncsDeletions(r.Context(), at, false)
 	if err != nil {
 		s.internal(w, err)
 		return

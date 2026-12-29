@@ -230,6 +230,8 @@ CREATE TABLE IF NOT EXISTS transfers (
 CREATE INDEX IF NOT EXISTS transfers_open ON transfers(beat) WHERE finished_at IS NULL;
 CREATE INDEX IF NOT EXISTS transfers_started ON transfers(started_at DESC);
 CREATE INDEX IF NOT EXISTS transfers_org ON transfers(org_id);
+-- until when the team may see the names in this transfer: its owner said so
+ALTER TABLE transfers ADD COLUMN IF NOT EXISTS shared_until timestamptz;
 -- Destination names chosen while copying ("name (2).txt"), kept until the
 -- transfer ends so that a resumed one does not copy those files again.
 CREATE TABLE IF NOT EXISTS transfer_names (
@@ -260,6 +262,15 @@ CREATE INDEX IF NOT EXISTS share_links_org ON share_links(org_id);
 -- v18: transfers is the record of who moved what. Uploads, downloads and the
 -- runs of syncs get a row too (kind); names is what the search looks through.
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS by_email text;
+
+-- what a person accepted and when; cloud '' = the terms of the account itself
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_due boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS consents (
+    user_id  bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    cloud    text NOT NULL,
+    version  text NOT NULL,
+    at       timestamptz NOT NULL DEFAULT now()
+);
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS kind     text NOT NULL DEFAULT 'copy';
 ALTER TABLE transfers ADD COLUMN IF NOT EXISTS names    text NOT NULL DEFAULT '';
 UPDATE transfers SET by_email = COALESCE(substring(status::text from '"by":"([^"]*)"'), '') WHERE by_email IS NULL;
@@ -267,6 +278,10 @@ CREATE INDEX IF NOT EXISTS transfers_by ON transfers(by_email, started_at DESC);
 -- A sync belongs to whoever made it: apart from the account's admins nobody
 -- else sees it.
 ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS created_by text;
+-- Files and folders of the source that take part; empty = all of it.
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS only_paths text[] NOT NULL DEFAULT '{}';
+-- Percent of the run going on now; null when none is.
+ALTER TABLE sync_pairs ADD COLUMN IF NOT EXISTS progress smallint;
 UPDATE sync_pairs p SET created_by = COALESCE((SELECT a.actor FROM audit_log a
     WHERE a.org_id = p.org_id AND a.action = 'pair.create' AND a.target = p.name ORDER BY a.id DESC LIMIT 1), '')
     WHERE created_by IS NULL;
@@ -274,3 +289,16 @@ UPDATE sync_pairs p SET created_by = COALESCE((SELECT a.actor FROM audit_log a
 -- blocked: kept out by that team; disabled is up to the account's admins.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS staff   text NOT NULL DEFAULT '' CHECK (staff IN ('', 'operator', 'admin', 'owner'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+
+-- Which endings of a transfer are mailed: all, stopped, finished or never.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_tell text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS summary_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_lang text NOT NULL DEFAULT '';
+
+-- One open "forgot password" link per user.
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash text NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+);

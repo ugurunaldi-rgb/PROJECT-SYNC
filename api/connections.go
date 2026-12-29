@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -29,6 +30,9 @@ type Connection struct {
 	// they are limited to ("" = whole connection).
 	Access string `json:"access,omitempty"`
 	Root   string `json:"root,omitempty"`
+	// Trash: deleted files can be got back, so deleting, moving and new
+	// folders are offered.
+	Trash bool `json:"trash,omitempty"`
 }
 
 func view(c pgstate.Connection, usedBy []string) Connection {
@@ -87,6 +91,7 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		v := view(c, used[c.ID])
 		v.Access = pgstate.AccessWrite
+		v.Trash = connections.Trashes(c.Kind)
 		if !admin {
 			a, ok := rights[c.ID]
 			if !ok {
@@ -94,10 +99,14 @@ func (s *Server) listConns(w http.ResponseWriter, r *http.Request) {
 			}
 			v.Access, v.Root, v.UsedBy = a.Level, a.Root, []string{}
 		}
+		if connections.ReadOnly(c.Kind) {
+			v.Access = pgstate.AccessRead
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"connections": out, "microsoft_sign_in": s.Conns.OAuthEnabled(),
-		"google_sign_in": s.Conns.GoogleEnabled(), "dropbox_sign_in": s.Conns.DropboxEnabled(), "box_sign_in": s.Conns.BoxEnabled()})
+		"google_sign_in": s.Conns.GoogleEnabled(), "dropbox_sign_in": s.Conns.DropboxEnabled(), "box_sign_in": s.Conns.BoxEnabled(),
+		"yandex_sign_in": s.Conns.YandexEnabled()})
 }
 
 type connInput struct {
@@ -143,6 +152,57 @@ func (s *Server) createConn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, view(c, nil))
 }
 
+// connectFailed answers a sign-in's error.
+func (s *Server) connectFailed(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, pgstate.ErrConnExists):
+		fail(w, http.StatusConflict, err.Error())
+	case errors.Is(err, connections.ErrConnect):
+		fail(w, http.StatusBadRequest, err.Error())
+	default:
+		s.internal(w, err)
+	}
+}
+
+// nextcloudStart: {name, address} -> {url to open, handle to poll with}.
+func (s *Server) nextcloudStart(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	var in struct{ Name, Address string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !validName.MatchString(in.Name) || in.Address == "" {
+		fail(w, http.StatusBadRequest, "name and address are required")
+		return
+	}
+	login, handle, err := s.Conns.StartNextcloud(r.Context(), in.Name, in.Address, actorOf(r))
+	if err != nil {
+		s.connectFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": login, "handle": handle})
+}
+
+// nextcloudPoll: {handle} -> {done}, saving the connection when signed in.
+func (s *Server) nextcloudPoll(w http.ResponseWriter, r *http.Request) {
+	if !s.conns(w) {
+		return
+	}
+	var in struct{ Handle string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Handle == "" {
+		fail(w, http.StatusBadRequest, "handle is required")
+		return
+	}
+	c, done, err := s.Conns.PollNextcloud(r.Context(), in.Handle, actorOf(r))
+	if err != nil {
+		s.connectFailed(w, err)
+		return
+	}
+	if done {
+		s.audit1(r, "connection.create", c.Name)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"done": done})
+}
+
 func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
@@ -163,6 +223,11 @@ func (s *Server) deleteConn(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.DB.DeleteConnection(r.Context(), c.ID)
+		if err == nil { // the stored tokens are gone either way
+			if rerr := s.Conns.Revoke(r.Context(), c); rerr != nil {
+				slog.Warn("revoke sign-in", "connection", c.ID, "err", rerr)
+			}
+		}
 	}
 	switch {
 	case errors.Is(err, pgstate.ErrConnInUse):
@@ -245,12 +310,24 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind = connections.GDriveOAuth
+	case "google_photos":
+		if !s.Conns.GoogleEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Google sign-in is not configured on the server")
+			return
+		}
+		kind = connections.GPhotosOAuth
 	case "dropbox":
 		if !s.Conns.DropboxEnabled() {
 			fail(w, http.StatusServiceUnavailable, "Dropbox sign-in is not configured on the server")
 			return
 		}
 		kind = connections.DropboxOAuth
+	case "yandex":
+		if !s.Conns.YandexEnabled() {
+			fail(w, http.StatusServiceUnavailable, "Yandex sign-in is not configured on the server")
+			return
+		}
+		kind = "yandex"
 	case "box":
 		if !s.Conns.BoxEnabled() {
 			fail(w, http.StatusServiceUnavailable, "Box sign-in is not configured on the server")
@@ -258,7 +335,7 @@ func (s *Server) oauthStart(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = connections.BoxOAuth
 	default:
-		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "dropbox" or "box"`)
+		fail(w, http.StatusBadRequest, `provider: "microsoft", "google", "google_photos", "dropbox", "box" or "yandex"`)
 		return
 	}
 	u, err := s.Conns.StartSignIn(r.Context(), kind, in.Name, actorOf(r))

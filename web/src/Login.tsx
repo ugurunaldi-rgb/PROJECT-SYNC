@@ -53,6 +53,32 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
   });
   const [providers, setProviders] = useState({ google: false, microsoft: false });
   const [busy, setBusy] = useState(false);
+  // "Forgot password": ask for a link, then set the new password with it.
+  const [token, setToken] = useState(() => (window.location.hash.startsWith("#reset=") ? window.location.hash.slice(7) : ""));
+  const [forgot, setForgot] = useState(() => window.location.hash === "#forgot");
+  const [note, setNote] = useState("");
+  const recover = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (token) {
+        await api.resetPassword(token, password);
+        window.history.replaceState(null, "", window.location.pathname);
+        setToken("");
+        setForgot(false);
+        setPassword("");
+        setNote(t("Your new password is saved. Sign in with it."));
+      } else {
+        await api.forgot(email, appLang());
+        setNote(t("If this address has an account, a link is on its way. It works for one hour."));
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   useEffect(() => { api.loginProviders().then(setProviders, () => undefined); }, []);
   const signInWith = async (provider: "google" | "microsoft") => {
     if (signup && type === "company" && !company.trim()) { setError(t("Enter your company name first.")); return; }
@@ -77,6 +103,26 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
       setBusy(false);
     }
   };
+  if (!signup && (forgot || token)) {
+    return (
+      <AuthShell>
+        <form className="auth-card" onSubmit={recover}>
+          <h1>{token ? t("Set a new password") : t("Forgot your password?")}</h1>
+          {token ? (
+            <label>{t("Password (at least 12 characters)")}
+              <input type="password" autoComplete="new-password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
+            </label>
+          ) : (
+            <label>{t("Email")}<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
+          )}
+          {error && <p className="error">{error}</p>}
+          {note && <p className="muted" role="status">{note}</p>}
+          <button type="submit" className="btn sun" disabled={busy}>{token ? t("Save password") : t("Send me a link")}</button>
+          <button type="button" className="link" onClick={() => { setForgot(false); setToken(""); setError(""); setNote(""); window.history.replaceState(null, "", window.location.pathname); }}>{t("Back to sign in")}</button>
+        </form>
+      </AuthShell>
+    );
+  }
   return (
     <AuthShell>
       <form className="auth-card" onSubmit={submit}>
@@ -105,6 +151,8 @@ export function AuthPage({ mode, onDone }: { mode: "login" | "signup"; onDone: (
             value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {error && <p className="error">{error}</p>}
+        {!signup && note && <p className="muted" role="status">{note}</p>}
+        {!signup && <button type="button" className="link" onClick={() => { setForgot(true); setError(""); setNote(""); }}>{t("Forgot your password?")}</button>}
         <button type="submit" className="btn sun" disabled={busy}>{signup ? t("Create account") : t("Sign in")}</button>
         <p className="switch">
           {signup ? <>{t("Already have an account?")} <a {...link("/login")}>{t("Sign in")}</a></> : <>{t("Don't have an account?")} <a {...link("/signup")}>{t("Sign up free")}</a></>}

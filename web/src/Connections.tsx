@@ -4,6 +4,7 @@ import ServerForm from "./ServerForm";
 import StorageForm from "./StorageForm";
 import { serviceOf } from "./services";
 import { api, can, checkable, signInKind, type Connection, type ConnKind, type ConnSecret, type Role } from "./api";
+import { useCloudTerms } from "./extras";
 import { locale, t, type Key } from "./i18n";
 
 export const kindLabel: Record<ConnKind, Key> = {
@@ -12,6 +13,7 @@ export const kindLabel: Record<ConnKind, Key> = {
   s3_keys: "Amazon S3 (access key)",
   azblob_connstr: "Azure Blob (connection string)",
   gdrive_oauth: "Google Drive (Google sign-in)",
+  gphotos_oauth: "Google Photos (Google sign-in)",
   dropbox_oauth: "Dropbox (Dropbox sign-in)",
   ftp_login: "FTP / FTPS server",
   sftp_login: "SFTP server (SSH)",
@@ -47,8 +49,8 @@ roles/iam.serviceAccountTokenCreator on it; this way no long-lived key is create
 // newKey makes a random 256-bit key in the browser (base64).
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 
-type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login"> | "microsoft_sign_in" | "google_sign_in";
-const signInLabel: Record<string, Key> = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google" };
+type FormKind = Exclude<ConnKind, "onedrive_oauth" | "gdrive_oauth" | "gphotos_oauth" | "dropbox_oauth" | "box_oauth" | "ftp_login" | "sftp_login" | "webdav_login"> | "microsoft_sign_in" | "google_sign_in" | "google_photos_sign_in";
+const signInLabel: Record<string, Key> = { microsoft_sign_in: "Sign in with Microsoft", google_sign_in: "Sign in with Google", google_photos_sign_in: "Sign in with Google" };
 
 function details(c: Connection) {
   const m = c.meta;
@@ -67,8 +69,9 @@ function Health({ c }: { c: Connection }) {
 }
 
 function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: boolean; onAdded: (name: string) => void }) {
+  const { askTerms, termsDialog } = useCloudTerms((e) => setError((e as Error).message));
   const [kind, setKind] = useState<FormKind>(signIn ? "microsoft_sign_in" : google ? "google_sign_in" : "onedrive_app");
-  const redirect = kind === "microsoft_sign_in" || kind === "google_sign_in";
+  const redirect = kind === "microsoft_sign_in" || kind === "google_sign_in" || kind === "google_photos_sign_in";
   const [name, setName] = useState("");
   const [f, setF] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -86,9 +89,9 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
     setError("");
     try {
       const n = name.trim();
-      if (kind === "microsoft_sign_in" || kind === "google_sign_in") {
-        const { url } = await api.startSignIn(n, kind === "google_sign_in" ? "google" : "microsoft");
-        window.location.assign(url); // back to ?tab=connections after sign-in
+      if (kind === "microsoft_sign_in" || kind === "google_sign_in" || kind === "google_photos_sign_in") {
+        askTerms(n, () => api.startSignIn(n, kind === "google_sign_in" ? "google" : kind === "google_photos_sign_in" ? "google_photos" : "microsoft").then((r) => window.location.assign(r.url), (e) => setError((e as Error).message))); // back to ?tab=connections after sign-in
+        setBusy(false);
         return;
       }
       const meta: Record<string, string> = {};
@@ -129,6 +132,8 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
     }
   };
   return (
+    <>
+    {termsDialog}
     <form className="card add" onSubmit={submit}>
       <h2>{t("New connection")}</h2>
       <div className="grid">
@@ -137,6 +142,7 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
           <select value={kind} onChange={(e) => { setKind(e.target.value as FormKind); setF({}); }}>
             {signIn && <option value="microsoft_sign_in">{t(kindLabel.onedrive_oauth)}</option>}
             {google && <option value="google_sign_in">{t(kindLabel.gdrive_oauth)}</option>}
+            {google && <option value="google_photos_sign_in">{t(kindLabel.gphotos_oauth)}</option>}
             <option value="onedrive_app">{t(kindLabel.onedrive_app)}</option>
             <option value="s3_role">{t(kindLabel.s3_role)}</option>
             <option value="s3_keys">{t(kindLabel.s3_keys)}</option>
@@ -208,12 +214,13 @@ function AddConnection({ signIn, google, onAdded }: { signIn: boolean; google: b
       {kind === "encryption_key" && f.kms !== "1" && <p className="warn">{t("Before saving, copy this key and store it somewhere safe (a password manager, a printout in a safe). Encrypted backups cannot be opened without it, and it is never shown in the panel again after saving.")}</p>}
       <p className="hint">
         {redirect
-          ? t("You will be redirected to the {provider} sign-in page. Once you grant access, the connection is saved. Your password never reaches us.", { provider: kind === "google_sign_in" ? "Google" : "Microsoft" })
+          ? t("You will be redirected to the {provider} sign-in page. Once you grant access, the connection is saved. Your password never reaches us.", { provider: kind === "microsoft_sign_in" ? "Microsoft" : "Google" })
           : t("Secrets are stored encrypted on the server, never shown again and never written to logs.")}
       </p>
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>{redirect ? t(signInLabel[kind]) : t("Save")}</button>
     </form>
+    </>
   );
 }
 

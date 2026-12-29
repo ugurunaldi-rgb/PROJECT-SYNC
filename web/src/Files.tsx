@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLive } from "./live";
-import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, Unauthorized } from "./api";
+import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, type Answer, type TransferOptions, Unauthorized } from "./api";
 import { formatBytes } from "./Usage";
 import { connLabel } from "./Connections";
 import { BrandLogo, brandById, brandIdOf, readPicked } from "./brands";
-import { arrived, Transfers } from "./Transfers";
+import { arrived, Transfers, say } from "./Transfers";
 import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { Duplicates } from "./Duplicates";
 import { Photos } from "./Photos";
 import { planPool, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
-import { locale, rich, t, type Key } from "./i18n";
+import { locale, rich, t, tServer, type Key } from "./i18n";
+import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
+import { NewFolder } from "./Browse";
 
 // The Files screen has two sides: the source cloud on the left, the target
 // cloud on the right. Tick files or folders on the left, choose a folder on
@@ -72,6 +74,9 @@ function download(conn: string, path: string) {
   a.remove();
 }
 
+type Look = "small" | "list" | "large" | "detail";
+const looks: [Look, Key][] = [["small", "Small"], ["list", "List"], ["large", "Large"], ["detail", "Details"]];
+
 interface Upload { id: number; name: string; conn: string; folder: string; size: number; loaded: number; state: "queued" | "running" | "done" | "failed" | "canceled"; error?: string; renamed?: boolean }
 
 const upLabel: Record<Upload["state"], Key> = { queued: "queued", running: "uploading", done: "done", failed: "failed", canceled: "stopped" };
@@ -112,6 +117,13 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 
 type Side = "src" | "dst";
 const shareable = ["onedrive_oauth", "gdrive_oauth", "s3_keys"]; // connections.Shareable
+const trashes = ["gdrive_oauth", "onedrive_oauth", "onedrive_app", "dropbox_oauth", "box_oauth"]; // connections.Trashes
+// "new": nothing is said about the name, so a file of the same size counts as
+// already there and a different one is kept beside it.
+type Choice = Answer | "new";
+const choices: Choice[] = ["new", "both", "skip", "overwrite"];
+const answers: Record<Choice, Key> = { new: "Skip if the same, else keep both", both: "Keep both", skip: "Skip", overwrite: "Replace" };
+const said = (each: Record<string, Choice>) => Object.fromEntries(Object.entries(each).filter((e): e is [string, Answer] => e[1] !== "new"));
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // The browser folder a sync's address names (mirrors connections.FolderOf).
@@ -120,15 +132,17 @@ const pairName = (s: string) => s.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\
 
 
 type Listing = Entry[] | "loading" | { error: string };
-type Size = { bytes: number; files: number; partial?: boolean } | "loading" | "error";
-interface Space { used: number; total: number }
+type Size = { bytes: number; files?: number; partial?: boolean } | "loading" | "error";
+interface Space { used: number; total: number; files?: number; trash?: number; other?: number }
 
-const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }));
+const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }))
+  // what the used room is made of, where the cloud tells (Google)
+  + (sp.files || sp.other ? " (" + t("Files {files} · Recycle bin {trash} · Gmail and Photos {other}", { files: formatBytes(sp.files ?? 0), trash: formatBytes(sp.trash ?? 0), other: formatBytes(sp.other ?? 0) }) + ")" : "");
 
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);
 
-export default function Files({ role, onError, onConnect }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "dropbox") => void }) {
+export default function Files({ role, onError, onConnect, found, onShown }: { role: Role; onError: (e: unknown) => void; onConnect: (provider?: "microsoft" | "google" | "google_photos" | "dropbox") => void; found?: Found | null; onShown?: () => void }) {
   const operate = can.operate(role);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [side, setSide] = useState({ src: "", dst: "" }); // the cloud shown on each side
@@ -161,6 +175,11 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   const sizesRef = useRef(sizes);
   sizesRef.current = sizes;
   const fileInput = useRef<HTMLInputElement>(null);
+  const { order: cloudOrder, move: moveCloud } = useCloudOrder();
+  const [sort, setSort] = useState<{ by: Order; back: boolean }>({ by: "name", back: false });
+  const [mail, setMail] = useState(false);
+  const [look, setLook] = useState<Look>(() => (localStorage.getItem("ps-look") as Look) || "list");
+  const [clash, setClash] = useState<{ from: Drag; targets: Loc[]; names: string[]; each: Record<string, Choice>; options: TransferOptions } | null>(null);
   const upTarget = useRef<Loc | null>(null);
 
   const connOf = (name: string) => conns?.find((c) => c.name === name);
@@ -180,8 +199,26 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     api.size(conn, path).then((r) => setSizes((x) => ({ ...x, [k]: r })), () => setSizes((x) => ({ ...x, [k]: "error" })));
   }, []);
 
+  // One request for all the folders of a Drive folder; what it does not
+  // answer is left to be measured one by one.
+  const bulked = useRef(new Set<string>());
+  const measureAll = useCallback((dir: string, keys: string[]) => {
+    bulked.current.add(dir);
+    const [conn, path] = dir.split("\u0000");
+    setSizes((x) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, "loading" as const])) }));
+    const done = (all: Record<string, number>) => setSizes((x) => {
+      const next = { ...x };
+      for (const k of keys) {
+        const n = all[k.split("\u0000")[1]!];
+        if (n === undefined) delete next[k]; else next[k] = { bytes: n };
+      }
+      return next;
+    });
+    api.sizes(conn!, path!).then((r) => done(r.sizes ?? {}), () => done({}));
+  }, []);
+
   const loadSpace = useCallback((c: Connection) => {
-    api.space(c.name).then((r) => setSpaces((x) => ({ ...x, [c.name]: r.known ? { used: r.used ?? 0, total: r.total ?? 0 } : null })), () => setSpaces((x) => ({ ...x, [c.name]: null })));
+    api.space(c.name).then((r) => setSpaces((x) => ({ ...x, [c.name]: r.known ? { used: r.used ?? 0, total: r.total ?? 0, files: r.files, trash: r.trash, other: r.other } : null })), () => setSpaces((x) => ({ ...x, [c.name]: null })));
   }, []);
 
   const fetchConns = useCallback(() => api.connections().then((r) => {
@@ -212,6 +249,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       if (c === conn) load(c, p);
     }
     setSizes((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(conn + "\u0000"))));
+    for (const k of [...bulked.current]) if (k.startsWith(conn + "\u0000")) bulked.current.delete(k);
   }, [load]);
 
   const rootOf = (name: string) => connOf(name)?.root ?? "";
@@ -274,7 +312,22 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
   }, [poll, active]);
 
   // Uploads files from the user's computer, three at a time, each streamed to the cloud.
-  const upload = async (target: Loc, files: LocalFile[]) => {
+  const upload = async (target: Loc, chosen: LocalFile[]) => {
+    // What does not fit is said before anything is sent.
+    let files = chosen, split = false;
+    const l = await api.limits(target.conn).catch(() => undefined);
+    if (l) {
+      const max = l.max_file ?? 0, paid = l.may_max_file ?? 0, cut = paid || max;
+      const large = files.filter((f) => cut > 0 && f.file.size > cut);
+      if (large.length) {
+        const why = large.slice(0, 5).map((f) => say({ kind: paid ? "needs_plan" : "file_too_big", path: f.rel, size: f.file.size, limit: cut }));
+        split = window.confirm([...why, "", t("Split: a large file arrives as pieces ending in .001, .002… You have to join them yourself: open the .001 file with 7-Zip, or on Windows use copy /b name.001+name.002 name, on Mac or Linux cat name.0* > name."), "", t("OK: split and send. Cancel: send without splitting.")].join("\n"));
+        if (!split) files = files.filter((f) => !(max > 0 && f.file.size > max));
+      }
+      const total = files.reduce((n, f) => n + f.file.size, 0);
+      if (l.free_known && total > l.free && !window.confirm(say({ kind: "no_space", size: total, limit: l.free }) + "\n" + t("Send anyway"))) return;
+    }
+    if (!files.length) return;
     const batch: Upload[] = files.map((f) => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
     const byID = new Map(batch.map((u, i) => [u.id, files[i]]));
     setUploads((l) => [...l.filter((u) => u.state !== "done"), ...batch]);
@@ -288,7 +341,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
         patch(u.id, { state: "running" });
         try {
           const id = u.id;
-          const r = await api.upload(u.conn, u.folder, f.rel, f.file, (loaded) => patch(id, { loaded }), ctl.signal);
+          const r = await api.upload(u.conn, u.folder, f.rel, f.file, (loaded) => patch(id, { loaded }), ctl.signal, split);
           patch(u.id, { state: "done", loaded: u.size, renamed: r.renamed });
         } catch (e) {
           if (e instanceof Unauthorized) onError(e);
@@ -358,15 +411,18 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     setSel({ conn: f.connection, paths: new Set([f.path]) });
     document.querySelector(".sides")?.scrollIntoView({ block: "start" });
   };
+  useEffect(() => { // picked on the Search tab: shown once the clouds are known
+    if (found && conns) { choose(found); onShown?.(); }
+  }, [found, conns]);
   // targetsFor adds the kept second target to the one chosen now.
   const targetsFor = (to: Loc) => (also && keyOf(also.conn, also.path) !== keyOf(to.conn, to.path) ? [also, to] : [to]);
   // send starts one transfer per target; they run side by side.
-  const send = async (from: Drag, targets: Loc[]) => {
-    setPending(null);
+  const run = async (from: Drag, targets: Loc[], options: TransferOptions) => {
+    setClash(null);
     setNews("");
     for (const to of targets) {
       try {
-        await api.startTransfer(from.conn, from.items, to.conn, to.path);
+        await api.startTransfer(from.conn, from.items, to.conn, to.path, { mail: mail || undefined, check: true, ...options });
         setSel({ conn: "", paths: new Set() });
         setAlso(null);
       } catch (e) {
@@ -374,6 +430,34 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       }
     }
     poll();
+  };
+  // Names already taken at a destination are asked about, never guessed.
+  const send = async (from: Drag, targets: Loc[], options: TransferOptions = {}) => {
+    setPending(null);
+    const taken = new Set<string>();
+    try {
+      for (const to of targets) for (const n of (await api.clashes(from.conn, from.items, to.conn, to.path)).names) taken.add(n);
+    } catch (e) { onError(e); return; }
+    if (!taken.size) return run(from, targets, options);
+    const names = [...taken];
+    setClash({ from, targets, names, options, each: Object.fromEntries(names.map((n) => [n, "new" as Choice])) });
+  };
+  const moveAway = (from: Drag, targets: Loc[]) => {
+    if (window.confirm(t("Move {n} items? Each file leaves {name} only after it has arrived. It goes to the recycle bin there.", { n: from.items.length, name: from.conn }))) send(from, targets, { move: true });
+  };
+  const erase = async (from: Drag) => {
+    const names = from.items.map((i) => baseName(i.path)).join(", ");
+    const folders = from.items.filter((i) => i.dir).map((i) => i.path), paths = from.items.filter((i) => !i.dir).map((i) => i.path);
+    if (!window.confirm((folders.length ? t("Delete {names} from {name}? Folders are deleted with everything in them. They go to that cloud's recycle bin.", { names, name: from.conn }) : t("Delete {names} from {name}? They go to that cloud's recycle bin.", { names, name: from.conn })))) return;
+    try {
+      const all = [...folders.map((p) => ({ p, dir: true })), ...paths.map((p) => ({ p, dir: false }))];
+      for (let i = 0; i < all.length; i += 100) {
+        const part = all.slice(i, i + 100);
+        await api.deleteFiles(from.conn, part.filter((x) => !x.dir).map((x) => x.p), part.filter((x) => x.dir).map((x) => x.p));
+      }
+      setSel({ conn: "", paths: new Set() });
+    } catch (e) { onError(new Error(tServer((e as Error).message))); }
+    refresh(from.conn);
   };
 
   // sendPooled puts each item whole on the pooled cloud with the most free room.
@@ -397,7 +481,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       const names = (list: { path: string }[]) => list.map((i) => baseName(i.path)).join(", ");
       for (const g of plan.groups) {
         try { // one cloud refusing must not hide what already went to another
-          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path);
+          await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { check: true });
           sent.push(names(g.items) + " → " + g.to.conn);
           g.items.forEach((i) => done.add(i.path));
         } catch (e) {
@@ -427,7 +511,7 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     if (!en.dir) return en.size > 0 ? formatBytes(en.size) : "";
     if (en.size > 0) return formatBytes(en.size);
     const s = sizes[keyOf(conn, en.path)];
-    if (s !== undefined) return <span title={s !== "loading" && s !== "error" ? t("{n} files", { n: s.files.toLocaleString(locale()) }) : undefined}>{sizeText(s)}</span>;
+    if (s !== undefined) return <span title={s !== "loading" && s !== "error" && s.files !== undefined ? t("{n} files", { n: s.files.toLocaleString(locale()) }) : undefined}>{sizeText(s)}</span>;
     return <button className="link size-calc" onClick={(e) => { e.stopPropagation(); measure(conn, en.path); }} title={t("Calculate folder size")}>{t("size")}</button>;
   };
 
@@ -438,7 +522,11 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     if (l === undefined || l === "loading") return <li className="muted tree-msg" style={pad}>{t("Loading…")}</li>;
     if (!Array.isArray(l)) return <li className="error tree-msg" style={pad}>{l.error}</li>;
     if (l.length === 0) return <li className="muted tree-msg" style={pad}>{t("Empty folder")}</li>;
-    return l.map((en) => {
+    const measured = sort.by !== "big" ? l : l.map((e) => {
+      const s = sizes[keyOf(c.name, e.path)];
+      return e.dir && e.size <= 0 && typeof s === "object" ? { ...e, size: s.bytes } : e;
+    });
+    return sortEntries(measured, sort.by, sort.back).map((en) => {
       const ek = keyOf(c.name, en.path);
       const loc = { conn: c.name, path: en.path };
       const exp = en.dir && expanded.has(at + ek);
@@ -454,8 +542,10 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
             onMouseEnter={() => hoverIn(c.name, en.path, en.dir && en.size <= 0)} onMouseLeave={hoverOut}>
             {en.dir ? <button type="button" className={"caret" + (exp ? " open" : "")} aria-expanded={exp} aria-label={t(exp ? "Close {name}" : "Open {name}", { name: en.name })} onClick={() => toggleFolder(at, c.name, en.path)} /> : <span className="caret" />}
             {pickable ? <button type="button" className="pick" aria-pressed={chosen} onClick={pick} onDoubleClick={() => en.dir && !exp && toggleFolder(at, c.name, en.path)}>{face}</button> : <span className="pick">{face}</span>}
-            <span className="size">{folderSize(c.name, en)}</span>
+            {look === "detail" && !!en.modified && <span className="muted small modified">{new Date(en.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</span>}
+              <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
+            {at === "src" && chosen && sel.paths.size === 1 && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir })}>{t("Share")}</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
           {exp && <ul className="tree">{tree(at, c, en.path, depth + 1)}</ul>}
@@ -464,6 +554,25 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     });
   };
 
+  const visible = (conn: string, path: string, at: Side): string[] => {
+    const l = lists[keyOf(conn, path)];
+    if (!Array.isArray(l)) return [];
+    return l.flatMap((e) => (e.dir ? [...(e.size > 0 ? [] : [keyOf(conn, e.path)]), ...(expanded.has(at + keyOf(conn, e.path)) ? visible(conn, e.path, at) : [])] : []));
+  };
+  const onScreen = (["src", "dst"] as Side[]).flatMap((at) => (side[at] ? visible(side[at], rootOf(side[at]), at) : []));
+  const waiting = onScreen.filter((k) => sizes[k] === undefined);
+  const measuring = Object.values(sizes).filter((s) => s === "loading").length;
+  useEffect(() => { // two at a time, so a cloud is not flooded
+    const dirOf = (k: string) => (k.includes("/") ? k.slice(0, k.lastIndexOf("/")) : k.slice(0, k.indexOf("\u0000") + 1));
+    const drive = waiting.find((k) => connOf(k.split("\u0000")[0]!)?.kind === "gdrive_oauth" && !bulked.current.has(dirOf(k)));
+    if (drive) { measureAll(dirOf(drive), waiting.filter((k) => dirOf(k) === dirOf(drive))); return; }
+    for (const k of waiting.slice(0, Math.max(0, 2 - measuring))) { const [c, p] = k.split("\u0000"); measure(c!, p!); }
+  }, [waiting.join("\n"), measuring, measure]);
+
+  // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
+  const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
+  const [every, setEvery] = useState<"hour" | "night">("night");
+  useEffect(() => { if (!sel.paths.size) setMode("copy"); }, [sel]);
   if (conns === null) return <p className="muted">{t("Loading…")}</p>;
   if (conns.length === 0 && !can.manage(role)) return <section className="card"><h2>{t("Files")}</h2><p>{t("No clouds have been assigned to you yet. Ask your admin for access.")}</p></section>;
 
@@ -482,12 +591,12 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     const suggested = brandById(readPicked()?.[at === "src" ? "from" : "to"] ?? "");
     const missing = suggested && !conns.some((x) => brandIdOf(x) === suggested.id) ? suggested : undefined;
     return (
-      <section className={"side " + at + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(c && operate ? dropHandlers(rootLoc) : {})}>
+      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(c && operate ? dropHandlers(rootLoc) : {})}>
         <p className="side-label">{at === "src" ? t("From here") : t("To here")}</p>
         <div className="tiles">
-          {conns.map((x) => (
+          {inOrder(conns, cloudOrder).map((x) => (
             <span key={x.name} className="tile-wrap" onMouseEnter={() => { if (!lists[keyOf(x.name, x.root ?? "")]) load(x.name, x.root ?? ""); hoverIn(x.name, x.root ?? "", spaces[x.name] === null); }} onMouseLeave={hoverOut}>
-              <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} /></button>
+              <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
               <span className="tip" role="tooltip"><b>{x.name}</b><span>{totalText(x.name) || "…"}</span>{folderNames(lists[keyOf(x.name, x.root ?? "")])}</span>
             </span>
           ))}
@@ -501,9 +610,19 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
               <div><h2>{c.name}</h2><p>{[!connLabel(c).startsWith(c.name) && connLabel(c), c.access === "read" && t("view only"), root && baseName(root), totalText(c.name)].filter(Boolean).join(" · ") || "…"}</p></div>
               <span className="side-actions">
                 {at === "dst" && operate && canDrop(null, rootLoc) && <button type="button" className="secondary" onClick={() => pickUpload(into === null ? rootLoc : { conn: c.name, path: into })}>{t("Upload")}</button>}
+                {operate && c.access !== "read" && <NewFolder conn={c.name} folder={at === "dst" && into !== null ? into : root} onDone={() => refresh(c.name)} />}
+                {conns.length > 1 && <span className="order-move">{([-1, 1] as const).map((by) => <button key={by} type="button" className="secondary" aria-label={t(by < 0 ? "Move {name} left" : "Move {name} right", { name: c.name })} onClick={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), c.name, by)}>{by < 0 ? "←" : "→"}</button>)}</span>}
                 <button type="button" className="secondary" aria-label={t("Refresh")} title={t("Refresh")} onClick={() => { refresh(c.name); loadSpace(c); }}>⟳</button>
               </span>
             </div>
+            <SiteLink conn={c} />
+            {c.kind === "gphotos_oauth" && operate && <PickPhotos name={c.name} onPicked={() => refresh(c.name)} onError={onError} />}
+            <ViewMenu order={sort.by} back={sort.back} onOrder={(by, back) => setSort({ by, back })} looks={looks} look={look} onLook={(v) => { setLook(v as Look); localStorage.setItem("ps-look", v); }} />
+            {at === "src" && operate && Array.isArray(lists[keyOf(c.name, root)]) && (lists[keyOf(c.name, root)] as Entry[]).length > 0 && (() => {
+              const top = lists[keyOf(c.name, root)] as Entry[];
+              const all = sel.conn === c.name && top.every((e) => sel.paths.has(e.path));
+              return <button type="button" className="link" onClick={() => { top.forEach((e) => e.dir && foundDirs.current.add(keyOf(c.name, e.path))); setSel({ conn: c.name, paths: new Set(all ? [] : top.map((e) => e.path)) }); }}>{all ? t("Clear these") : t("Select all")}</button>;
+            })()}
             <ul className="tree root">{tree(at, c, root, 0)}</ul>
           </>
         ) : (
@@ -570,6 +689,32 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
     } catch (e) { onError(e); }
   };
   const count = picked.length;
+  const canMove = !!from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "");
+  const moving = mode === "move" && canMove;
+  // A sync needs one folder to look into: everything ticked has to lie side by side
+  const canSync = !!from && ready && !pool && !also && from.items.every((i) => parentOf(i.path) === parentOf(from.items[0]!.path));
+  const syncing = mode === "sync" && canSync;
+  const syncNow = async () => {
+    if (!from || !to) return;
+    const first = from.items[0]!;
+    const one = from.items.length === 1 && first.dir ? first : null; // a single folder is synced as a folder
+    const base = pairName(`${from.items.length === 1 ? baseName(picked[0]) : from.conn} - ${to.conn}`);
+    let name = base;
+    for (let i = 2; pairs.some((p) => p.name === name); i++) name = `${base} ${i}`;
+    try {
+      await api.create({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parentOf(first.path),
+        destination_connection: to.conn, destination_folder: one && baseName(to.path) !== baseName(picked[0]) ? (to.path ? to.path + "/" : "") + baseName(picked[0]) : to.path,
+        only: one ? undefined : from.items.map((i) => i.path.slice(i.path.lastIndexOf("/") + 1)),
+        ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${tz} 0 0 * * *` }),
+        // Deleted at the source: to the destination's recycle bin, where it has
+        // one. Changed on both sides: the newer stays, the older beside it.
+        enabled: true, max_delete: -1, delete_missing: trashes.includes(connOf(to.conn)?.kind ?? ""), conflict_policy: "keep_both", mode: "mirror" });
+      setSel({ conn: from.conn, paths: new Set() });
+      await api.run(name); // the first copy does not wait for the schedule
+      setNews(t("Sync queued") + ". " + t("You can see it on the Syncs tab."));
+      loadPairs();
+    } catch (e) { onError(e); }
+  };
   const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
   const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read" && shareable.includes(c.kind); };
   return (
@@ -577,9 +722,9 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}
       <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, [{ conn: x.request.destination_connection, path: x.request.destination_path }])} running />
       <Uploads list={uploads} onCancel={() => upAbort.current?.abort()} onClear={() => setUploads([])} />
-      {conns.length > 0 && <Search brandOf={brandOf} canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
+      {conns.length > 0 && <Search canShare={canShare} onShow={choose} onShare={(f) => setSharing({ conn: f.connection, path: f.path, dir: f.dir })} onError={onError} />}
       <div className="sides">{shore("src")}{shore("dst")}</div>
-      {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} brandOf={brandOf} onError={onError}
+      {operate && conns.length > 1 && <Photos clouds={conns.filter((c) => c.access !== "read").map((c) => c.name)} sources={conns.filter((c) => browsable(c.kind)).map((c) => c.name)} brandOf={brandOf} onError={onError}
         onCopy={(conn, paths, to) => send({ conn, items: paths.map((path) => ({ path, dir: false })) }, [to])} />}
       {conns.length > 0 && <Duplicates brandOf={brandOf} canDelete={(n) => operate && connOf(n)?.access !== "read"} onDeleted={refresh} onError={onError} />}
       {operate && (
@@ -587,16 +732,19 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
           {pending ? (
             <>
               <span className="movebar-text">{rich("Copy **{files}** from **{from}** to **{to}**?", { files: pending.from.items.map((i) => baseName(i.path)).join(", "), from: pending.from.conn, to: places(targetsFor(pending.to)) })}</span>
-              <span className="movebar-go"><button type="button" className="secondary" onClick={() => setPending(null)}>{t("Cancel")}</button><button type="button" className="go" onClick={() => send(pending.from, targetsFor(pending.to))}>{t("Move")}</button></span>
+              <span className="movebar-go"><button type="button" className="secondary" onClick={() => setPending(null)}>{t("Cancel")}</button><button type="button" className="go" onClick={() => send(pending.from, targetsFor(pending.to))}>{t("Copy")}</button></span>
             </>
           ) : (
             <>
               <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t("Goes to {to}. The originals stay where they are.", { to: places(targets) })}</>}</span>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t(moving ? "Move: cut from here, put there." : syncing ? (trashes.includes(connOf(to?.conn ?? "")?.kind ?? "") ? "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin." : "Sync: copies now, then only what changes. Nothing is deleted.") : "Copy: stays here, also goes there.")}</>}</span>
               <span className="movebar-go">
-                {from?.items.length === 1 && canShare(from.conn) && <button type="button" className="secondary" onClick={() => setSharing({ conn: from.conn, ...from.items[0] })}>{t("Share")}</button>}
+                {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
+                {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
+                {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
+                {from && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "") && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (pool ? sendPooled(from, members) : send(from, targets))}>{count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Move {n} items", { n: count }) : t("Move")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : pool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>
             </>
           )}
@@ -605,6 +753,18 @@ export default function Files({ role, onError, onConnect }: { role: Role; onErro
       <Transfers list={transfers} brandOf={brandOf} operate={operate} onError={onError} onAgain={(x) => send({ conn: x.request.source_connection, items: x.request.items }, [{ conn: x.request.destination_connection, path: x.request.destination_path }])} />
       {!transfers.some((x) => !x.finished) && <PrivacyNote />}
       <OpenLinks list={links} brandOf={brandOf} onChange={loadLinks} onError={onError} />
+      {clash && (
+        <Dialog title={t("{n} names are already there", { n: clash.names.length })} onClose={() => setClash(null)}>
+          <p>{t("For all of them:")} {choices.map((a) => <button key={a} type="button" className="secondary" onClick={() => setClash({ ...clash, each: Object.fromEntries(clash.names.map((n) => [n, a])) })}>{t(answers[a])}</button>)}</p>
+          <ul className="clash-list">{clash.names.map((n) => (
+            <li key={n}><span>{n}</span><select aria-label={n} value={clash.each[n]} onChange={(e) => setClash({ ...clash, each: { ...clash.each, [n]: e.target.value as Choice } })}>{choices.map((a) => <option key={a} value={a}>{t(answers[a])}</option>)}</select></li>
+          ))}</ul>
+          <div className="share-go">
+            <button type="button" className="secondary" onClick={() => setClash(null)}>{t("Cancel")}</button>
+            <button type="button" onClick={() => { const all = choices.find((a) => clash.names.every((n) => clash.each[n] === a)); run(clash.from, clash.targets, { ...clash.options, each: said(clash.each), conflict: all === "new" ? undefined : all }); }}>{t("Start")}</button>
+          </div>
+        </Dialog>
+      )}
       {sharing && <ShareDialog item={sharing} onClose={() => setSharing(null)} onMade={loadLinks} />}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => { onPicked(e.target.files); e.target.value = ""; }} />
     </>

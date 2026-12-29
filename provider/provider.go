@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -71,6 +72,17 @@ type Change struct {
 type ChangeSet struct {
 	Changes []Change
 	Reset   bool // token invalid: caller must do a full rescan
+}
+
+// FolderMaker is a provider with real folders that can make an empty one.
+type FolderMaker interface {
+	MakeFolder(ctx context.Context, path string) error
+}
+
+// FolderRemover is a provider that puts a folder, with what is in it, in the
+// recycle bin.
+type FolderRemover interface {
+	RemoveFolder(ctx context.Context, path string) error
 }
 
 type Provider interface {
@@ -186,10 +198,31 @@ func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
 type Space struct {
 	Used  int64 `json:"used"`
 	Total int64 `json:"total"`
+	// What Used is made of, where the cloud tells (Google): files, what lies
+	// in the recycle bin, and what other apps keep (Gmail and Photos).
+	Files int64 `json:"files,omitempty"`
+	Trash int64 `json:"trash,omitempty"`
+	Other int64 `json:"other,omitempty"`
+}
+
+// DirSizer is optionally implemented by adapters that can add up all the
+// folders under dir at once; the keys are the names of dir's folders.
+type DirSizer interface {
+	DirSizes(ctx context.Context, dir string) (map[string]int64, error)
 }
 
 // SpaceReporter is optionally implemented by adapters that can report the
 // account's used and total storage (OneDrive, Google Drive, Dropbox, Box).
 type SpaceReporter interface {
 	Space(ctx context.Context) (Space, error)
+}
+
+// CheckRange fails a read that asked for a part and was answered with the
+// whole file: its first bytes must not pass for that part.
+func CheckRange(resp *http.Response, rng *Range) error {
+	if rng == nil || rng.Offset <= 0 || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	resp.Body.Close()
+	return errors.New("the cloud sent the whole file instead of the part asked for")
 }

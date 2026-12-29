@@ -220,6 +220,9 @@ type meResponse struct {
 	MFAOK       bool   `json:"mfa_ok"`
 	// NoPassword: signs in with Google or Microsoft and has set no password.
 	NoPassword bool `json:"no_password,omitempty"`
+	// MailTell: which endings of a transfer are mailed to this user.
+	MailTell string `json:"mail_tell,omitempty"`
+	TermsDue bool   `json:"terms_due,omitempty"`
 	// Staff is the rank in the site's own team, see site.go.
 	Staff string       `json:"staff,omitempty"`
 	Org   *pgstate.Org `json:"org,omitempty"`
@@ -229,7 +232,7 @@ type meResponse struct {
 }
 
 func meOf(u pgstate.User, org pgstate.Org, mfaOK bool) meResponse {
-	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff}
+	return meResponse{Email: u.Email, Role: u.Role, MFAEnrolled: u.MFAEnrolled, MFAOK: mfaOK, NoPassword: u.PasswordHash == "", Org: &org, Staff: u.Staff, MailTell: u.MailTell, TermsDue: u.TermsDue}
 }
 
 // appClient reports a request from the mobile apps.
@@ -465,6 +468,98 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, meOf(*u, org, true))
 }
 
+// mfaDisable turns two-step verification off for who chose to have it: a current
+// code proves the phone is at hand. Accounts that require it keep it.
+func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil || !p.user.MFAEnrolled {
+		fail(w, http.StatusConflict, "two-step verification is not on")
+		return
+	}
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	u := p.user
+	org, err := s.DB.Org(r.Context(), u.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if org.RequireMFA {
+		fail(w, http.StatusConflict, "your account requires two-step verification")
+		return
+	}
+	key := "mfa:" + strconv.FormatInt(u.ID, 10)
+	if s.limiter.blocked(key) {
+		fail(w, http.StatusTooManyRequests, "too many failed codes, try again later")
+		return
+	}
+	secret, err := s.Box.Open(u.TOTPSealed)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	step, ok := auth.VerifyTOTP(secret, in.Code, time.Now(), u.TOTPLastStep)
+	if ok {
+		ok, err = s.DB.UseTOTPStep(r.Context(), u.ID, step)
+	}
+	if err == nil && ok {
+		err = s.DB.DisableTOTP(r.Context(), u.ID)
+	}
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !ok { // not 401: the session is fine, only the code is not
+		s.limiter.fail(key)
+		_ = s.DB.Audit(r.Context(), u.Email, "login.mfa_fail", "", clientIP(r))
+		fail(w, http.StatusBadRequest, "invalid code")
+		return
+	}
+	s.limiter.reset(key)
+	_ = s.DB.Audit(r.Context(), u.Email, "mfa.disable", "", clientIP(r))
+	u.MFAEnrolled = false
+	writeJSON(w, 200, meOf(*u, org, true))
+}
+
+// acceptTerms records that the person read and accepted the terms: for the
+// account (cloud ""), or for one cloud before it is connected.
+func (s *Server) acceptTerms(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil {
+		fail(w, http.StatusBadRequest, "not a user session")
+		return
+	}
+	var in struct {
+		Cloud   string `json:"cloud"`
+		Version string `json:"version"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	if in.Version == "" || len(in.Version) > 20 || len(in.Cloud) > 100 {
+		fail(w, http.StatusBadRequest, "give the version of the terms")
+		return
+	}
+	if err := s.DB.Accept(r.Context(), p.user.ID, in.Cloud, in.Version); err != nil {
+		s.internal(w, err)
+		return
+	}
+	s.audit1(r, "terms.accept", in.Cloud)
+	if in.Cloud == "" {
+		p.user.TermsDue = false
+	}
+	org, err := s.DB.Org(r.Context(), p.user.OrgID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, 200, meOf(*p.user, org, true))
+}
+
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	p := who(r)
 	if p.user == nil {
@@ -698,4 +793,30 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, entries)
+}
+
+func (s *Server) setMail(w http.ResponseWriter, r *http.Request) {
+	p := who(r)
+	if p.user == nil {
+		fail(w, http.StatusBadRequest, "not a user session")
+		return
+	}
+	var in struct {
+		Tell string `json:"tell"`
+		Lang string `json:"lang"`
+	}
+	if !decodeInto(w, r, &in) {
+		return
+	}
+	switch in.Tell {
+	case "all", "stopped", "finished", "daily", "never":
+	default:
+		fail(w, http.StatusBadRequest, "tell must be all, stopped, finished, daily or never")
+		return
+	}
+	if err := s.DB.SetMailTell(r.Context(), p.user.ID, in.Tell, in.Lang[:min(len(in.Lang), 2)]); err != nil {
+		s.internal(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

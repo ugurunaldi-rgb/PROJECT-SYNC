@@ -66,7 +66,7 @@ func PreviewPair(ctx context.Context, db *pgstate.DB, pairID int64, open Opener,
 	if err != nil {
 		return nil, err
 	}
-	opts := syncer.Options{State: pair, Cursors: pair, Delete: cfg.Delete, MaxDelete: -1, DryRun: true}
+	opts := syncer.Options{State: pair, Cursors: pair, Only: cfg.Only, Delete: cfg.Delete, MaxDelete: -1, DryRun: true}
 	var res *syncer.Result
 	if cfg.Mode == pgstate.ModeBisync {
 		opts.Cursors, opts.ConflictPolicy = nil, cfg.ConflictPolicy
