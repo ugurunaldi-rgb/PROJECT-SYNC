@@ -569,5 +569,6 @@ const de: Record<string, string> = {
   "Choose where to": "Ziel wählen",
   "Only when you tap": "Nur beim Antippen",
   "A folder on the phone reads as empty. Nothing was removed at the destination.": "Ein Ordner auf dem Telefon erscheint leer. Am Ziel wurde nichts entfernt.",
+  "Social media": "Soziale Medien",
 };
 export default de;

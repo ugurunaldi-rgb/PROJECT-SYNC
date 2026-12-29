@@ -1,4 +1,5 @@
 import { errorLines } from "../errors";
+import Social from "../Social";
 import * as ImagePicker from "expo-image-picker";
 import * as MailComposer from "expo-mail-composer";
 import { licences } from "../licences";
@@ -133,6 +134,7 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         <ErrorText text={delErr} />
         <Button kind="danger" title={tx("Delete my account")} onPress={del} disabled={!delPw} busy={busy} />
       </Card>
+      <Social />
       <Card>
         <H2>{tx("About")}</H2>
         <Muted>FlingSync {Constants.expoConfig?.version ?? ""}{Constants.expoConfig?.android?.versionCode ? tx(" (build {0})", [Constants.expoConfig.android.versionCode]) : ""}</Muted>

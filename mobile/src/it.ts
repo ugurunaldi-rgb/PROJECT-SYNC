@@ -569,5 +569,6 @@ const it: Record<string, string> = {
   "Choose where to": "Scegli dove",
   "Only when you tap": "Solo al tocco",
   "A folder on the phone reads as empty. Nothing was removed at the destination.": "Una cartella del telefono risulta vuota. Nella destinazione non è stato rimosso nulla.",
+  "Social media": "Social media",
 };
 export default it;
