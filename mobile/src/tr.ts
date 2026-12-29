@@ -230,5 +230,6 @@ const tr: Record<string, string> = {
   "Choose where to": "Nereye, seçin",
   "Only when you tap": "Yalnız dokununca",
   "A folder on the phone reads as empty. Nothing was removed at the destination.": "Telefondaki bir klasör boş görünüyor. Hedefte hiçbir şey kaldırılmadı.",
+  "Social media": "Sosyal medya",
 };
 export default tr;

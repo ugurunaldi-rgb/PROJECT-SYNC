@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import Brand from "./Brand";
 import Picker from "./Picker";
 import RouteDemo from "./RouteDemo";
+import Social from "./Social";
 import clouds1200 from "./img/clouds-1200.webp";
 import clouds2400 from "./img/clouds-2400.webp";
 import night800 from "./img/night-800.webp";
@@ -56,11 +57,14 @@ export function Header({ lang, path, signedIn }: { lang: Lang; path: string; sig
 export function Footer({ lang }: { lang: Lang }) {
   const t = texts[lang].foot;
   return (
+    <>
+    <Social lang={lang} />
     <footer className="l-foot">
       <Brand href={homeOf(lang)} />
       <span>© {new Date().getFullYear()} FlingSync. {t.line}</span>
       <a {...link(privacyOf(lang))}>{t.privacy}</a>
     </footer>
+    </>
   );
 }
 
