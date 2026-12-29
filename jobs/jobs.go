@@ -255,6 +255,7 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 		opts.Cursors, opts.ConflictPolicy = nil, cfg.ConflictPolicy
 		res, err = syncer.RunBidirectional(ctx, src, dst, opts)
 	} else {
+		opts.ConflictPolicy = cfg.ConflictPolicy
 		res, err = syncer.Run(ctx, src, dst, opts)
 	}
 	if uerr := pair.Meter(context.WithoutCancel(ctx), res); uerr != nil && err == nil {
