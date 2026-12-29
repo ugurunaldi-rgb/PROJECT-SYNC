@@ -47,3 +47,38 @@ func TestTheWindowReachesTheServerThroughTheApp(t *testing.T) {
 		t.Errorf("got %d %q, server saw %v", code, body, got)
 	}
 }
+
+func TestOnlyWebAddressesAreOpened(t *testing.T) {
+	var opened []string
+	a := &App{Dir: t.TempDir(), Open: func(s string) { opened = append(opened, s) }}
+	a.SetKey("k")
+	window := httptest.NewServer(a.Handler())
+	defer window.Close()
+	for _, u := range []string{`C:\\Windows\\notepad.exe`, "file:///c:/x", "http://example.com", "https://example.com/a"} {
+		req, _ := http.NewRequest("POST", window.URL+"/x/open", strings.NewReader(`{"url":"`+u+`"}`))
+		req.Header.Set("X-FS", "k")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+	}
+	if len(opened) != 1 || opened[0] != "https://example.com/a" {
+		t.Errorf("opened %v", opened)
+	}
+}
+
+func TestThePageCarriesTheScreens(t *testing.T) {
+	a := &App{Dir: t.TempDir()}
+	window := httptest.NewServer(a.Handler())
+	defer window.Close()
+	res, err := http.Get(window.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	if !strings.Contains(string(b), "function drawScreen") || strings.Contains(string(b), "/*screens*/") {
+		t.Error("the screens are not in the page")
+	}
+}

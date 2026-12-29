@@ -1,6 +1,7 @@
 package flingsend
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -21,6 +22,9 @@ import (
 
 //go:embed page.html
 var page []byte
+
+//go:embed screens.js
+var screens []byte
 
 type config struct {
 	Email string `json:"email"`
@@ -231,7 +235,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:")
-		_, _ = w.Write(page)
+		_, _ = w.Write(bytes.Replace(page, []byte("/*screens*/"), screens, 1))
 	})
 	api := func(pattern string, h func(r *http.Request, in map[string]string, c *Client) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +286,13 @@ func (a *App) Handler() http.Handler {
 		return map[string]any{"signedIn": c.Token != "", "email": email, "source": source, "job": job, "busy": a.busy,
 			"done": a.done, "total": a.total, "failed": a.failed,
 			"history": a.history(), "authError": authError, "canRemove": a.Remove != nil}, nil
+	})
+	api("POST /x/open", func(r *http.Request, in map[string]string, _ *Client) (any, error) {
+		if u, err := url.Parse(in["url"]); err != nil || u.Scheme != "https" || u.Host == "" {
+			return nil, errors.New("this address is not safe to open")
+		}
+		a.Open(in["url"])
+		return map[string]bool{}, nil
 	})
 	api("POST /x/signin", func(r *http.Request, in map[string]string, c *Client) (any, error) {
 		c.Token = ""

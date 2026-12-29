@@ -17,9 +17,19 @@
   input { font: inherit; box-sizing: border-box; width: 100%; padding: 10px; margin: 4px 0; border-radius: 8px; border: 1px solid #34438a; background: #1a2766; color: #fff; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   progress { width: 100%; }
+  [hidden] { display: none; }
+  nav { margin-bottom: 14px; } select { font: inherit; width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #34438a; background: #1a2766; color: #fff; }
+  .two { display: flex; flex-wrap: wrap; gap: 12px; } .pane { flex: 1 1 300px; min-width: 0; }
+  .files { list-style: none; margin: 8px 0; padding: 0; max-height: 48vh; overflow: auto; }
+  .files li { display: flex; align-items: center; gap: 8px; min-height: 36px; border-bottom: 1px solid #25347a; }
+  .files input { width: auto; margin: 0; } .name { flex: 1; min-width: 0; text-align: left; }
+  button.name { border: 0; background: none; padding: 6px 0; }
+  form.row input { flex: 1; width: auto; }
 </style>
 </head>
 <body>
+<nav id="nav" class="row"></nav>
+<main id="screen" hidden></main>
 <div id="app"></div>
 <script>
 const KEY = location.hash.slice(1);
@@ -154,7 +164,9 @@ function draw() {
     h("p", { className: "mut" }, state.email + " "), h("button", { className: "link", onclick: () => act(() => call("/x/signout", {})) }, signOutT)];
   const remove = !state.source && state.canRemove && (removed ? h("p", {}, removedT) : h("p", {}, h("button", { className: "link", onclick: () => act(async () => { await call("/x/remove", {}); removed = true; }) }, removeT)));
   document.getElementById("app").replaceChildren(...[error && h("p", { className: "err", role: "alert" }, error), view, remove].flat(Infinity).filter(Boolean));
+  showNav(Boolean(state.signedIn && !mfa));
 }
+/*screens*/
 refresh();
 setInterval(() => { if (!working) refresh(); }, 1000);
 </script>
