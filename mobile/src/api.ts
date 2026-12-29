@@ -78,7 +78,6 @@ export interface Pair {
   delete_missing: boolean; max_delete: number; every_seconds: number; cron?: string; next_run_at?: string; enabled: boolean;
   last_synced_at?: string; last_status?: string; last_error?: string;
   source_connection?: string; destination_connection?: string; source_folder?: string; destination_folder?: string;
-  last_transfer?: { at: string };
   mode?: string; only?: string[]; progress?: number; conflict_policy?: string; encryption_key?: string; encrypted_side?: string; active?: string;
 }
 
@@ -191,10 +190,7 @@ export const api = {
   mfaDisable: (code: string) => call<Me>("POST", "/auth/mfa/disable", { code }),
   acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
   limits: (conn: string) => call<Limits>("GET", `${c(conn)}/limits`),
-  space: (conn: string) => call<{ known: boolean; used?: number; total?: number; files?: number; trash?: number; other?: number }>("GET", `${c(conn)}/space`),
-  // all the folders under path at once, where the cloud can (Google Drive)
-  sizes: (conn: string, path: string) =>
-    call<{ known: boolean; sizes?: Record<string, number> }>("GET", `${c(conn)}/sizes?path=${encodeURIComponent(path)}`),
+  space: (conn: string) => call<{ known: boolean; used?: number; total?: number }>("GET", `${c(conn)}/space`),
   size: (conn: string, path: string) => call<{ bytes: number; files: number; partial?: boolean }>("GET", `${c(conn)}/size?path=${encodeURIComponent(path)}`),
   share: (connection: string, path: string, dir: boolean, days: number) => call<{ url: string; expires_at?: string }>("POST", "/shares", { connection, path, dir, days }),
   shares: () => call<{ shares: Share[] }>("GET", "/shares"),
@@ -210,12 +206,12 @@ export const api = {
     await saveToken(null);
     return r;
   },
-  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean; yandex_sign_in?: boolean }>("GET", "/connections"),
+  connections: () => call<{ connections: Connection[]; microsoft_sign_in: boolean; google_sign_in: boolean; dropbox_sign_in?: boolean; box_sign_in?: boolean }>("GET", "/connections"),
   createConnection: (name: string, kind: ConnKind, meta: Record<string, string>, secret: Record<string, string>) =>
     call<Connection>("POST", "/connections", { name, kind, meta, secret }),
   search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[] }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
   deleteConnection: (name: string) => call<void>("DELETE", c(name)),
-  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box" | "yandex") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
+  startSignIn: (name: string, provider: "microsoft" | "google" | "google_photos" | "dropbox" | "box") => call<{ url: string }>("POST", "/connections/oauth/start", { name, provider }),
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`, undefined, 120),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),

@@ -58,10 +58,6 @@ export function useCloudOrder() {
 
 // ---- cloud storage and folder sizes ----
 
-// What the used room is made of, where the cloud tells (Google).
-const madeOf = (r: { files?: number; trash?: number; other?: number }, fmt: (n: number) => string) =>
-  r.files || r.other ? "\n" + tx("Files {0} · Recycle bin {1} · Gmail and Photos {2}", [fmt(r.files ?? 0), fmt(r.trash ?? 0), fmt(r.other ?? 0)]) : "";
-
 export function fmtSpace(used: number, total: number, fmt: (n: number) => string) {
   return total > 0 ? tx("{0} used of {1}", [fmt(used), fmt(total)]) : tx("{0} used", [fmt(used)]);
 }
@@ -69,7 +65,7 @@ export function useSpaces(names: string[], fmt: (n: number) => string) {
   const [spaces, setSpaces] = useState<Record<string, { text: string; used: number; total: number }>>({});
   const key = names.join("\n");
   const load = useCallback((name: string) => api.space(name).then((r) => {
-    if (r.known) setSpaces((x) => ({ ...x, [name]: { used: r.used ?? 0, total: r.total ?? 0, text: fmtSpace(r.used ?? 0, r.total ?? 0, fmt) + madeOf(r, fmt) } }));
+    if (r.known) setSpaces((x) => ({ ...x, [name]: { used: r.used ?? 0, total: r.total ?? 0, text: fmtSpace(r.used ?? 0, r.total ?? 0, fmt) } }));
   }, () => undefined), []);
   useEffect(() => { for (const n of key ? key.split("\n") : []) load(n); }, [key, load]);
   return { spaces, reload: load };
@@ -81,7 +77,6 @@ export function useSizes(conn: string, folders: string[]) {
   const [epoch, redraw] = useState(0);
   const sizes = useRef(new Map<string, { bytes: number; partial?: boolean } | "busy" | "error">());
   const running = useRef(0);
-  const bulked = useRef(new Set<string>()); // Drive folders whose folders were all asked at once
   const want = useRef<string[]>([]);
   want.current = folders.map((p) => conn + "\n" + p);
   const alive = useRef(true);
@@ -91,27 +86,9 @@ export function useSizes(conn: string, folders: string[]) {
     while (alive.current && running.current < 2) {
       const k = want.current.find((x) => !sizes.current.has(x));
       if (!k) return;
-      const [c, p] = k.split("\n");
-      const dirOf = (x: string) => (x.includes("/") ? x.slice(0, x.lastIndexOf("/")) : x.slice(0, x.indexOf("\n") + 1));
-      const dir = dirOf(k);
-      running.current++;
-      if (!bulked.current.has(dir)) { // one request, where the cloud can
-        bulked.current.add(dir);
-        const keys = want.current.filter((x) => !sizes.current.has(x) && dirOf(x) === dir);
-        keys.forEach((x) => sizes.current.set(x, "busy"));
-        const done = (all: Record<string, number>) => {
-          for (const x of keys) {
-            const n = all[x.split("\n")[1]!];
-            if (n === undefined) sizes.current.delete(x); else sizes.current.set(x, { bytes: n });
-          }
-          running.current--;
-          redraw((v) => v + 1);
-          pump();
-        };
-        api.sizes(c!, dir.split("\n")[1]!).then((r) => done(r.sizes ?? {}), () => done({}));
-        continue;
-      }
       sizes.current.set(k, "busy");
+      running.current++;
+      const [c, p] = k.split("\n");
       api.size(c!, p!).then((r) => sizes.current.set(k, r), () => sizes.current.set(k, "error")).finally(() => {
         running.current--;
         redraw((n) => n + 1);
@@ -127,7 +104,6 @@ export function useSizes(conn: string, folders: string[]) {
   // forget: after a change, the sizes of this cloud are asked again
   const forget = () => {
     for (const k of [...sizes.current.keys()]) if (k.startsWith(conn + "\n") && sizes.current.get(k) !== "busy") sizes.current.delete(k);
-    for (const k of [...bulked.current]) if (k.startsWith(conn + "\n")) bulked.current.delete(k);
     redraw((n) => n + 1);
   };
   const bytes = (path: string) => {

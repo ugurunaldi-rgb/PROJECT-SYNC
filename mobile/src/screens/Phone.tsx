@@ -4,7 +4,7 @@ import { locale, tx } from "../i18n";
 import { speedReport } from "../report";
 import { plain } from "../plain";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { Directory, File } from "expo-file-system";
 import { api, authHeaders, browsable, can, fmtBytes, type Connection, type Role } from "../api";
@@ -14,8 +14,6 @@ import { Target } from "./Files";
 import { notify } from "../notify";
 import { fitting } from "../limits";
 import { sendMany } from "../upload";
-import { addJob, collect, label, runJob, type Every, type Item, type Mode } from "../phoneJobs";
-import PhoneJobs from "../PhoneJobList";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
 // only see those; nothing is deleted or sent without a tap that says so.
@@ -27,10 +25,23 @@ export async function addPhoneFolder(uri: string) {
   const list: string[] = JSON.parse((await SecureStore.getItemAsync(key)) || "[]");
   if (!list.includes(uri)) await SecureStore.setItemAsync(key, JSON.stringify([...list, uri]));
 }
+// A picked folder's files have names like "primary%3ADCIM%2Fa.jpg".
+const label = (d: Directory | File) => {
+  let n = d.name;
+  try { n = decodeURIComponent(n); } catch { /* a "%" in a real name */ }
+  return n.split(/[/:]/).filter(Boolean).pop() ?? n;
+};
 // Name and kind are read once: asking Android again for every row on every
 // tick is what made ticking take seconds.
 type Entry = { uri: string; name: string; dir: boolean; at: Directory | File };
 const entry = (at: Directory | File): Entry => ({ uri: at.uri, name: label(at), dir: at instanceof Directory, at });
+
+// The files to send, each with its path below the folder it is sent from.
+type Item = { file: File; rel: string };
+function collect(e: Entry, under = ""): Item[] {
+  if (!e.dir) return [{ file: e.at as File, rel: under + e.name }];
+  return (e.at as Directory).list().map(entry).filter((x) => !x.name.startsWith(".")).flatMap((x) => collect(x, `${under}${e.name}/`));
+}
 
 const changed = (f: File) => (f.modificationTime ? new Date(f.modificationTime).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "");
 
@@ -55,8 +66,7 @@ const Row = memo(function Row({ item, on, onTick, onOpen, look, swipe }: { item:
   );
 });
 
-// top: what stands above, where the phone is one of the sources of Files.
-export default function Phone({ role, onError, top }: { role: Role; onError: (e: unknown) => void; top?: React.ReactNode }) {
+export default function Phone({ role, onError }: { role: Role; onError: (e: unknown) => void }) {
   const look = useLook();
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState<Directory[]>([]);
@@ -64,10 +74,6 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [conns, setConns] = useState<Connection[]>([]);
   const [choosing, setChoosing] = useState(false);
-  const [targets, setTargets] = useState<Loc[]>([]);
-  const [mode, setMode] = useState<Mode>("copy");
-  const [every, setEvery] = useState<Every>("");
-  const tall = useWindowDimensions().height;
   const [sending, setSending] = useState<{ done: number; of: number; pct: number } | null>(null);
   const [news, setNews] = useState("");
   const here = path[path.length - 1];
@@ -121,79 +127,46 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
   ]);
 
   // Folders go as folders, with everything in them; a single file goes alone.
-  const sources = () => picked.map((e) => ({ uri: e.uri, name: e.name, dir: e.dir }));
-  const start = async () => {
-    // A sync, or anything with a time, is kept and run from what it remembers.
-    if (mode === "sync" || every) {
-      const job = { id: String(Date.now()), root: here!.uri, sources: sources(), to: targets, mode, every };
-      try {
-        await addJob(job);
-        setSel(new Set());
-        setSending({ done: 0, of: 0, pct: 0 });
-        await runJob(job, conns, (done, of, pct) => setSending({ done, of, pct }));
-        setNews(tx("Saved. You can follow it on the Syncs tab."));
-      } catch (e) { onError(e); }
-      setSending(null);
-      if (here) load(here);
-      return;
-    }
+  const start = (to: Loc) => {
+    setChoosing(false);
     let files: Item[];
-    try { files = sources().flatMap(collect); }
+    try { files = picked.flatMap((e) => collect(e)); }
     catch { onError(new Error(tx("A folder could not be read. Nothing was sent."))); return; }
     if (!files.length) { onError(new Error(tx("There are no files in what you chose."))); return; }
-    send(targets, files);
-  };
-  const press = () => {
-    if (!targets.length) return setChoosing(true);
-    if (mode !== "move") return void start();
-    Alert.alert(tx("Move {0} to the cloud?", [what]), tx("Each file is deleted from this phone only after it has arrived. This cannot be undone on the phone."), [
-      { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => { void start(); } },
-    ]);
+    send(to, files);
   };
 
-  const send = async (to: Loc[], chosen: Item[]) => {
+  const send = async (to: Loc, chosen: Item[]) => {
     setNews("");
+    const fit = await fitting(to.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
+    if (!fit) return;
+    const { items: files, split } = fit;
+    setSending({ done: 0, of: files.length, pct: 0 });
     const began = Date.now();
-    const lost = new Map<string, Item>(); // not arrived at every destination
-    const why: string[] = [];
-    for (const t of to) {
-      const fit = await fitting(t.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
-      if (!fit) { setSending(null); return; }
-      const { items: files, split } = fit;
-      for (const x of chosen) if (!files.includes(x)) lost.set(x.rel, x);
-      setSending({ done: 0, of: files.length, pct: 0 });
-      const { failed } = await sendMany(files, (x) => x.file.size ?? 0,
-        (x, progress) => x.file.upload(api.uploadURL(t.conn, t.path, x.rel, split), {
-          httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
-          onProgress: ({ bytesSent }) => progress(bytesSent),
-        }),
-        (pct, done) => setSending({ done, of: files.length, pct }),
-        // inside folders one at a time: two uploads making one new folder could make two of it
-        files.some((x) => x.rel.includes("/")) ? 1 : 3, (x) => x.rel);
-      for (const f of failed) { lost.set(f.item.rel, f.item); why.push(`${f.item.rel}: ${plain(f.error.message)}`); }
-    }
-    const arrived = chosen.filter((x) => !lost.has(x.rel));
-    const names = to.map((t) => t.conn).join(", ");
-    const report = speedReport(arrived.length, arrived.reduce((n, x) => n + (x.file.size ?? 0), 0), Date.now() - began);
-    if (mode === "move") {
-      try { for (const x of arrived) x.file.delete(); } catch (e) { onError(e); }
+    const { done, failed } = await sendMany(files, (x) => x.file.size ?? 0,
+      (x, progress) => x.file.upload(api.uploadURL(to.conn, to.path, x.rel, split), {
+        httpMethod: "PUT", headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+        onProgress: ({ bytesSent }) => progress(bytesSent),
+      }),
+      (pct, done) => setSending({ done, of: files.length, pct }),
+      // inside folders one at a time: two uploads making one new folder could make two of it
+      files.some((x) => x.rel.includes("/")) ? 1 : 3, (x) => x.rel);
+    if (failed.length) {
+      const why = failed.slice(0, 3).map((x) => `${x.item.rel}: ${plain(x.error.message)}`).join("\n");
+      Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent.\n{2}", [done, files.length, why]), [
+        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => send(to, failed.map((x) => x.item)) },
+      ]);
+      notify(tx("Sending stopped"), why, true);
     }
     setSending(null);
     // what did not go stays ticked
-    setSel(new Set([...lost.values()].map((x) => x.file.uri)));
-    if (why.length) {
-      const text = why.slice(0, 3).join("\n");
-      Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent.\n{2}", [arrived.length, chosen.length, text]), [
-        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => send(to, [...lost.values()]) },
-      ]);
-      notify(tx("Sending stopped"), text, true);
-    } else if (arrived.length === chosen.length) {
-      const done = mode === "move" ? tx("{0} file(s) moved to {1}.", [arrived.length, names]) : tx("{0} file(s) sent to {1}. They are still on this phone.", [arrived.length, names]);
-      Alert.alert(tx("Sent ✓"), done + "\n\n" + report);
-      notify(tx("Sent"), done + "\n" + report);
+    setSel(new Set(failed.map((x) => x.item.file.uri)));
+    if (done === files.length) {
+      const report = speedReport(done, files.reduce((n, x) => n + (x.file.size ?? 0), 0), Date.now() - began);
+      Alert.alert(tx("Sent ✓"), tx("{0} file(s) sent to {1}. They are still on this phone.", [done, to.conn]) + "\n\n" + report);
+      notify(tx("Sent"), tx("{0} file(s) sent to {1}.", [done, to.conn]) + "\n" + report);
     }
-    if (arrived.length) setNews(mode === "move" ? tx("{0} file(s) moved to {1}.", [arrived.length, names]) : tx("Sent {0} of {1} to {2}. The files are still on this phone.", [arrived.length, chosen.length, names]));
-    if (mode === "move" && here) load(here);
+    if (done) setNews(tx("Sent {0} of {1} to {2}. The files are still on this phone.", [done, files.length, to.conn]));
   };
 
   return (
@@ -207,7 +180,6 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
         keyExtractor={(e) => e.uri}
         ListHeaderComponent={
           <View style={st.head}>
-            {top}
             <View style={ui.row}>
               {here && <BackArrow onPress={() => setPath(path.slice(0, -1))} />}
               <H1>{here ? label(here) : tx("This phone")}</H1>
@@ -223,7 +195,6 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
                   </View>
                 ))}
                 <Button title={tx("Add a folder")} onPress={add} />
-                <PhoneJobs onError={onError} />
               </>
             )}
             {here && entries.length > 0 && <ViewMenu look={look} />}
@@ -240,35 +211,12 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
         renderItem={({ item }) => <Row swipe={swipe} look={look} item={item} on={sel.has(item.uri)} onTick={toggle} onOpen={openDir} />}
       />
       {picked.length > 0 && !sending && (
-        <ScrollView style={{ maxHeight: tall * 0.42, flexGrow: 0 }} contentContainerStyle={st.bar} persistentScrollbar>
-          {conns.length > 0 && (
-            <>
-              <View style={st.chips}>
-                {(["copy", "move", "sync"] as const).map((v) => <Button key={v} small kind={mode === v ? "primary" : "secondary"} title={tx(v === "copy" ? "Copy" : v === "move" ? "Move" : "Synchronize")} onPress={() => setMode(v)} />)}
-              </View>
-              <View style={st.chips}>
-                {([["", "Once"], ["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, text]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(text)} onPress={() => setEvery(v)} />)}
-              </View>
-              {targets.map((t) => (
-                <View key={t.conn} style={ui.row}>
-                  <Text style={[bs.itemName, { flex: 1 }]} numberOfLines={1}>→ {[t.conn, ...t.path.split("/")].filter(Boolean).join(" › ")}</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel={tx("Remove")} hitSlop={10} onPress={() => setTargets(targets.filter((x) => x !== t))}><Text style={st.x}>✕</Text></Pressable>
-                </View>
-              ))}
-              {targets.length > 0 && targets.length < conns.length && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setChoosing(true)}><Text style={st.all}>{tx("+ Send to another cloud too")}</Text></Pressable>}
-              {mode === "sync" && <Muted>{tx("Sync: copies now, then only what changes. What you delete on the phone goes to the destination's recycle bin.")}</Muted>}
-            </>
-          )}
-          <View style={st.chips}>
-            {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={!targets.length ? tx("Choose where to") : tx(mode === "copy" ? "Copy {0}" : mode === "move" ? "Move {0}" : "Sync {0}", [what])} onPress={press} />}
-            {!folders && <Button kind="danger" title={tx("Delete")} onPress={remove} />}
-          </View>
-        </ScrollView>
+        <View style={st.bar}>
+          {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={tx("Send {0}", [what])} onPress={() => setChoosing(true)} />}
+          {!folders && <Button kind="danger" title={tx("Delete")} onPress={remove} />}
+        </View>
       )}
-      {choosing && conns.length > 0 && (() => {
-        const free = conns.filter((c) => !targets.some((t) => t.conn === c.name));
-        return free.length ? <Target conns={free} at={topOf(free[0]!)} onClose={() => setChoosing(false)} onPick={(to) => { setTargets([...targets, to]); setChoosing(false); }} onError={onError} /> : null;
-      })()}
+      {choosing && conns.length > 0 && <Target conns={conns} at={topOf(conns[0])} onClose={() => setChoosing(false)} onPick={start} onError={onError} />}
     </View>
   );
 }
@@ -283,6 +231,5 @@ const st = StyleSheet.create({
   checkOn: { backgroundColor: colors.sun, borderColor: colors.sun },
   mark: { color: colors.bg, fontWeight: "800" },
   size: { color: colors.muted, fontSize: 12 },
-  bar: { gap: 8, padding: 12, backgroundColor: colors.card },
-  chips: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  bar: { flexDirection: "row", gap: 10, padding: 12, backgroundColor: colors.card },
 });
