@@ -353,7 +353,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     for (let i = 2; pairs.some((p) => p.name === name); i++) name = `${base} ${i}`;
     try {
       await api.createPair({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parent(picked[0].path),
-        destination_connection: to.conn, destination_folder: one ? [to.path, one.name].filter(Boolean).join("/") : to.path,
+        destination_connection: to.conn, destination_folder: one && to.path.split("/").pop() !== one.name ? [to.path, one.name].filter(Boolean).join("/") : to.path,
         only: one ? undefined : picked.map((e) => e.path.slice(e.path.lastIndexOf("/") + 1)),
         ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 0 * * *` }),
         enabled: true, max_delete: -1, delete_missing: false, mode: "mirror" });
