@@ -29,8 +29,8 @@ func TestSyncKey(t *testing.T) {
 	old, later := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	check("a.txt", 3, -1, old, "a.txt", false) // new
 	put("a.txt", "one")
-	check("a.txt", 3, -1, old, "a.txt", true)  // already there
-	check("a.txt", 5, 3, old, "a.txt", false)  // still what was sent: written over
+	check("a.txt", 3, -1, old, "a.txt", true) // already there
+	check("a.txt", 5, 3, old, "a.txt", false) // still what was sent: written over
 	put("a.txt", "changed there")
 	beside := check("a.txt", 5, 3, old, "", false) // theirs is newer: ours goes beside
 	if !strings.HasPrefix(beside, "a (çakışma ") || !strings.HasSuffix(beside, ").txt") {

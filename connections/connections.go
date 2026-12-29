@@ -185,11 +185,11 @@ type Manager struct {
 
 	Yandex                                   YandexApp // Yandex Disk sign-in; empty ClientID disables it
 	YandexAuthURL, YandexTokenURL, YandexAPI string    // overrides for tests
-	BoxAuthURL, BoxTokenURL         string // defaults: Box's OAuth endpoints (overridden in tests)
-	BoxAPI                          string // fake server base for tests ("" = Box)
-	S3Endpoint                      string // file browser's S3 service URL ("" = AWS; tests use a fake)
-	GCSEndpoint                     string // file browser's Cloud Storage URL ("" = Google)
-	KMSEndpoint                     string // AWS KMS URL for tests ("" = AWS)
+	BoxAuthURL, BoxTokenURL                  string    // defaults: Box's OAuth endpoints (overridden in tests)
+	BoxAPI                                   string    // fake server base for tests ("" = Box)
+	S3Endpoint                               string    // file browser's S3 service URL ("" = AWS; tests use a fake)
+	GCSEndpoint                              string    // file browser's Cloud Storage URL ("" = Google)
+	KMSEndpoint                              string    // AWS KMS URL for tests ("" = AWS)
 	// AllowPrivateHosts lets FTP/SFTP/WebDAV/S3-compatible connections reach private networks
 	// (LAN, loopback). Off on public deployments (CLOUDSYNC_ALLOW_PRIVATE_HOSTS).
 	AllowPrivateHosts bool
