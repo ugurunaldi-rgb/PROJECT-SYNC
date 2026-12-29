@@ -126,7 +126,7 @@ function NewSync({ conns, onDone, onError }: { conns: Connection[]; onDone: (cre
       <Muted>{mode === "mirror"
         ? tx("One-way: new and changed files go from the source to the destination. What you delete in the source stays at the destination.")
         : tx("Two-way: both folders are kept the same. A file you add on either side appears on the other.")}</Muted>
-      {mode === "bisync" && <Text style={{ color: colors.warn }}>{tx("Careful: deleting a file on one side deletes it on the other too.")}</Text>}
+      {mode === "bisync" && <Muted>{tx("Nothing is deleted: to remove a file, delete it on both sides.")}</Muted>}
       <Field label={tx("Give this sync a name (optional)")} value={name} onChangeText={setName} placeholder={tx("e.g. Invoices backup")} maxLength={100} />
       {!dstWritable && <Text style={{ color: colors.warn }}>{tx("You have view-only access to the destination. Choose another one.")}</Text>}
       <Button title={tx("Create sync")} onPress={create} busy={busy} disabled={pastOnce(when) || badRange(when) || !dstWritable || noBucket || (src.conn === dst.conn && src.path === into)} />
