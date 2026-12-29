@@ -110,6 +110,7 @@ func (m *Manager) Browse(ctx context.Context, name, p string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	ShowNative(pr) // Google documents are files too: listed as what they export to
 	objs, err := provider.ListDir(ctx, pr, rel)
 	if err != nil {
 		return nil, err
@@ -128,6 +129,37 @@ func (m *Manager) Browse(ctx context.Context, name, p string) ([]Entry, error) {
 	}
 	sortEntries(out)
 	return out, nil
+}
+
+// ShowNative makes pr show documents that have no bytes of their own, under
+// the name they export to. Only for reading and deleting them: a destination
+// must never see them, or it would overwrite them.
+func ShowNative(pr provider.Provider) {
+	if e, ok := pr.(interface{ ExportNative() }); ok {
+		e.ExportNative()
+	}
+}
+
+// FolderSizes adds up every folder right under p in one pass, where the cloud
+// can do that. ok is false where it cannot.
+func (m *Manager) FolderSizes(ctx context.Context, name, p string) (sizes map[string]int64, ok bool, err error) {
+	pr, rel, err := m.OpenAt(ctx, name, p)
+	if err != nil {
+		return nil, false, err
+	}
+	d, ok := pr.(provider.DirSizer)
+	if !ok {
+		return nil, false, nil
+	}
+	byName, err := d.DirSizes(ctx, rel)
+	if err != nil {
+		return nil, false, err
+	}
+	sizes = map[string]int64{}
+	for n, v := range byName {
+		sizes[strings.Trim(p+"/"+n, "/")] = v
+	}
+	return sizes, true, nil
 }
 
 func sortEntries(es []Entry) {

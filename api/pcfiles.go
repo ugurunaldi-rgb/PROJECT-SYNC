@@ -143,6 +143,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src, key, err := s.Conns.OpenAt(r.Context(), conn, p)
+	if err == nil {
+		connections.ShowNative(src)
+	}
 	if errors.Is(err, connections.ErrNeedFolder) {
 		fail(w, http.StatusBadRequest, "choose a file or folder to download")
 		return

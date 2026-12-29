@@ -86,6 +86,7 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		connections.ShowNative(o.pr)
 		list = append(list, gone{p, "file.delete", func() error { return o.pr.Delete(r.Context(), o.rel, "") }})
 	}
 	for _, p := range in.Folders {

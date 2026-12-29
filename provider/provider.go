@@ -198,6 +198,17 @@ func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
 type Space struct {
 	Used  int64 `json:"used"`
 	Total int64 `json:"total"`
+	// What Used is made of, where the cloud tells (Google): files, what lies
+	// in the recycle bin, and what other apps keep (Gmail and Photos).
+	Files int64 `json:"files,omitempty"`
+	Trash int64 `json:"trash,omitempty"`
+	Other int64 `json:"other,omitempty"`
+}
+
+// DirSizer is optionally implemented by adapters that can add up all the
+// folders under dir at once; the keys are the names of dir's folders.
+type DirSizer interface {
+	DirSizes(ctx context.Context, dir string) (map[string]int64, error)
 }
 
 // SpaceReporter is optionally implemented by adapters that can report the

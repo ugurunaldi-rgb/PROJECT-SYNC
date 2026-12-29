@@ -634,6 +634,11 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 		if err != nil {
 			return nil, fmt.Errorf("source %s: %w", it.Path, err)
 		}
+		// Google documents are copied as what they export to. A move leaves them:
+		// the original would be lost for an export.
+		if e, ok := src.(interface{ ExportNative() }); ok && !r.Move {
+			e.ExportNative()
+		}
 		name := path.Base(strings.Trim(it.Path, "/"))
 		target := strings.Trim(path.Join(dstRel, name), "/")
 		if !it.Dir {

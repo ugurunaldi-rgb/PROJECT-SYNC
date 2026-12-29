@@ -579,7 +579,58 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	if a.StorageQuota == nil {
 		return provider.Space{}, nil
 	}
-	return provider.Space{Used: a.StorageQuota.Usage, Total: a.StorageQuota.Limit}, nil
+	q := a.StorageQuota
+	return provider.Space{Used: q.Usage, Total: q.Limit, Files: max(q.UsageInDrive-q.UsageInDriveTrash, 0),
+		Trash: q.UsageInDriveTrash, Other: max(q.Usage-q.UsageInDrive, 0)}, nil
+}
+
+// DirSizes adds up every folder under dir from one listing of the whole drive
+// (provider.DirSizer): one request per 1000 files instead of one per folder.
+func (s *Store) DirSizes(ctx context.Context, dir string) (map[string]int64, error) {
+	root, err := s.folderID(ctx, s.full(dir), false)
+	if err != nil {
+		return nil, err
+	}
+	if root == "root" { // parents name My Drive by its id
+		f, err := s.svc.Files.Get(root).Context(ctx).Fields("id").Do()
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		root = f.Id
+	}
+	kids := map[string][]*drive.File{}
+	for token := ""; ; {
+		l, err := s.list(ctx, "trashed = false", token, 1000)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range l.Files {
+			if len(f.Parents) > 0 {
+				kids[f.Parents[0]] = append(kids[f.Parents[0]], f)
+			}
+		}
+		if token = l.NextPageToken; token == "" {
+			break
+		}
+	}
+	var sum func(id string, depth int) int64
+	sum = func(id string, depth int) (n int64) {
+		for _, f := range kids[id] {
+			if f.MimeType != folderMime {
+				n += f.Size
+			} else if depth < 100 {
+				n += sum(f.Id, depth+1)
+			}
+		}
+		return n
+	}
+	out := map[string]int64{}
+	for _, f := range kids[root] {
+		if f.MimeType == folderMime {
+			out[f.Name] += sum(f.Id, 0)
+		}
+	}
+	return out, nil
 }
 
 // searchPages bounds one Search.
