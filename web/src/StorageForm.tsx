@@ -125,7 +125,7 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
         </>
       ) : (<>
       {s.hint && <p className="muted">{t(s.hint)}</p>}
-      {s.keyUrl && <p><a href={s.keyUrl} target="_blank" rel="noopener noreferrer">{t("Open {name} to get it", { name: s.name })} ↗</a></p>}
+      {s.keyUrl && <p><a href={s.keyUrl} target="_blank" rel="noopener noreferrer">{t(s.pass === "App password" && s.id !== "nextcloud" ? "Open the {name} app password page" : "Open {name} to get it", { name: s.name })} ↗</a></p>}
       {signUpPage(s.name) && <p><a href={signUpPage(s.name)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: s.name })} ↗</a></p>}
       <div className="grid">
         {s.regions && (
