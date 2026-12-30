@@ -286,6 +286,8 @@ func (s *Server) Handler() http.Handler {
 	// full sessions, by role
 	api.Handle("POST /api/v1/auth/password", s.need(auth.Read, s.changePassword))
 	api.Handle("PUT /api/v1/auth/mail", s.need(auth.Read, s.setMail))
+	api.Handle("GET /api/v1/spaces", s.need(auth.Read, s.getSpaces))
+	api.Handle("PUT /api/v1/spaces", s.need(auth.Read, s.putSpaces))
 	api.Handle("DELETE /api/v1/auth/account", s.need(auth.Read, s.deleteAccount))
 	api.Handle("GET /api/v1/pairs", s.need(auth.Read, s.list))
 	api.Handle("POST /api/v1/pairs", s.need(auth.Operate, s.create))

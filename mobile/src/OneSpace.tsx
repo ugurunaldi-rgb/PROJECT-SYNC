@@ -8,8 +8,16 @@ import { Button, Card, colors, H2, Muted } from "./ui";
 
 // The spaces joined on the Files screen: each shown as one cloud until split
 // apart, its clouds' room added up and their files in one list.
-export const loadPools = async () => readPools(await SecureStore.getItemAsync("pools"), await SecureStore.getItemAsync("pool"));
-export const savePools = async (v: string[][]) => { await SecureStore.setItemAsync("pools", JSON.stringify(v)); await SecureStore.deleteItemAsync("pool"); };
+// They are kept with the account, so the site shows the same ones. What this
+// phone saved on its own before is handed over once.
+export async function loadPools(): Promise<string[][]> {
+  const { spaces } = await api.spaces();
+  if (spaces) return spaces;
+  const own = readPools(await SecureStore.getItemAsync("pools"), await SecureStore.getItemAsync("pool"));
+  if (own.length) await api.setSpaces(own);
+  return own;
+}
+export const savePools = (v: string[][]) => api.setSpaces(v);
 
 // OneSpaces is one card for each joined space.
 export default function OneSpaces({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
@@ -18,7 +26,7 @@ export default function OneSpaces({ conns, onError }: { conns: Connection[]; onE
   return <>{pools.map((p) => <OneSpace key={p.join("\n")} pool={p} conns={conns} onError={onError} onSplit={() => { const next = pools.filter((x) => x !== p); savePools(next).catch(onError); setPools(next); }} />)}</>;
 }
 
-function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; conns: Connection[]; onError: (e: unknown) => void; onSplit: () => void }) {
+export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; conns: Connection[]; onError: (e: unknown) => void; onSplit: () => void }) {
   const [path, setPath] = useState("");
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);

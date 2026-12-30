@@ -1,4 +1,4 @@
-import { OneSpace, savedPools, savePools } from "./OneSpace";
+import { OneSpace, loadPools, savePools } from "./OneSpace";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, type Answer, type TransferOptions, Unauthorized } from "./api";
@@ -160,12 +160,13 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const [pending, setPending] = useState<Pending | null>(null);
   const [also, setAlso] = useState<Loc | null>(null); // a second target, kept while the right side shows another
   // Cloud pooling: the spaces joined from ticked clouds (none = off).
-  const [pools, setPools] = useState<string[][]>(savedPools);
+  const [pools, setPools] = useState<string[][]>([]);
+  useEffect(() => { loadPools().then(setPools, () => undefined); }, []);
   const [pooling, setPooling] = useState(false); // a pooled send is being worked out
   const [poolAt, setPoolAt] = useState(0); // which joined space is the destination (-1 = a single cloud)
   const pool = pools[poolAt];
   const toPool = (pool?.length ?? 0) >= 2;
-  const keepPools = (v: string[][]) => { setPools(v); savePools(v); };
+  const keepPools = (v: string[][]) => { setPools(v); savePools(v).catch(onError); };
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const upAbort = useRef<AbortController | null>(null);
@@ -693,7 +694,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const combine = operate && (pools.length > 0 || poolable.length >= 2) && !also && (
     <div>
       <p className="second">
-        <button type="button" className={pools.length ? "chip" : "secondary"} aria-pressed={pools.length > 0} onClick={() => { keepPools(pools.length ? [] : [[]]); setPoolAt(0); }}>{t("Use my clouds as one space")}</button>
+        <button type="button" className={pools.length ? "chip" : "secondary"} aria-pressed={pools.length > 0} onClick={() => { keepPools(pools.length ? pools.filter((p) => p.length >= 2) : [[]]); setPoolAt(0); }}>{t("Use my clouds as one space")}</button>
         {pools.length > 0 && pools.every((p) => p.length >= 2) && unjoined.length >= 2 && <button type="button" className="secondary" onClick={() => { setPoolAt(pools.length); keepPools([...pools, []]); }}>{t("Add another space")}</button>}
       </p>
       {pools.map((p, i) => (

@@ -6,13 +6,23 @@ import { readPools } from "./pool";
 
 // The spaces joined on the Files page: each shown as one cloud until split
 // apart, its clouds' room added up and their files in one list.
-export const savedPools = (): string[][] => { try { return readPools(localStorage.getItem("pools"), localStorage.getItem("pool")); } catch { return []; } };
-export const savePools = (v: string[][]) => { try { localStorage.setItem("pools", JSON.stringify(v)); localStorage.removeItem("pool"); } catch { /* private window */ } };
+// They are kept with the account, so the phone shows the same ones. What this
+// browser saved on its own before is handed over once.
+export async function loadPools(): Promise<string[][]> {
+  const { spaces } = await api.spaces();
+  if (spaces) return spaces;
+  let own: string[][] = [];
+  try { own = readPools(localStorage.getItem("pools"), localStorage.getItem("pool")); } catch { /* private window */ }
+  if (own.length) await api.setSpaces(own);
+  return own;
+}
+export const savePools = (v: string[][]) => api.setSpaces(v);
 
 // OneSpaces is one card for each joined space.
 export default function OneSpaces({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
-  const [pools, setPools] = useState(savedPools);
-  return <>{pools.map((p) => <OneSpace key={p.join("\n")} pool={p} conns={conns} onError={onError} onSplit={() => { const next = pools.filter((x) => x !== p); savePools(next); setPools(next); }} />)}</>;
+  const [pools, setPools] = useState<string[][]>([]);
+  useEffect(() => { loadPools().then(setPools, onError); }, []);
+  return <>{pools.map((p) => <OneSpace key={p.join("\n")} pool={p} conns={conns} onError={onError} onSplit={() => { const next = pools.filter((x) => x !== p); savePools(next).catch(onError); setPools(next); }} />)}</>;
 }
 
 export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; conns: Connection[]; onError: (e: unknown) => void; onSplit: () => void }) {

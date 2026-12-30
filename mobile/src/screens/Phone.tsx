@@ -180,8 +180,15 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
     const placed = new Set(parts.flatMap((p) => p.files));
     for (const x of chosen) if (!placed.has(x)) { lost.set(x.rel, x); why.push(`${x.rel}: ${tx("no cloud in this space has room for it")}`); }
     for (const { to: t, files: mine } of parts) {
-      const fit = await fitting(t.conn, mine, (x) => x.file.size ?? 0, (x) => x.rel);
-      if (!fit) { setSending(null); return; }
+      // Into a space, one cloud saying no must not hide what went to the others.
+      let fit: Awaited<ReturnType<typeof fitting<Item>>> = null;
+      try { fit = await fitting(t.conn, mine, (x) => x.file.size ?? 0, (x) => x.rel); }
+      catch (e) { why.push(`${t.conn}: ${plain((e as Error).message)}`); }
+      if (!fit) {
+        if (parts.length === 1 && !why.length) { setSending(null); return; } // the person said no
+        for (const x of mine) lost.set(x.rel, x);
+        continue;
+      }
       const { items: files, split } = fit;
       for (const x of mine) if (!files.includes(x)) lost.set(x.rel, x);
       setSending({ done: 0, of: files.length, pct: 0 });

@@ -256,6 +256,15 @@ func (db *DB) TakeReset(ctx context.Context, hash string) (int64, error) {
 }
 
 // SetMailTell keeps which endings of a transfer the user wants mailed.
+func (db *DB) SetSpaces(ctx context.Context, id int64, spaces string) error {
+	return db.exec1(ctx, "UPDATE users SET spaces = $2 WHERE id = $1", id, spaces)
+}
+
+func (db *DB) Spaces(ctx context.Context, id int64) (spaces string, err error) {
+	err = db.pool.QueryRow(ctx, "SELECT spaces FROM users WHERE id = $1", id).Scan(&spaces)
+	return spaces, err
+}
+
 func (db *DB) SetMailTell(ctx context.Context, id int64, tell, lang string) error {
 	return db.exec1(ctx, "UPDATE users SET mail_tell = $2, mail_lang = $3 WHERE id = $1", id, tell, lang)
 }

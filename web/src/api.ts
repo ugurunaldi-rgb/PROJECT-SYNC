@@ -394,6 +394,9 @@ export const api = {
   checkConnection: (name: string) => call<Connection>("POST", `/connections/${encodeURIComponent(name)}/check`),
   browse: (conn: string, path: string) =>
     call<{ path: string; entries: Entry[] }>("GET", `/connections/${encodeURIComponent(conn)}/browse?path=${encodeURIComponent(path)}`),
+  // the spaces joined from several clouds, kept with the account (null = never saved)
+  spaces: () => call<{ spaces: string[][] | null }>("GET", "/spaces"),
+  setSpaces: (spaces: string[][]) => call<void>("PUT", "/spaces", { spaces }),
   space: (conn: string) => call<{ known: boolean; used?: number; total?: number; files?: number; trash?: number; other?: number }>("GET", `/connections/${encodeURIComponent(conn)}/space`),
   // all the folders under path at once, where the cloud can (Google Drive)
   sizes: (conn: string, path: string) =>

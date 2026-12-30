@@ -23,7 +23,7 @@ import Tools, { ShareSheet } from "../Tools";
 import Phone from "./Phone";
 import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool, toggleIn } from "../pool";
-import { loadPools, savePools } from "../OneSpace";
+import { loadPools, OneSpace, savePools } from "../OneSpace";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -726,7 +726,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {pools.map((p, i) => p.length >= 2 && (
             <Pressable key={i} accessibilityRole="radio" accessibilityState={{ checked: i === poolAt }} hitSlop={6} onPress={() => setPoolAt(i === poolAt ? -1 : i)}><Text style={st.toName} numberOfLines={2}>{(i === poolAt ? "◉ " : "○ ") + p.join(" + ")}</Text></Pressable>
           ))}
-          {toPool ? null : to ? (
+          {toPool ? <OneSpace key={pool!.join("\n")} pool={pool!} conns={conns} onError={onError} onSplit={() => { keepPools(pools.filter((_, i) => i !== poolAt)); setPoolAt(0); }} /> : to ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("To {0}, {1}. Change", [to.conn, to.path || tx("Home")])} onPress={() => setChoosing("to")} style={({ pressed }) => [ui.row, pressed && ui.pressed]}>
               <Tile conn={dst} size={44} />
               <View style={{ flex: 1 }}>
@@ -766,7 +766,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </View>
           )}
           {options && folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
-          {!also && (pools.length > 0 || (options && poolable.length >= 2)) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pools.length > 0 }} hitSlop={8} onPress={() => { keepPools(pools.length ? [] : [[]]); setPoolAt(0); }}><Text style={st.small}>{(pools.length ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pooled ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
+          {!also && (pools.length > 0 || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pools.length > 0 }} hitSlop={8} onPress={() => { keepPools(pools.length ? pools.filter((p) => p.length >= 2) : [[]]); setPoolAt(0); }}><Text style={st.small}>{(pools.length ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pooled ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
           {!also && pools.map((p, i) => (
             <View key={i} style={[ui.row, { gap: 14, flexWrap: "wrap" }]}>
               {poolable.filter((c) => p.includes(c.name) || unjoined.includes(c)).map((c) => <Pressable key={c.name} accessibilityRole="checkbox" accessibilityState={{ checked: p.includes(c.name) }} hitSlop={8} onPress={() => { setPoolAt(i); keepPools(toggleIn(pools, i, c.name)); }}><Text style={st.small}>{(p.includes(c.name) ? "☑ " : "☐ ") + c.name}</Text></Pressable>)}
