@@ -427,12 +427,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
   ]);
   const erase = () => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, from.conn]),
-    picked.slice(0, 5).map((e) => e.name).join(", ") + (picked.length > 5 ? "…" : "") + "\n\n" + (picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They go to that cloud's recycle bin.") : tx("They go to that cloud's recycle bin.")), [
+    picked.slice(0, 5).map((e) => e.name).join(", ") + (picked.length > 5 ? "…" : "") + "\n\n" + (!cur?.trash ? (picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They are deleted for good and cannot be undone.") : tx("They are deleted for good and cannot be undone.")) : picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They go to that cloud's recycle bin.") : tx("They go to that cloud's recycle bin.")), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: async () => {
       try {
         for (let i = 0; i < picked.length; i += 100) {
           const part = picked.slice(i, i + 100);
-          await api.deleteFiles(from.conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path));
+          await api.deleteFiles(from.conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path), !cur?.trash);
         }
         setTicked(new Map());
       }
@@ -748,7 +748,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>
-              {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
+              {cur && cur.kind !== "gphotos_oauth" && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
           {also ? (

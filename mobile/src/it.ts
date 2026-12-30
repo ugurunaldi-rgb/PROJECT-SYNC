@@ -487,6 +487,8 @@ const it: Record<string, string> = {
   "One space": "Spazio unico",
   "Split apart": "Separa",
   "{0} free of {1}": "{0} liberi su {1}",
+  "They are deleted for good and cannot be undone.": "Vengono eliminati per sempre e non si può annullare.",
+  "Folders are deleted with everything in them. They are deleted for good and cannot be undone.": "Le cartelle vengono eliminate con tutto il contenuto. Vengono eliminati per sempre e non si può annullare.",
   "Use my clouds as one space": "Usa i miei cloud come un unico spazio",
   "{0} free": "{0} liberi",
   "{0} free to receive": "{0} liberi per la ricezione",

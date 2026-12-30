@@ -409,6 +409,16 @@ func (f *fsys) Remove(ctx context.Context, p string) error {
 	return nil
 }
 
+// RemoveAll: DELETE on a collection takes what is in it too.
+func (f *fsys) RemoveAll(ctx context.Context, p string) error {
+	res, err := f.do(ctx, http.MethodDelete, f.url(p, true), nil, 0, nil)
+	if err != nil {
+		return err
+	}
+	drain(res)
+	return nil
+}
+
 // RemoveDir: see the package comment.
 func (f *fsys) RemoveDir(context.Context, string) error { return provider.ErrUnsupported }
 

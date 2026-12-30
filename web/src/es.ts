@@ -776,6 +776,8 @@ const es: Record<keyof typeof tr, string> = {
   "One space": "Un solo espacio",
   "Split apart": "Separar",
   "{free} free of {total}": "{free} libres de {total}",
+  "Delete {names} from {name}? They are deleted for good and cannot be undone.": "¿Borrar {names} de {name}? Se borran para siempre y no se puede deshacer.",
+  "Delete {names} from {name}? Folders are deleted with everything in them. They are deleted for good and cannot be undone.": "¿Borrar {names} de {name}? Las carpetas se borran con todo su contenido. Se borran para siempre y no se puede deshacer.",
   "Use my clouds as one space": "Usar mis nubes como un solo espacio",
   "{size} free": "{size} libre",
   "{free} free to receive. Each file or folder goes whole to the cloud with the most room.": "{free} libres para recibir. Cada archivo o carpeta va entero a la nube con más espacio.",

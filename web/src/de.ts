@@ -776,6 +776,8 @@ const de: Record<keyof typeof tr, string> = {
   "One space": "Ein Speicher",
   "Split apart": "Trennen",
   "{free} free of {total}": "{free} von {total} frei",
+  "Delete {names} from {name}? They are deleted for good and cannot be undone.": "{names} aus {name} löschen? Sie werden endgültig gelöscht und lassen sich nicht wiederherstellen.",
+  "Delete {names} from {name}? Folders are deleted with everything in them. They are deleted for good and cannot be undone.": "{names} aus {name} löschen? Ordner werden mit dem gesamten Inhalt gelöscht. Sie werden endgültig gelöscht und lassen sich nicht wiederherstellen.",
   "Use my clouds as one space": "Meine Clouds als einen Speicher nutzen",
   "{size} free": "{size} frei",
   "{free} free to receive. Each file or folder goes whole to the cloud with the most room.": "{free} frei zum Empfangen. Jede Datei oder jeder Ordner geht als Ganzes in die Cloud mit dem meisten Platz.",

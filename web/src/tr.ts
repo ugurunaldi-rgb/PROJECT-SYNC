@@ -826,6 +826,8 @@ export default {
   "One space": "Tek alan",
   "Split apart": "Ayır",
   "{free} free of {total}": "{total} içinde {free} boş",
+  "Delete {names} from {name}? They are deleted for good and cannot be undone.": "{names} {name} bulutundan silinsin mi? Kalıcı olarak silinir, geri alınamaz.",
+  "Delete {names} from {name}? Folders are deleted with everything in them. They are deleted for good and cannot be undone.": "{names} {name} bulutundan silinsin mi? Klasörler içindekilerle birlikte silinir. Kalıcı olarak silinir, geri alınamaz.",
   "Use my clouds as one space": "Bulutlarımı tek alan olarak kullan",
   "{size} free": "{size} boş",
   "{free} free to receive. Each file or folder goes whole to the cloud with the most room.": "Gidebileceği yerde {free} boş. Her dosya veya klasör bütün olarak en boş buluta gider.",

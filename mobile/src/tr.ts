@@ -148,6 +148,8 @@ const tr: Record<string, string> = {
   "One space": "Tek alan",
   "Split apart": "Ayır",
   "{0} free of {1}": "{1} içinde {0} boş",
+  "They are deleted for good and cannot be undone.": "Kalıcı olarak silinir, geri alınamaz.",
+  "Folders are deleted with everything in them. They are deleted for good and cannot be undone.": "Klasörler içindekilerle birlikte silinir. Kalıcı olarak silinir, geri alınamaz.",
   "Use my clouds as one space": "Bulutlarımı tek alan gibi kullan",
   "{0} free": "{0} boş",
   "{0} free to receive": "alıcı bulutlarda {0} boş",
