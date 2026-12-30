@@ -3,6 +3,8 @@ import { api, can, Unauthorized, type Me, type Org, type Found } from "./api";
 import { AuthPage, MFA } from "./Login";
 import Brand from "./Brand";
 import Landing from "./Landing";
+import SubPage from "./SubPage";
+import { subPageOf } from "./subPages";
 import RoutePage from "./RoutePage";
 import { routeOf } from "./routesText";
 import Privacy from "./Privacy";
@@ -252,6 +254,8 @@ export default function App() {
   const route = routeOf(path);
   if (route) return <RoutePage route={route} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
   if (path === "" || unprefixed(path.replace(/(.)\/$/, "$1")) === "/") return <Landing path={path.replace(/\/$/, "") || "/"} signedIn={!!me?.mfa_ok} />;
+  const sub = subPageOf(path);
+  if (sub) return <SubPage page={sub} path={path.replace(/\/$/, "")} signedIn={!!me?.mfa_ok} />;
   if (path === "/privacy" || path === "/tr/privacy") return <Privacy path={path} signedIn={!!me?.mfa_ok} />;
   if (me === undefined) return <p className="muted center">{t("Loading…")}</p>;
   const isSignup = path === "/signup" || path === "/kayit";
