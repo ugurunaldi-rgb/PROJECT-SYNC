@@ -161,13 +161,13 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12 }}>
       <H1>{cloud ? tx("Terms of use: {0}", [cloud]) : tx("Terms of use")}</H1>
+      {cloud && signUpPage(cloud) ? <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(cloud)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [cloud])} ↗</Text></Pressable> : null}
       <ScrollView style={st.box} contentContainerStyle={{ padding: 14, gap: 12 }} scrollEventThrottle={32}
         onLayout={(e) => { size.current.box = e.nativeEvent.layout.height; short(); }}
         onContentSizeChange={(_, h) => { size.current.text = h; short(); }}
         onScroll={(e) => { const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent; if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 12) setRead(true); }}>
         {cloud && <Text style={[st.text, { fontWeight: "700" }]}>{tx("You are connecting {0}. FlingSync will be able to see, add, change and delete files in it, as far as you allow on the next page.", [cloud])}</Text>}
         {terms.map((k) => <Text key={k} style={st.text}>{tx(k)}</Text>)}
-        {cloud && signUpPage(cloud) ? <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(cloud)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [cloud])} ↗</Text></Pressable> : null}
         {cloud && <Text style={st.text}>{tx("You can remove the connection here at any time, and take back the access in {0} itself.", [cloud])}</Text>}
         <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${getServer()}/privacy`)}><Text style={st.link}>{tx("Privacy policy")}</Text></Pressable>
       </ScrollView>

@@ -81,7 +81,7 @@ export function Tiles({ conns, value, onChange, onAdd, phone, room }: { conns: C
         <Pressable key={c.name} accessibilityRole="button" accessibilityLabel={c.name} accessibilityState={{ selected: c.name === value }} onPress={() => onChange(c)} style={{ alignItems: "center" }}>
           <Tile conn={c} on={c.name === value} />
           {(named || c.kind === "gphotos_oauth") && <Text numberOfLines={c.kind === "gphotos_oauth" ? 2 : 1} ellipsizeMode="middle" style={[st.tileName, c.kind === "gphotos_oauth" && { textAlign: "center" }]}>{c.kind === "gphotos_oauth" && !named ? "Google\nPhotos" : c.name}</Text>}
-          {!!free(c.name) && <Text numberOfLines={1} style={st.tileName}>{free(c.name)}</Text>}
+          {!!free(c.name) && <Text numberOfLines={2} style={[st.tileName, { maxWidth: 84, textAlign: "center" }]}>{free(c.name)}</Text>}
         </Pressable>
       ))}
       {onAdd && <Pressable accessibilityRole="button" accessibilityLabel={tx("Connect a new cloud")} onPress={onAdd} style={st.add}><Text style={st.plus}>+</Text></Pressable>}

@@ -149,12 +149,12 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
   useEffect(check, []);
   return (
     <>
+      {cloud && signUpPage(cloud) && <p><a href={signUpPage(cloud)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: cloud })} ↗</a></p>}
       <div ref={box} className="terms-box" tabIndex={0} onScroll={check}>
         {cloud && <p><strong>{t("You are connecting {name}. FlingSync will be able to see, add, change and delete files in it, as far as you allow on the next page.", { name: cloud })}</strong></p>}
         {terms.map((k) => <p key={k}>{t(k)}</p>)}
         {cloud && <p>{t("You can remove the connection here at any time, and take back the access in {name} itself.", { name: cloud })}</p>}
         <p><a href="/privacy" target="_blank" rel="noreferrer">{t("Privacy policy")}</a></p>
-        {cloud && signUpPage(cloud) && <p><a href={signUpPage(cloud)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: cloud })} ↗</a></p>}
       </div>
       <label className="check"><input type="checkbox" checked={ticked} disabled={!read} onChange={(e) => setTicked(e.target.checked)} />{t("I have read this and I accept it")}</label>
       {!read && <p className="muted small">{t("Scroll to the end of the text to accept it.")}</p>}

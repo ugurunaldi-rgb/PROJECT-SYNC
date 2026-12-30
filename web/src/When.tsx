@@ -35,7 +35,8 @@ export function WhenPicker({ value, onChange }: { value: When; onChange: (w: Whe
   const set = (part: Partial<When>) => onChange({ ...value, ...part });
   const name = repeats.find(([v]) => v === repeat)![1];
   return (
-    <details className="when">
+    <>
+    <details className="when" onInvalidCapture={(e) => { e.currentTarget.open = true; }}>
       <summary><span>{t("How often?")}</span> <b>{[t(name), repeat === "once" ? value.date : "", repeat === "once" || calendar(value) ? value.time : ""].filter(Boolean).join(" · ")}</b></summary>
       <label>{t("How often?")}
         <select value={repeat} onChange={(e) => set({ repeat: e.target.value as Repeat })}>{repeats.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}</select>
@@ -50,8 +51,9 @@ export function WhenPicker({ value, onChange }: { value: When; onChange: (w: Whe
       {calendar(value) && value.from && <label>{t("Start time")}<input type="time" value={value.fromTime || "00:00"} onChange={(e) => set({ fromTime: e.target.value })} /></label>}
       {calendar(value) && <label>{t("End date")}<input type="date" value={value.until} onChange={(e) => set({ until: e.target.value })} /></label>}
       {calendar(value) && value.until && <label>{t("End time")}<input type="time" value={value.untilTime || "23:59"} onChange={(e) => set({ untilTime: e.target.value })} /></label>}
+    </details>
       {badRange(value) && <p className="warn">{t("The end date is before the start date or in the past.")}</p>}
       {pastOnce(value) && <p className="warn">{t("Choose a time in the future.")}</p>}
-    </details>
+    </>
   );
 }

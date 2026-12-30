@@ -27,7 +27,7 @@ export default function SubPage({ page, path, signedIn }: { page: SubPageName; p
       <main>
         {page === "how-it-works" && <>
         <section className="band">
-          <h2>{t.how.h2}</h2>
+          <h1 className="as-h2">{t.how.h2}</h1>
           <p className="lead">{t.how.p}</p>
           {/* Made by web/tour/film.mjs; loaded only when played. The voice is
               English, so other languages get their subtitles switched on. */}
@@ -76,13 +76,13 @@ export default function SubPage({ page, path, signedIn }: { page: SubPageName; p
         </>}
         {page === "faq" && <>
         <section id="faq" className="band faq" aria-labelledby="faq-title">
-          <h2 id="faq-title">{t.faq.h2}</h2>
+          <h1 className="as-h2" id="faq-title">{t.faq.h2}</h1>
           <div>{t.faq.items.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
         </section>
         </>}
         {page === "download" && <>
         <section id="download" className="band get" aria-labelledby="get-title">
-          <h2 id="get-title">{t.get.h2}</h2>
+          <h1 className="as-h2" id="get-title">{t.get.h2}</h1>
           <div>
             <a className="btn sun lg" href="https://github.com/ugurunaldi-rgb/PROJECT-SYNC/releases/download/android-latest/ProjectSync.apk">{t.get.android}</a>
             <p>{t.get.note}</p>
