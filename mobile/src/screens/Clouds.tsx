@@ -5,6 +5,7 @@ import * as WebBrowser from "expo-web-browser";
 import { api, can, connLabel, fmtBytes, signInKind, type Connection, type Role } from "../api";
 import { Tile } from "../browse";
 import AddCloud from "./AddCloud";
+import OneSpace from "../OneSpace";
 import { useLive } from "../live";
 import { inOrder, SiteLink, useCloudOrder, useCloudTerms, useSpaces } from "../extras";
 import { Badge, Button, Card, colors, H2, Muted, Notice, refreshColors } from "../ui";
@@ -62,6 +63,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} {...refreshColors} />}>
+      <OneSpace conns={list ?? []} onError={onError} />
       <Notice text={notice} />
       <Card>
         <H2>{tx("My clouds")}</H2>

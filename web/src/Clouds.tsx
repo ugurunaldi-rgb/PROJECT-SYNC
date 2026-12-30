@@ -6,6 +6,7 @@ import { connLabel } from "./Connections";
 import { connBrand } from "./CloudLogo";
 import { SiteLink, inOrder, useCloudOrder, useCloudTerms } from "./extras";
 import { formatBytes } from "./Usage";
+import OneSpace from "./OneSpace";
 import ServerForm from "./ServerForm";
 import StorageForm from "./StorageForm";
 import { t } from "./i18n";
@@ -88,6 +89,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     <>
       {termsDialog}
       {notice && <p className="notice" onClick={() => setNotice("")}>{notice}</p>}
+      <OneSpace conns={list ?? []} onError={onError} />
       <section className="card">
         <h2>{t("My clouds")}</h2>
         {list === null ? <p className="muted">{t("Loading…")}</p> : list.length === 0 ? (
