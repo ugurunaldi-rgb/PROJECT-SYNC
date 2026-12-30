@@ -205,8 +205,10 @@ html:has(.home) { scroll-padding-top: 76px; }
 .legal h2 { font-size: 20px; margin: 32px 0 8px; }
 .legal p, .legal li { color: var(--muted); font-size: 16px; }
 .legal a { color: var(--sun); }
-.tile:has(> .under) { position: relative; }
-.tile > .under { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 600; color: #fff; }
+/* Google Photos: its name sits inside the tile, under a smaller icon (the icon itself is Google's). */
+.tile:has(> .under) { align-content: center; justify-items: center; gap: 2px; }
+.tile:has(> .under) > :first-child { width: 22px; height: 22px; }
+.tile > .under { max-width: 46px; font-size: 9px; font-weight: 700; line-height: 1.05; text-align: center; }
 .social { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px var(--gutter); background: var(--night); color: #fff; }
 .social h2 { margin: 0; }
 .social-banner { width: min(100%, 720px); height: auto; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.22); }
