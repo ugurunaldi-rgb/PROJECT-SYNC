@@ -71,6 +71,24 @@ func TestShortUploadIsRefused(t *testing.T) {
 	}
 }
 
+// A server answers 207 when some of what was in the folder stayed.
+func TestPartlyErasedFolderIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		if r.Method == "PROPFIND" {
+			_, _ = io.WriteString(w, `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)
+		}
+	}))
+	defer srv.Close()
+	s, err := webdav.Open(webdav.Config{URL: srv.URL, User: "u", Password: "p", AllowPrivate: true}, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Erase(context.Background(), s, "a"); err == nil {
+		t.Fatal("reported as deleted")
+	}
+}
+
 func TestErrors(t *testing.T) {
 	s := davfake.Start(t)
 	ctx := context.Background()

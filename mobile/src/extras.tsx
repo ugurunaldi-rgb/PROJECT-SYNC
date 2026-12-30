@@ -146,7 +146,7 @@ const terms = [
   "FlingSync is a transfer platform. It moves files between your clouds and does not keep their contents.",
   "It keeps records such as file and folder names, paths, sizes and times, and the sign-in keys of your clouds in encrypted form.",
   "I am responsible for what I copy, move, share or delete, and for having the right to do so. Moving and deleting change the files in my cloud.",
-  "Deleted files and folders go to the cloud's recycle bin. How long they stay there is decided by that cloud.",
+  "Deleted files and folders go to the cloud's recycle bin where FlingSync can use it, and how long they stay there is decided by that cloud. Elsewhere FlingSync says first that they are deleted for good.",
   "Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected.",
   "Draft text.",
 ];

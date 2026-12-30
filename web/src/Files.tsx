@@ -594,9 +594,22 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
 
   // One side: the clouds as icons (size and folders on hover), then the open cloud.
   // Files dragged onto the combined cloud are ticked; the Copy button below sends them.
+  const roomiest = (): Loc | null => {
+    const left = (c: Connection) => { const s = spaces[c.name]; return s && s.total ? s.total - s.used : -1; };
+    const c = poolable.filter((x) => pool?.includes(x.name)).sort((a, b) => left(b) - left(a))[0];
+    return c ? { conn: c.name, path: c.root ?? "" } : null;
+  };
   const groupDrop = {
-    onDragOver: (e: DragEvent) => { if (drag) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } },
+    onDragOver: (e: DragEvent) => { if (drag || fromPC(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } },
     onDrop: (e: DragEvent) => {
+      const to = roomiest();
+      if (!drag && fromPC(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPoolAt(true);
+        droppedFiles(e.dataTransfer).then((fs) => { if (fs.length && to) { setNews(t("Uploading to {name}", { name: to.conn })); upload(to, fs); } }, onError);
+        return;
+      }
       if (!drag) return;
       e.preventDefault();
       e.stopPropagation();
@@ -631,7 +644,10 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         {at === "dst" && c && combine}
         {at === "dst" && c && secondTarget}
         {at === "dst" && toPool ? (
-          <OneSpace conns={conns} onError={onError} onSplit={() => keepPool(null)} />
+          <>
+          {operate && <button type="button" className="secondary" onClick={() => { const to = roomiest(); if (to) pickUpload(to); }}>{t("Upload")}</button>}
+          <OneSpace key={pool!.join("\n")} conns={conns} onError={onError} onSplit={() => keepPool(null)} />
+          </>
         ) : c ? (
           <>
             <div className="side-head">

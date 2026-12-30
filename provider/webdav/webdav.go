@@ -416,6 +416,10 @@ func (f *fsys) RemoveAll(ctx context.Context, p string) error {
 		return err
 	}
 	drain(res)
+
+	if res.StatusCode == http.StatusMultiStatus { // some of it stayed
+		return fmt.Errorf("%w: the server could not delete everything in the folder", provider.ErrFatal)
+	}
 	return nil
 }
 

@@ -158,7 +158,7 @@ const tr: Record<string, string> = {
   "FlingSync is a transfer platform. It moves files between your clouds and does not keep their contents.": "FlingSync bir aktarım platformudur. Dosyaları bulutlarınız arasında taşır ve içeriklerini saklamaz.",
   "It keeps records such as file and folder names, paths, sizes and times, and the sign-in keys of your clouds in encrypted form.": "Dosya ve klasör adları, yollar, boyutlar ve zamanlar gibi kayıtları ve bulutlarınızın giriş anahtarlarını şifreli olarak tutar.",
   "I am responsible for what I copy, move, share or delete, and for having the right to do so. Moving and deleting change the files in my cloud.": "Kopyaladığım, taşıdığım, paylaştığım veya sildiğim şeylerden ve bunu yapma hakkım olmasından ben sorumluyum. Taşıma ve silme bulutumdaki dosyaları değiştirir.",
-  "Deleted files and folders go to the cloud's recycle bin. How long they stay there is decided by that cloud.": "Silinen dosya ve klasörler bulutun çöp kutusuna gider. Orada ne kadar kalacağını o bulut belirler.",
+  "Deleted files and folders go to the cloud's recycle bin where FlingSync can use it, and how long they stay there is decided by that cloud. Elsewhere FlingSync says first that they are deleted for good.": "Silinen dosya ve klasörler, FlingSync'in kullanabildiği yerlerde bulutun çöp kutusuna gider; orada ne kadar kalacağını o bulut belirler. Diğerlerinde FlingSync kalıcı olarak silineceğini önceden söyler.",
   "Liability for intent and gross negligence, and rights the law does not allow to be waived, are not affected.": "Kast ve ağır kusur sorumluluğu ile kanunen vazgeçilemeyen haklar saklıdır.",
   "Draft text.": "Taslak metin.",
   "Both folders are kept the same.": "İki klasör aynı tutulur.",
