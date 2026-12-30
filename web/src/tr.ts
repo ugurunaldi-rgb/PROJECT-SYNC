@@ -780,6 +780,8 @@ export default {
   "End date": "Bitiş tarihi",
   "On the day of": "Şu günde",
   "Start date": "Başlangıç tarihi",
+  "Start time": "Başlangıç saati",
+  "End time": "Bitiş saati",
   "The end date is before the start date or in the past.": "Bitiş tarihi başlangıçtan önce veya geçmişte.",
   "This sync stopped because it would delete an unusually large number of files. Run it once and allow the deletions?": "Bu senkron alışılmadık sayıda dosya sileceği için durdu. Bir kez çalıştırılıp silmelere izin verilsin mi?",
   "Every month": "Her ay",

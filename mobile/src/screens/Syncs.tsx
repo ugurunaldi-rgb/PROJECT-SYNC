@@ -25,7 +25,7 @@ function cronLabel(cron: string) {
   const when = dom === "*" && dow === "*" ? tx("Every day at {0}", [at])
     : /^\d$/.test(dow) && dom === "*" ? tx("Every {0} at {1}", [new Date(2024, 0, 7 + Number(dow)).toLocaleDateString(locale(), { weekday: "long" }), at])
     : /^\d+$/.test(dom) && dow === "*" ? tx("Every month, day {0} at {1}", [dom, at]) : tx("schedule: {0}", [stripTZ(cron)]);
-  const date = (v: string) => (v && v !== "-" ? new Date(v).toLocaleDateString(locale()) : "…");
+  const date = (v: string) => (v && v !== "-" ? new Date(v).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "…");
   return first === undefined ? when : `${when} (${date(first)} – ${date(last)})`;
 }
 // The last run is newer than the last one that moved anything: nothing had changed.

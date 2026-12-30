@@ -730,6 +730,8 @@ const es: Record<keyof typeof tr, string> = {
   "End date": "Fecha final",
   "On the day of": "El día de",
   "Start date": "Fecha inicial",
+  "Start time": "Hora inicial",
+  "End time": "Hora final",
   "The end date is before the start date or in the past.": "La fecha final es anterior a la inicial o ya pasó.",
   "This sync stopped because it would delete an unusually large number of files. Run it once and allow the deletions?": "Esta sincronización se detuvo porque eliminaría un número inusualmente grande de archivos. ¿Ejecutarla una vez y permitir las eliminaciones?",
   "Every month": "Cada mes",
