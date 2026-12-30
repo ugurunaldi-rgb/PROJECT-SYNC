@@ -13,7 +13,7 @@ import { planPool, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, tServer, type Key } from "./i18n";
 import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
-import { NewFolder } from "./Browse";
+import { freeText, NewFolder } from "./Browse";
 
 // The Files screen has two sides: the source cloud on the left, the target
 // cloud on the right. Tick files or folders on the left, choose a folder on
@@ -597,6 +597,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
           {inOrder(conns, cloudOrder).map((x) => (
             <span key={x.name} className="tile-wrap" onMouseEnter={() => { if (!lists[keyOf(x.name, x.root ?? "")]) load(x.name, x.root ?? ""); hoverIn(x.name, x.root ?? "", spaces[x.name] === null); }} onMouseLeave={hoverOut}>
               <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
+              {at === "dst" && !!freeText(spaces[x.name]) && <span className="room">{freeText(spaces[x.name])}</span>}
               <span className="tip" role="tooltip"><b>{x.name}</b><span>{totalText(x.name) || "…"}</span>{folderNames(lists[keyOf(x.name, x.root ?? "")])}</span>
             </span>
           ))}

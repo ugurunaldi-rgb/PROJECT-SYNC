@@ -1,3 +1,4 @@
+import { signUpPage } from "./signUp";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Connection, type Entry, type Me } from "./api";
 import { locale, t, type Key } from "./i18n";
@@ -148,6 +149,7 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
   useEffect(check, []);
   return (
     <>
+      {cloud && signUpPage(cloud) && <p><a href={signUpPage(cloud)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: cloud })} ↗</a></p>}
       <div ref={box} className="terms-box" tabIndex={0} onScroll={check}>
         {cloud && <p><strong>{t("You are connecting {name}. FlingSync will be able to see, add, change and delete files in it, as far as you allow on the next page.", { name: cloud })}</strong></p>}
         {terms.map((k) => <p key={k}>{t(k)}</p>)}

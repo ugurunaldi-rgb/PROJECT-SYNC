@@ -68,7 +68,7 @@ export default function OnlyPicker({ to, conns, at, only, base, tick, onDone, on
           <H2>{to ? tx("To here") : tx("From here")}</H2>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}><Text style={st.link}>{tx("Cancel")}</Text></Pressable>
         </View>
-        <Tiles conns={conns} value={loc.conn} onChange={(c) => { setOn(new Set()); setLoc(topOf(c)); setHome(topOf(c).path); }} />
+        <Tiles room={to} conns={conns} value={loc.conn} onChange={(c) => { setOn(new Set()); setLoc(topOf(c)); setHome(topOf(c).path); }} />
         <View style={st.head}><Text style={st.cloud}>{loc.conn}</Text><SiteLink conn={cur} /></View>
         <Crumbs path={loc.path} root={root} onOpen={open} />
         {cur?.trash && cur.access !== "read" && <View style={{ paddingHorizontal: 16 }}><NewFolder key={`${loc.conn}/${loc.path}`} conn={loc.conn} path={loc.path} onDone={() => f.load(true)} /></View>}

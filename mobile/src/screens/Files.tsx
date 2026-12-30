@@ -59,7 +59,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
           <Text style={st.sideLabel}>{tx("To here")}</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}><Text style={st.link}>{tx("Cancel")}</Text></Pressable>
         </View>
-        <Tiles conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
+        <Tiles room conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
         <View style={st.head}><H1>{loc.conn}</H1></View>
         <Crumbs path={loc.path} root={root} onOpen={open} />
         {cur?.trash && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}><NewFolder conn={loc.conn} path={loc.path} onDone={() => f.load(true)} /></View>}
@@ -237,6 +237,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const [choosing, setChoosing] = useState<false | "to" | "also">(false);
   const [history, setHistory] = useState(false);
   const [searching, setSearching] = useState(false);
+  // What is not needed to pick files and send them waits behind these two.
+  const [more, setMore] = useState(false);
+  const [options, setOptions] = useState(false);
   const [drag, setDrag] = useState(false);
   const [over, setOver] = useState(false); // the dragged files are above "To here"
   const starting = useStarting();
@@ -648,21 +651,28 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             <Running list={running} conns={conns} operate={operate} onError={onError} />
             <View style={st.source}>
               <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text>
-              <View style={{ paddingHorizontal: 16 }}><Button small kind="secondary" title={tx("Search all clouds")} onPress={() => setSearching(true)} /></View>
               <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} phone={{ on: false, pick: () => setPhone(true) }} />
               <View>
                 <View style={[st.head, { flexWrap: "wrap" }]}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
                 <View style={[st.head, { flexWrap: "wrap", gap: 16 }]}>
                   {!!spaces.spaces[from.conn] && <Muted style={{ fontSize: 13 }}>{spaces.spaces[from.conn]!.text}</Muted>}
-                  <SiteLink conn={cur} />
                   {operate && cur?.kind === "gphotos_oauth" && <PickPhotos key={from.conn} name={from.conn} onPicked={() => f.load(true)} onError={onError} />}
-                  {conns.length > 1 && ([-1, 1] as const).map((by) => <Pressable key={by} accessibilityRole="button" accessibilityLabel={tx(by < 0 ? "Move {0} left" : "Move {0} right", [from.conn])} hitSlop={10} onPress={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), from.conn, by)}><Text style={st.link}>{by < 0 ? "◀" : "▶"}</Text></Pressable>)}
+                  <Pressable accessibilityRole="button" accessibilityLabel={tx("Menu")} accessibilityState={{ expanded: more }} hitSlop={14} onPress={() => setMore(!more)} style={{ marginLeft: "auto" }}><Text style={[st.link, { fontSize: 22, textDecorationLine: "none" }]}>{more ? "⋯ ▴" : "⋯ ▾"}</Text></Pressable>
                 </View>
                 <Crumbs path={from.path} root={root} onOpen={open} />
               </View>
               {upload && <View style={{ gap: 8, paddingHorizontal: 16 }}><Muted>{tx("Uploading {0}…", [upload.name])}</Muted><Progress pct={upload.pct} /></View>}
-              {operate && cur?.access !== "read" && <View style={{ paddingHorizontal: 16 }}><Button kind="secondary" title={tx("Upload from this phone")} onPress={doUpload} disabled={!!upload} /></View>}
-              {operate && cur?.trash && cur.access !== "read" && <View style={{ paddingHorizontal: 16 }}><NewFolder key={`${from.conn}/${from.path}`} conn={from.conn} path={from.path} onDone={() => f.load(true)} /></View>}
+              {more && <View style={{ gap: 10, paddingHorizontal: 16 }}>
+                {operate && cur?.access !== "read" && <Button kind="secondary" title={tx("Upload from this phone")} onPress={doUpload} disabled={!!upload} />}
+                {operate && cur?.trash && cur.access !== "read" && <NewFolder key={`${from.conn}/${from.path}`} conn={from.conn} path={from.path} onDone={() => f.load(true)} />}
+                <Button kind="secondary" title={tx("Search all clouds")} onPress={() => setSearching(true)} />
+                <Button kind="secondary" title={tx("History")} onPress={() => setHistory(true)} />
+                <Tools conns={conns} operate={operate} onError={onError} />
+                <View style={[ui.row, { gap: 16, flexWrap: "wrap" }]}>
+                  <SiteLink conn={cur} />
+                  {conns.length > 1 && ([-1, 1] as const).map((by) => <Pressable key={by} accessibilityRole="button" accessibilityLabel={tx(by < 0 ? "Move {0} left" : "Move {0} right", [from.conn])} hitSlop={10} onPress={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), from.conn, by)}><Text style={st.link}>{by < 0 ? "◀" : "▶"}</Text></Pressable>)}
+                </View>
+              </View>}
               {operate && !!f.entries?.length && (
                 <Pressable accessibilityRole="button" hitSlop={8} style={{ paddingHorizontal: 16 }}
                   onPress={() => setTicked((x) => { const n = new Map(x); for (const e of f.entries!) if (here === f.entries!.length) n.delete(e.path); else n.set(e.path, e); return n; })}>
@@ -688,8 +698,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </View>
             <View style={{ padding: 16, gap: 20 }}>
               <Finished list={[...transfers.filter((t) => t.finished), ...synced].sort((a, b) => b.started.localeCompare(a.started))} synced={new Set(synced.map((t) => t.id))} conns={conns} onContinue={operate ? resume : undefined} onError={onError} />
-              <Button kind="secondary" title={tx("History")} onPress={() => setHistory(true)} />
-              <Tools conns={conns} operate={operate} onError={onError} />
               {!active && !count && <PrivacyNote style={{ textAlign: "center" }} />}
             </View>
           </>
@@ -729,20 +737,21 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               {([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setEvery(v)} />)}
             </View>
           )}
+          {count > 0 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>}
           {also ? (
             <View style={ui.row}>
               <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setChoosing("also")}><Text style={st.small} numberOfLines={1}>{tx("Also to {0}", [[also.conn, ...also.path.split("/")].filter(Boolean).join(" › ")])}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("Remove the second place")} hitSlop={10} onPress={() => setAlso(null)}><Text style={st.link}>✕</Text></Pressable>
             </View>
-          ) : to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>{tx("+ Send to a second place too")}</Text></Pressable> : null}
-          {count > 0 && (
+          ) : options && to && count > 0 ? <Pressable accessibilityRole="button" onPress={() => setChoosing("also")}><Text style={[st.small, st.under]}>{tx("+ Send to a second place too")}</Text></Pressable> : null}
+          {options && count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               {!syncing && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
               {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
-          {folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
-          {!also && (pool || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
+          {options && folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
+          {!also && (pool || (options && poolable.length >= 2)) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </ScrollView>
         </View>

@@ -1,5 +1,7 @@
 import { renderToString } from "react-dom/server";
 import Landing from "./Landing";
+import SubPage, { subPageHead } from "./SubPage";
+import { subPages } from "./subPages";
 import { baseOf, homeOf, langs, privacyOf, texts } from "./landingText";
 import Privacy, { privacyHead } from "./Privacy";
 import RoutePage from "./RoutePage";
@@ -16,6 +18,10 @@ export const pages = langs.flatMap(({ code: lang }) => {
     ...(lang === "en" || lang === "tr"
       ? [{ path: privacyOf(lang), lang, ...privacyHead[lang], html: () => renderToString(<Privacy path={privacyOf(lang)} signedIn={false} />) }]
       : []),
+    ...subPages.map((page) => {
+      const path = `${base}/${page}`;
+      return { path, lang, ...subPageHead(page, lang), html: () => renderToString(<SubPage page={page} path={path} signedIn={false} />) };
+    }),
     ...routes.map((r) => {
       const { title, description } = routeText(r, lang);
       const path = `${base}/move/${r.slug}`;

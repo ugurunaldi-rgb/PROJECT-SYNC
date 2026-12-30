@@ -2,9 +2,9 @@ import { tx } from "./i18n";
 import { plain } from "./plain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
-import { api, services, type Connection, type Entry } from "./api";
+import { api, fmtBytes, services, type Connection, type Entry } from "./api";
 import { colors } from "./ui";
-import { inOrder, useCloudOrder } from "./extras";
+import { inOrder, useCloudOrder, useSpaces } from "./extras";
 
 // Choosing a cloud and a folder in it, shared by Files and Syncs.
 
@@ -67,8 +67,11 @@ export function Tile({ conn, size = 48, on }: { conn?: Pick<Connection, "kind" |
   );
 }
 
-export function Tiles({ conns, value, onChange, onAdd, phone }: { conns: Connection[]; value: string; onChange: (c: Connection) => void; onAdd?: () => void; phone?: { on: boolean; pick: () => void } }) {
+export function Tiles({ conns, value, onChange, onAdd, phone, room }: { conns: Connection[]; value: string; onChange: (c: Connection) => void; onAdd?: () => void; phone?: { on: boolean; pick: () => void }; room?: boolean }) {
   const { order } = useCloudOrder(); // the person's own order, the same everywhere
+  // Where something is going: what is still free under each cloud that says so.
+  const { spaces } = useSpaces(room ? conns.map((c) => c.name) : [], fmtBytes);
+  const free = (name: string) => { const s = spaces[name]; return room && s && s.total > 0 ? tx("{0} free", [fmtBytes(Math.max(0, s.total - s.used))]) : ""; };
   // Two clouds with the same logo: only their names tell them apart.
   const named = new Set(conns.map((c) => c.meta?.service ?? c.kind)).size < conns.length;
   return (
@@ -78,6 +81,7 @@ export function Tiles({ conns, value, onChange, onAdd, phone }: { conns: Connect
         <Pressable key={c.name} accessibilityRole="button" accessibilityLabel={c.name} accessibilityState={{ selected: c.name === value }} onPress={() => onChange(c)} style={{ alignItems: "center" }}>
           <Tile conn={c} on={c.name === value} />
           {(named || c.kind === "gphotos_oauth") && <Text numberOfLines={c.kind === "gphotos_oauth" ? 2 : 1} ellipsizeMode="middle" style={[st.tileName, c.kind === "gphotos_oauth" && { textAlign: "center" }]}>{c.kind === "gphotos_oauth" && !named ? "Google\nPhotos" : c.name}</Text>}
+          {!!free(c.name) && <Text numberOfLines={2} style={[st.tileName, { maxWidth: 84, textAlign: "center" }]}>{free(c.name)}</Text>}
         </Pressable>
       ))}
       {onAdd && <Pressable accessibilityRole="button" accessibilityLabel={tx("Connect a new cloud")} onPress={onAdd} style={st.add}><Text style={st.plus}>+</Text></Pressable>}

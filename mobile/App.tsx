@@ -25,11 +25,14 @@ import Clouds from "./src/screens/Clouds";
 import Syncs from "./src/screens/Syncs";
 import Account from "./src/screens/Account";
 
-type Tab = "files" | "search" | "phone" | "clouds" | "syncs" | "account";
-const tabs: [Tab, string, number][] = [
-  ["files", "Files", require("./assets/tab-files.png")], ["search", "Search", require("./assets/tab-search.png")], ["phone", "Phone", require("./assets/tab-phone.png")],
-  ["clouds", "Clouds", require("./assets/tab-clouds.png")],
-  ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["account", "Account", require("./assets/tab-account.png")],
+type Tab = "files" | "search" | "phone" | "clouds" | "syncs" | "account" | "menu";
+const tabs: [Tab, string, number?][] = [
+  ["files", "Files", require("./assets/tab-files.png")], ["clouds", "Clouds", require("./assets/tab-clouds.png")],
+  ["syncs", "Syncs", require("./assets/tab-syncs.png")], ["menu", "Menu"],
+];
+// The screens reached through the menu.
+const inMenu: [Tab, string, number][] = [
+  ["search", "Search", require("./assets/tab-search.png")], ["phone", "Phone", require("./assets/tab-phone.png")], ["account", "Account", require("./assets/tab-account.png")],
 ];
 
 function Main() {
@@ -118,15 +121,26 @@ function Main() {
         {tab === "phone" && <Phone role={me.role} onError={onError} />}
         {tab === "clouds" && <Clouds role={me.role} onError={onError} />}
         {tab === "syncs" && <Syncs role={me.role} onError={onError} />}
+        {tab === "menu" && <View style={{ padding: 16, gap: 10 }}>
+          {inMenu.map(([t, label, icon]) => (
+            <Pressable key={t} accessibilityRole="button" onPress={() => setTab(t)} style={st.row}>
+              <Image source={icon} style={{ width: 24, height: 24, tintColor: colors.sun }} />
+              <Text style={st.rowText}>{tx(label)}</Text>
+            </Pressable>
+          ))}
+        </View>}
         {tab === "account" && <Account me={me} onChanged={() => { api.me().then(setMe, () => undefined); }} onSignedOut={() => setMe(null)} onError={onError} />}
       </View>
       <View style={st.tabs}>
-        {tabs.map(([t, label, icon]) => (
-          <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)} style={[st.tab, tab === t && { borderTopColor: colors.sun }]}>
-            <Image source={icon} style={{ width: 24, height: 24, tintColor: tab === t ? colors.sun : colors.muted }} />
-            <Text style={[st.tabLabel, tab === t && { color: colors.sun }]}>{tx(label)}</Text>
-          </Pressable>
-        ))}
+        {tabs.map(([t, label, icon]) => {
+          const on = tab === t || (t === "menu" && inMenu.some(([x]) => x === tab));
+          return (
+            <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setTab(t)} style={[st.tab, on && { borderTopColor: colors.sun }]}>
+              {icon ? <Image source={icon} style={{ width: 24, height: 24, tintColor: on ? colors.sun : colors.muted }} /> : <Text style={{ fontSize: 20, lineHeight: 24, color: on ? colors.sun : colors.muted }}>☰</Text>}
+              <Text style={[st.tabLabel, on && { color: colors.sun }]}>{tx(label)}</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -149,6 +163,8 @@ const st = StyleSheet.create({
   error: { backgroundColor: colors.errBg, color: colors.err, padding: 10, paddingHorizontal: 16, fontSize: 14 },
   tabs: { flexDirection: "row", backgroundColor: colors.bg },
   tab: { flex: 1, alignItems: "center", paddingTop: 7, paddingBottom: 6, gap: 2, borderTopWidth: 2, borderTopColor: "transparent" },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14 },
+  rowText: { color: colors.ink, fontSize: 17, fontWeight: "700" },
   tabLabel: { fontSize: 12, color: colors.muted, fontWeight: "600" },
 });
 

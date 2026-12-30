@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { api, getServer, type Connection, type Me } from "./api";
 import { tx } from "./i18n";
+import { signUpPage } from "./signUp";
 import { Button, colors, H1, H2, Muted } from "./ui";
 
 // Small things the file, cloud and sync screens share; the website has the same
@@ -160,6 +161,7 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12 }}>
       <H1>{cloud ? tx("Terms of use: {0}", [cloud]) : tx("Terms of use")}</H1>
+      {cloud && signUpPage(cloud) ? <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(cloud)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [cloud])} ↗</Text></Pressable> : null}
       <ScrollView style={st.box} contentContainerStyle={{ padding: 14, gap: 12 }} scrollEventThrottle={32}
         onLayout={(e) => { size.current.box = e.nativeEvent.layout.height; short(); }}
         onContentSizeChange={(_, h) => { size.current.text = h; short(); }}

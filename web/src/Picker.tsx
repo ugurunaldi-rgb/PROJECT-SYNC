@@ -7,7 +7,7 @@ import { link } from "./nav";
 // right, then press the button.
 type Side = "from" | "to";
 
-export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signedIn: boolean }) {
+export default function Picker({ t, signedIn, how }: { t: LandingText["pick"]; signedIn: boolean; how: string }) {
   const [pick, setPick] = useState({ from: "onedrive_oauth", to: "gdrive_oauth" });
   const [all, setAll] = useState<Side | null>(null);
   const choose = (side: Side, id: string) => {
@@ -44,7 +44,7 @@ export default function Picker({ t, signedIn }: { t: LandingText["pick"]; signed
       <div className="shores">{half("from")}{half("to")}</div>
       <div className="picker-go">
         <a className="btn sun move" href={start.href} onClick={(e) => { savePicked(pick); start.onClick(e); }}>{t.move}</a>
-        <p>{t.fine} <a href="#how-it-works">{t.privacy}</a></p>
+        <p>{t.fine} <a {...link(how)}>{t.privacy}</a></p>
       </div>
     </div>
   );

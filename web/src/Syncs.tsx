@@ -57,7 +57,7 @@ function NewSync({ conns, onCreated, onError }: { conns: Connection[]; onCreated
       <p className="muted">{t("Choose two folders. New and changed files in the source are copied to the destination on your chosen schedule; nothing is deleted at the destination.")}</p>
       <div className="panes">
         <Browse label={t("Source")} conns={conns} at={src} onChange={setSrc} picked={only} onPick={(o, b) => { setOnly(o); setBase(b); }} onError={onError} />
-        <Browse label={t("Destination")} conns={conns} at={dst} onChange={setDst} onError={onError} />
+        <Browse room label={t("Destination")} conns={conns} at={dst} onChange={setDst} onError={onError} />
       </div>
       <div className="grid" style={{ marginTop: 12 }}>
         <WhenPicker value={when} onChange={setWhen} />
