@@ -36,7 +36,7 @@ func TestAcquire(t *testing.T) {
 func TestSmallFilesHaveTheirOwnSlots(t *testing.T) {
 	s := New(1)
 	tryAcquire(s, big)
-	for i := range 2 {
+	for i := range 4 {
 		if _, ok := tryAcquire(s, 10); !ok {
 			t.Fatalf("small file %d waits", i)
 		}
