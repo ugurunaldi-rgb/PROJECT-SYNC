@@ -402,7 +402,7 @@ export const api = {
     call<{ path: string; bytes: number; files: number; partial?: boolean }>("GET", `/connections/${encodeURIComponent(conn)}/size?path=${encodeURIComponent(path)}`),
   acceptTerms: (cloud: string, version: string) => call<Me>("POST", "/auth/terms", { cloud, version }),
   makeFolder: (connection: string, path: string, name: string) => call<{ path: string }>("POST", "/files/folder", { connection, path, name }),
-  deleteFiles: (connection: string, paths: string[], folders: string[]) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders }),
+  deleteFiles: (connection: string, paths: string[], folders: string[], forever = false) => call<{ deleted: number }>("POST", "/files/delete", { connection, paths, folders, forever }),
   clashes: (source_connection: string, items: TransferItem[], destination_connection: string, destination_path: string) =>
     call<{ names: string[] }>("POST", "/transfers/clashes", { source_connection, items, destination_connection, destination_path }),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),

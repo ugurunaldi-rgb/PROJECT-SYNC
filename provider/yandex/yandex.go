@@ -232,6 +232,9 @@ func (f *fsys) Remove(ctx context.Context, p string) error {
 	return f.call(ctx, http.MethodDelete, "/resources", at(p), nil)
 }
 
+// RemoveAll puts a folder, with what is in it, in the disk's bin.
+func (f *fsys) RemoveAll(ctx context.Context, p string) error { return f.Remove(ctx, p) }
+
 // RemoveDir: folders are left, as over WebDAV.
 func (f *fsys) RemoveDir(context.Context, string) error { return provider.ErrUnsupported }
 

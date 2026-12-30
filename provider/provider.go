@@ -85,6 +85,39 @@ type FolderRemover interface {
 	RemoveFolder(ctx context.Context, path string) error
 }
 
+// FolderEraser removes a folder with what is in it where there is no
+// FolderRemover: it may be for good.
+type FolderEraser interface {
+	EraseFolder(ctx context.Context, path string) error
+}
+
+// Erase removes the folder at path, never the top one, with every file in it.
+func Erase(ctx context.Context, p Provider, path string) error {
+	if e, ok := p.(FolderEraser); ok {
+		return e.EraseFolder(ctx, path)
+	}
+	dir := strings.Trim(path, "/")
+	if dir == "" {
+		return fmt.Errorf("%w: the top folder is not removed", ErrFatal)
+	}
+	for cursor := ""; ; {
+		page, err := p.List(ctx, dir+"/", cursor)
+		if err != nil {
+			return err
+		}
+		for _, o := range page.Objects {
+			if err := p.Delete(ctx, o.Path, ""); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	_ = p.Delete(ctx, dir+"/", "") // the marker an object store keeps for an empty folder
+	return nil
+}
+
 type Provider interface {
 	Capabilities() Caps
 	// List returns objects recursively under path ("" = everything), one page at a time.

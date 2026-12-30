@@ -90,6 +90,43 @@ func TestDeleteAndNewFolder(t *testing.T) {
 	if code := folders(bucket, "files/dir"); code != 400 {
 		t.Fatalf("folder without a recycle bin: %d", code)
 	}
+	// without a recycle bin it is removed only when the person said for good
+	for _, key := range []string{"files/one.txt", "files/dir/two.txt"} {
+		f, r, err := testConns.OpenAt(ctx, bucket, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Put(ctx, r, strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forever := map[string]any{"connection": bucket, "paths": []string{"files/one.txt"}, "folders": []string{"files/dir"}}
+	if code, _ := call(t, srv, "POST", "/api/v1/files/delete", token, forever); code != 400 {
+		t.Fatalf("delete for good without saying so: %d", code)
+	}
+	forever["forever"] = true
+	if code, body := call(t, srv, "POST", "/api/v1/files/delete", token, forever); code != 200 {
+		t.Fatalf("delete for good: %d %s", code, body)
+	}
+	for _, key := range []string{"files/one.txt", "files/dir/two.txt"} {
+		f, r, _ := testConns.OpenAt(ctx, bucket, key)
+		if _, err := f.Stat(ctx, r); err == nil {
+			t.Fatal(key, "is still there")
+		}
+	}
+	sync := "s3p-" + stamp
+	t.Cleanup(func() { call(t, srv, "DELETE", "/api/v1/pairs/"+sync, token, nil) })
+	if code, body := call(t, srv, "POST", "/api/v1/pairs", token, map[string]any{"name": sync, "delete_missing": true, "enabled": true, "max_delete": -1,
+		"source_connection": bucket, "source_folder": "files/kept", "destination_connection": drive, "destination_folder": "B"}); code != 201 {
+		t.Fatalf("pair: %d %s", code, body)
+	}
+	if code, body := call(t, srv, "POST", "/api/v1/files/delete", token, map[string]any{"connection": bucket, "folders": []string{"files/kept"}, "forever": true}); code != 409 {
+		t.Fatalf("delete for good inside a sync: %d %s", code, body)
+	}
+	call(t, srv, "DELETE", "/api/v1/pairs/"+sync, token, nil) // else the bucket around it answers 409
+	if code, _ := call(t, srv, "POST", "/api/v1/files/delete", token, map[string]any{"connection": bucket, "folders": []string{"files"}, "forever": true}); code != 400 {
+		t.Fatalf("a whole bucket: %d", code)
+	}
 	if code := folders(drive, "Belgeler/Eski"); code != 200 {
 		t.Fatalf("delete folder: %d", code)
 	}

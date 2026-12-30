@@ -1,3 +1,4 @@
+import OneSpace from "./OneSpace";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, type Answer, type TransferOptions, Unauthorized } from "./api";
@@ -164,6 +165,8 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   // Cloud pooling: the clouds ticked to work as one space (null = off).
   const [pool, setPool] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem("pool") ?? "null"); return Array.isArray(v) ? v : null; } catch { return null; } });
   const [pooling, setPooling] = useState(false); // a pooled send is being worked out
+  const [poolAt, setPoolAt] = useState(true); // the destination is the combined cloud, not one of the clouds
+  const toPool = !!pool && pool.length >= 2 && poolAt;
   const keepPool = (v: string[] | null) => { setPool(v); try { localStorage.setItem("pool", JSON.stringify(v)); } catch { /* private window */ } };
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -453,12 +456,13 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const erase = async (from: Drag) => {
     const names = from.items.map((i) => baseName(i.path)).join(", ");
     const folders = from.items.filter((i) => i.dir).map((i) => i.path), paths = from.items.filter((i) => !i.dir).map((i) => i.path);
-    if (!window.confirm((folders.length ? t("Delete {names} from {name}? Folders are deleted with everything in them. They go to that cloud's recycle bin.", { names, name: from.conn }) : t("Delete {names} from {name}? They go to that cloud's recycle bin.", { names, name: from.conn })))) return;
+    const forever = !trashes.includes(connOf(from.conn)?.kind ?? ""); // no recycle bin FlingSync can count on
+    if (!window.confirm(forever ? (folders.length ? t("Delete {names} from {name}? Folders are deleted with everything in them. They are deleted for good and cannot be undone.", { names, name: from.conn }) : t("Delete {names} from {name}? They are deleted for good and cannot be undone.", { names, name: from.conn })) : (folders.length ? t("Delete {names} from {name}? Folders are deleted with everything in them. They go to that cloud's recycle bin.", { names, name: from.conn }) : t("Delete {names} from {name}? They go to that cloud's recycle bin.", { names, name: from.conn })))) return;
     try {
       const all = [...folders.map((p) => ({ p, dir: true })), ...paths.map((p) => ({ p, dir: false }))];
       for (let i = 0; i < all.length; i += 100) {
         const part = all.slice(i, i + 100);
-        await api.deleteFiles(from.conn, part.filter((x) => !x.dir).map((x) => x.p), part.filter((x) => x.dir).map((x) => x.p));
+        await api.deleteFiles(from.conn, part.filter((x) => !x.dir).map((x) => x.p), part.filter((x) => x.dir).map((x) => x.p), forever);
       }
       setSel({ conn: "", paths: new Set() });
     } catch (e) { onError(new Error(tServer((e as Error).message))); }
@@ -589,6 +593,32 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   };
 
   // One side: the clouds as icons (size and folders on hover), then the open cloud.
+  // Files dragged onto the combined cloud are ticked; the Copy button below sends them.
+  const roomiest = (): Loc | null => {
+    const left = (c: Connection) => { const s = spaces[c.name]; return s && s.total ? s.total - s.used : -1; };
+    const c = poolable.filter((x) => pool?.includes(x.name)).sort((a, b) => left(b) - left(a))[0];
+    return c ? { conn: c.name, path: c.root ?? "" } : null;
+  };
+  const groupDrop = {
+    onDragOver: (e: DragEvent) => { if (drag || fromPC(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } },
+    onDrop: (e: DragEvent) => {
+      const to = roomiest();
+      if (!drag && fromPC(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPoolAt(true);
+        droppedFiles(e.dataTransfer).then((fs) => { if (fs.length && to) { setNews(t("Uploading to {name}", { name: to.conn })); upload(to, fs); } }, onError);
+        return;
+      }
+      if (!drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPoolAt(true);
+      setSel({ conn: drag.conn, paths: new Set(drag.items.map((i) => i.path)) });
+      setDrag(null);
+      setOver(null);
+    },
+  };
   const shore = (at: Side) => {
     const c = connOf(side[at]);
     const root = c?.root ?? "";
@@ -596,21 +626,29 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     const suggested = brandById(readPicked()?.[at === "src" ? "from" : "to"] ?? "");
     const missing = suggested && !conns.some((x) => brandIdOf(x) === suggested.id) ? suggested : undefined;
     return (
-      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(c && operate ? dropHandlers(rootLoc) : {})}>
+      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(at === "dst" && toPool ? groupDrop : c && operate ? dropHandlers(rootLoc) : {})}>
         <p className="side-label">{at === "src" ? t("From here") : t("To here")}</p>
         <div className="tiles">
           {inOrder(conns, cloudOrder).map((x) => (
             <span key={x.name} className="tile-wrap" onMouseEnter={() => { if (!lists[keyOf(x.name, x.root ?? "")]) load(x.name, x.root ?? ""); hoverIn(x.name, x.root ?? "", spaces[x.name] === null); }} onMouseLeave={hoverOut}>
-              <button type="button" className="tile" aria-pressed={x.name === side[at]} aria-label={x.name} onClick={() => show(at, x.name)}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
+              <button type="button" className="tile" aria-pressed={x.name === side[at] && !(at === "dst" && toPool)} aria-label={x.name} onClick={() => { if (at === "dst") setPoolAt(false); show(at, x.name); }}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
               {at === "dst" && !!freeText(spaces[x.name]) && <span className="room">{freeText(spaces[x.name])}</span>}
               <span className="tip" role="tooltip"><b>{x.name}</b><span>{totalText(x.name) || "…"}</span>{folderNames(lists[keyOf(x.name, x.root ?? "")])}</span>
             </span>
           ))}
+          {at === "dst" && operate && !!pool && pool.length >= 2 && (
+            <button type="button" className="tile group" aria-pressed={toPool} onClick={() => setPoolAt(true)} {...groupDrop}>{pool.join(" + ")}</button>
+          )}
           {can.manage(role) && <button type="button" className="tile add" aria-label={t("Connect a new cloud")} title={t("Connect a new cloud")} onClick={() => onConnect()}>+</button>}
         </div>
         {at === "dst" && c && combine}
         {at === "dst" && c && secondTarget}
-        {c ? (
+        {at === "dst" && toPool ? (
+          <>
+          {operate && <button type="button" className="secondary" onClick={() => { const to = roomiest(); if (to) pickUpload(to); }}>{t("Upload")}</button>}
+          <OneSpace key={pool!.join("\n")} conns={conns} onError={onError} onSplit={() => keepPool(null)} />
+          </>
+        ) : c ? (
           <>
             <div className="side-head">
               <div><h2>{c.name}</h2><p>{[!connLabel(c).startsWith(c.name) && connLabel(c), c.access === "read" && t("view only"), root && baseName(root), totalText(c.name)].filter(Boolean).join(" · ") || "…"}</p></div>
@@ -652,7 +690,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const members = pool ? poolable.filter((c) => pool.includes(c.name) && c.name !== side.src) : [];
   const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
   const poolFree = members.reduce((n, c) => n + spaces[c.name]!.total - spaces[c.name]!.used, 0); // the source cannot receive
-  const ready = !!from && (pool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
+  const ready = !!from && (toPool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
   const combine = operate && (pool || poolable.length >= 2) && !also && (
     <p className="second">
       <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : [])}>{t("Use my clouds as one space")}</button>
@@ -664,7 +702,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   );
   const places = (list: Loc[]) => list.map((x) => where(x.conn, x.path)).join(" + ");
   // The second target is pinned from what the right side shows.
-  const secondTarget = !pool && operate && to && (also || canDrop(null, to)) && (
+  const secondTarget = !toPool && operate && to && (also || canDrop(null, to)) && (
     <p className="second">
       {also ? (
         <button type="button" className="chip" onClick={() => setAlso(null)} aria-label={t("Remove the second target")}>{t("Also to {to}", { to: where(also.conn, also.path) })}<span aria-hidden>✕</span></button>
@@ -695,10 +733,10 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); }
   };
   const count = picked.length;
-  const canMove = !!from && ready && !pool && !also && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "");
+  const canMove = !!from && ready && !toPool && !also && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "");
   const moving = mode === "move" && canMove;
   // A sync needs one folder to look into: everything ticked has to lie side by side
-  const canSync = !!from && ready && !pool && !also && from.items.every((i) => parentOf(i.path) === parentOf(from.items[0]!.path));
+  const canSync = !!from && ready && !toPool && !also && from.items.every((i) => parentOf(i.path) === parentOf(from.items[0]!.path));
   const syncing = mode === "sync" && canSync;
   const syncNow = async () => {
     if (!from || !to) return;
@@ -742,15 +780,15 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
             </>
           ) : (
             <>
-              <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || !!pool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
-              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : pool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t(moving ? "Move: cut from here, put there." : syncing ? (trashes.includes(connOf(to?.conn ?? "")?.kind ?? "") ? "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin." : "Sync: copies now, then only what changes. Nothing is deleted.") : "Copy: stays here, also goes there.")}</>}</span>
+              <button type="button" role="switch" className="switch" aria-checked={!!backup?.enabled} disabled={!ready || folder === null || toPool} onClick={toggleBackup}><i aria-hidden />{backup?.enabled ? t("Automatic backup: on, every night") : t("Automatic backup: off")}</button>
+              <span className="movebar-text">{!count ? t("Tick a folder or file on the left, or drag it to the right.") : toPool ? (ready ? t("Goes to whichever pooled cloud has the most room. The originals stay where they are.") : t("Tick at least two clouds.")) : !to ? t("Connect a second cloud first.") : !ready ? t("Choose a folder on the right.") : <>{t(moving ? "Move: cut from here, put there." : syncing ? (trashes.includes(connOf(to?.conn ?? "")?.kind ?? "") ? "Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin." : "Sync: copies now, then only what changes. Nothing is deleted.") : "Copy: stays here, also goes there.")}</>}</span>
               <span className="movebar-go">
                 {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
                 {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
                 {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
-                {from && connOf(from.conn)?.access !== "read" && trashes.includes(connOf(from.conn)?.kind ?? "") && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
+                {from && connOf(from.conn)?.access !== "read" && connOf(from.conn)?.kind !== "gphotos_oauth" && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
-                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : pool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
+                <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : toPool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>
             </>
           )}

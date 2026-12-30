@@ -268,6 +268,55 @@ func (s *Store) Delete(ctx context.Context, key, ifMatch string) error {
 	return nil
 }
 
+// TreeRemover is optionally implemented by an FS that removes a folder with
+// what is in it in one request.
+type TreeRemover interface {
+	RemoveAll(ctx context.Context, p string) error
+}
+
+// EraseFolder removes the folder at key, never the root, and all that is in it.
+func (s *Store) EraseFolder(ctx context.Context, key string) error {
+	p, err := s.abs(key)
+	if err != nil {
+		return err
+	}
+	if p == s.root {
+		return fmt.Errorf("%w: the top folder is not removed", provider.ErrFatal)
+	}
+	e, err := s.fs.Stat(ctx, p)
+	if err != nil {
+		return err
+	}
+	if !e.Dir {
+		return provider.ErrNotFound
+	}
+	if t, ok := s.fs.(TreeRemover); ok {
+		return t.RemoveAll(ctx, p)
+	}
+	return s.erase(ctx, p)
+}
+
+func (s *Store) erase(ctx context.Context, dir string) error {
+	ents, err := s.fs.ReadDir(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if e.Name == "." || e.Name == ".." || strings.Contains(e.Name, "/") {
+			continue
+		}
+		if child := path.Join(dir, e.Name); e.Dir {
+			err = s.erase(ctx, child)
+		} else {
+			err = s.fs.Remove(ctx, child)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return s.fs.RemoveDir(ctx, dir)
+}
+
 // prune removes now-empty parent folders up to the root.
 func (s *Store) prune(ctx context.Context, dir string) {
 	for dir != s.root && strings.HasPrefix(dir, s.root) && dir != "/" {

@@ -154,6 +154,29 @@ func Run(t *testing.T, newProvider Factory) {
 		}
 	})
 
+	t.Run("EraseFolder", func(t *testing.T) {
+		p := newProvider(t)
+		ctx := context.Background()
+		for _, key := range []string{"er/a.txt", "er/in/deep/b.txt", "erx/c.txt"} {
+			if _, err := p.Put(ctx, key, strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := provider.Erase(ctx, p, ""); err == nil {
+			t.Fatal("the top folder was erased")
+		}
+		if err := provider.Erase(ctx, p, "er"); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"er/a.txt", "er/in/deep/b.txt"} {
+			if _, err := p.Stat(ctx, key); !errors.Is(err, provider.ErrNotFound) {
+				t.Errorf("%s after erasing: %v", key, err)
+			}
+		}
+		if _, err := p.Stat(ctx, "erx/c.txt"); err != nil {
+			t.Errorf("a neighbour was erased: %v", err)
+		}
+	})
 	t.Run("ConditionalPut", func(t *testing.T) {
 		p := newProvider(t)
 		if !p.Capabilities().ConditionalPut {

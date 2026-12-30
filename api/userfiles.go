@@ -15,8 +15,9 @@ import (
 
 // mayRemove reports whether these items may leave a connection, and answers the
 // request when not: the person needs the write right, the service needs a
-// recycle bin, and no sync may carry the removal to another folder.
-func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, items []transfer.Item) bool {
+// recycle bin unless the person asked to delete for good, and no sync may carry
+// the removal to another folder.
+func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, items []transfer.Item, forever bool) bool {
 	for _, it := range items {
 		if _, ok := s.allowed(w, r, name, it.Path, pgstate.AccessWrite); !ok {
 			return false
@@ -26,7 +27,11 @@ func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, 
 	if !s.openOK(w, err) {
 		return false
 	}
-	if !connections.Trashes(c.Kind) {
+	if c.Kind == connections.GPhotosOAuth {
+		fail(w, http.StatusBadRequest, "Google does not let other apps delete photos")
+		return false
+	}
+	if !forever && !connections.Trashes(c.Kind) {
 		fail(w, http.StatusBadRequest, "this cloud has no recycle bin, so nothing is removed from it")
 		return false
 	}
@@ -45,7 +50,7 @@ func (s *Server) mayRemove(w http.ResponseWriter, r *http.Request, name string, 
 }
 
 // deleteFiles puts files, and folders with what is in them, in the cloud's
-// recycle bin.
+// recycle bin. Where there is none it removes them only if told "forever".
 func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 	if !s.conns(w) {
 		return
@@ -54,6 +59,7 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 		Connection string   `json:"connection"`
 		Paths      []string `json:"paths"`
 		Folders    []string `json:"folders"`
+		Forever    bool     `json:"forever"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || len(in.Paths)+len(in.Folders) == 0 || len(in.Paths)+len(in.Folders) > 100 {
 		fail(w, http.StatusBadRequest, "give a connection and 1 to 100 files or folders")
@@ -73,7 +79,7 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 		in.Folders[i] = clean
 		items = append(items, transfer.Item{Path: clean, Dir: true})
 	}
-	if !s.mayRemove(w, r, in.Connection, items) {
+	if !s.mayRemove(w, r, in.Connection, items, in.Forever) {
 		return
 	}
 	type gone struct {
@@ -99,13 +105,18 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 		if !s.openOK(w, err) {
 			return
 		}
-		fr, can := pr.(provider.FolderRemover)
+		fr, bin := pr.(provider.FolderRemover)
 		// not the folder a person is limited to, and not a cloud's own top
-		if !can || strings.Trim(rel, "/") == "" || ok && strings.Trim(a.Root, "/") == p {
+		if !bin && !in.Forever || strings.Trim(rel, "/") == "" || ok && strings.Trim(a.Root, "/") == p {
 			fail(w, http.StatusBadRequest, "this folder cannot be deleted")
 			return
 		}
-		list = append(list, gone{p, "folder.delete", func() error { return fr.RemoveFolder(r.Context(), rel) }})
+		list = append(list, gone{p, "folder.delete", func() error {
+			if bin {
+				return fr.RemoveFolder(r.Context(), rel)
+			}
+			return provider.Erase(r.Context(), pr, rel)
+		}})
 	}
 	deleted := 0
 	for _, g := range list {

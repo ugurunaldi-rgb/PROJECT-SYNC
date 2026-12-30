@@ -409,6 +409,20 @@ func (f *fsys) Remove(ctx context.Context, p string) error {
 	return nil
 }
 
+// RemoveAll: DELETE on a collection takes what is in it too.
+func (f *fsys) RemoveAll(ctx context.Context, p string) error {
+	res, err := f.do(ctx, http.MethodDelete, f.url(p, true), nil, 0, nil)
+	if err != nil {
+		return err
+	}
+	drain(res)
+
+	if res.StatusCode == http.StatusMultiStatus { // some of it stayed
+		return fmt.Errorf("%w: the server could not delete everything in the folder", provider.ErrFatal)
+	}
+	return nil
+}
+
 // RemoveDir: see the package comment.
 func (f *fsys) RemoveDir(context.Context, string) error { return provider.ErrUnsupported }
 
