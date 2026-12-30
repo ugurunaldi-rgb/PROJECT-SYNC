@@ -14,7 +14,7 @@ import { planPool, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, tServer, type Key } from "./i18n";
 import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
-import { freeText, NewFolder } from "./Browse";
+import { freeText, NewFolder, spaceText } from "./Browse";
 
 // The Files screen has two sides: the source cloud on the left, the target
 // cloud on the right. Tick files or folders on the left, choose a folder on
@@ -136,9 +136,6 @@ type Listing = Entry[] | "loading" | { error: string };
 type Size = { bytes: number; files?: number; partial?: boolean } | "loading" | "error";
 interface Space { used: number; total: number; files?: number; trash?: number; other?: number }
 
-const spaceText = (sp: Space) => (sp.total > 0 ? t("{used} used of {total}", { used: formatBytes(sp.used), total: formatBytes(sp.total) }) : t("{used} used", { used: formatBytes(sp.used) }))
-  // what the used room is made of, where the cloud tells (Google)
-  + (sp.files || sp.other ? " (" + t("Files {files} · Recycle bin {trash} · Gmail and Photos {other}", { files: formatBytes(sp.files ?? 0), trash: formatBytes(sp.trash ?? 0), other: formatBytes(sp.other ?? 0) }) + ")" : "");
 
 const sizeText = (s: Size | undefined) =>
   s === undefined ? "" : s === "loading" ? "…" : s === "error" ? "?" : (s.partial ? "≥ " : "") + formatBytes(s.bytes);

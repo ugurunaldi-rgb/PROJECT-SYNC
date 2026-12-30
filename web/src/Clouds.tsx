@@ -5,7 +5,7 @@ import { api, browsable, can, checkable, signInKind, type Connection, type Role 
 import { connLabel } from "./Connections";
 import { connBrand } from "./CloudLogo";
 import { SiteLink, inOrder, useCloudOrder, useCloudTerms } from "./extras";
-import { formatBytes } from "./Usage";
+import { spaceText } from "./Browse";
 import OneSpace from "./OneSpace";
 import ServerForm from "./ServerForm";
 import StorageForm from "./StorageForm";
@@ -47,8 +47,7 @@ export default function Clouds({ role, onError }: { role: Role; onError: (e: unk
     for (const name of names ? names.split("\n") : []) {
       api.space(name).then((r) => {
         if (!r.known) return;
-        const made = r.files || r.other ? " (" + t("Files {files} · Recycle bin {trash} · Gmail and Photos {other}", { files: formatBytes(r.files ?? 0), trash: formatBytes(r.trash ?? 0), other: formatBytes(r.other ?? 0) }) + ")" : "";
-        setSpaces((x) => ({ ...x, [name]: (r.total ? t("{used} used of {total}", { used: formatBytes(r.used ?? 0), total: formatBytes(r.total) }) : t("{used} used", { used: formatBytes(r.used ?? 0) })) + made }));
+        setSpaces((x) => ({ ...x, [name]: spaceText(r) }));
       }, () => undefined);
     }
   }, [names]);

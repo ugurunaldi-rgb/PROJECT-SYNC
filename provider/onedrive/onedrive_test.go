@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -102,4 +104,16 @@ func paths(cs provider.ChangeSet) string {
 		}
 	}
 	return strings.Join(out, ",")
+}
+
+// Graph tells what lies in the recycle bin along with the quota.
+func TestSpaceShowsTheRecycleBin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"quota":{"used":70,"total":100,"deleted":20}}`)
+	}))
+	defer srv.Close()
+	sp, err := onedrive.New(nil, srv.URL, "", tok).Space(context.Background())
+	if err != nil || sp != (provider.Space{Used: 70, Total: 100, Trash: 20}) {
+		t.Fatalf("space = %+v, %v", sp, err)
+	}
 }

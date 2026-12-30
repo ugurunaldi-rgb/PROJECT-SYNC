@@ -60,9 +60,16 @@ export function useCloudOrder() {
 
 // ---- cloud storage and folder sizes ----
 
-// What the used room is made of, where the cloud tells (Google).
-const madeOf = (r: { files?: number; trash?: number; other?: number }, fmt: (n: number) => string) =>
-  r.files || r.other ? "\n" + tx("Files {0} · Recycle bin {1} · Gmail and Photos {2}", [fmt(r.files ?? 0), fmt(r.trash ?? 0), fmt(r.other ?? 0)]) : "";
+// What the used room is made of, as far as the cloud tells, and what is left.
+const madeOf = (r: { used?: number; total?: number; files?: number; trash?: number; other?: number }, fmt: (n: number) => string) => {
+  const made = [
+    r.files ? tx("Files {0}", [fmt(r.files)]) : "",
+    r.trash ? tx("Recycle bin {0}", [fmt(r.trash)]) : "",
+    r.other ? tx("Gmail and Photos {0}", [fmt(r.other)]) : "",
+    r.total ? tx("{0} free", [fmt(Math.max(0, r.total - (r.used ?? 0)))]) : "",
+  ].filter(Boolean).join(" · ");
+  return made ? "\n" + made : "";
+};
 
 export function fmtSpace(used: number, total: number, fmt: (n: number) => string) {
   return total > 0 ? tx("{0} used of {1}", [fmt(used), fmt(total)]) : tx("{0} used", [fmt(used)]);

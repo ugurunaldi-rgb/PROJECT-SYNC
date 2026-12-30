@@ -882,7 +882,9 @@ const it: Record<keyof typeof tr, string> = {
   "Sync {name}": "Sincronizza {name}",
   "Sync {n} items": "Sincronizza {n} elementi",
   "Synchronize": "Sincronizza",
-  "Files {files} · Recycle bin {trash} · Gmail and Photos {other}": "File {files} · Cestino {trash} · Gmail e Foto {other}",
+  "Files {files}": "File {files}",
+  "Recycle bin {trash}": "Cestino {trash}",
+  "Gmail and Photos {other}": "Gmail e Foto {other}",
 };
 
 export default it;
