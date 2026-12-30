@@ -127,6 +127,8 @@ type Manager struct {
 	jobs     []*job
 	stopping bool
 
+	cool sync.Map // connection -> time.Time it asked to be left alone until
+
 	wg     sync.WaitGroup // running transfers
 	idOnce sync.Once
 	id     string // names this process in the Store
@@ -822,7 +824,11 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		j.claim.Add(moved - max(f.size, 0))
 	}()
 	attempts := 3
+	cloud := j.st.Request.DstConn
 	for a := 1; ; a++ {
+		if serr := m.waitFor(ctx, cloud); serr != nil {
+			return false, serr
+		}
 		release, serr := s.Acquire(ctx, f.size) // not held while waiting for a retry
 		if serr != nil {
 			return false, serr
@@ -880,19 +886,43 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		var rl *provider.RateLimitedError
 		if errors.As(err, &rl) {
-			attempts = 8 // the cloud only asks to slow down
+			attempts = 20 // the cloud only asks to slow down: about ten minutes of it
 		}
 		if err == nil || a >= attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err
 		}
 		wait := time.Duration(a) * 2 * time.Second
-		if rl != nil && rl.RetryAfter > wait {
-			wait = rl.RetryAfter
+		if rl != nil {
+			wait = max(min(wait, time.Minute), rl.RetryAfter)
+			m.holdOff(cloud, m.every(wait)) // every transfer into this cloud
 		}
 		select {
 		case <-time.After(m.every(wait)):
 		case <-ctx.Done():
 			return false, ctx.Err()
+		}
+	}
+}
+
+// holdOff keeps all uploads to a cloud back for d.
+func (m *Manager) holdOff(cloud string, d time.Duration) {
+	until := time.Now().Add(d)
+	if old, ok := m.cool.Load(cloud); !ok || old.(time.Time).Before(until) {
+		m.cool.Store(cloud, until)
+	}
+}
+
+// waitFor returns when the cloud may be written to again.
+func (m *Manager) waitFor(ctx context.Context, cloud string) error {
+	for {
+		until, ok := m.cool.Load(cloud)
+		if !ok || !time.Now().Before(until.(time.Time)) {
+			return nil
+		}
+		select {
+		case <-time.After(time.Until(until.(time.Time))):
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 }

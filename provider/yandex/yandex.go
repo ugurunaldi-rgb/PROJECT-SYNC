@@ -78,7 +78,11 @@ func (f *fsys) send(req *http.Request) (*http.Response, error) {
 	switch {
 	case res.StatusCode == http.StatusNotFound:
 		kind = provider.ErrNotFound
-	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 && res.StatusCode != 507:
+	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusLocked:
+		// too many requests, or the disk busy with another one: both ask to wait
+		secs, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		kind = &provider.RateLimitedError{RetryAfter: time.Duration(max(secs, 3)) * time.Second}
+	case res.StatusCode >= 500 && res.StatusCode != 507:
 		kind = provider.ErrRetryable
 	}
 	return nil, &apiError{res.StatusCode, fmt.Errorf("%w: yandex %d %s", kind, res.StatusCode, b)}
