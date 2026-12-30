@@ -53,7 +53,9 @@ const other: ImageSourcePropType = require("../assets/clouds/other.png");
 // a tile that can be chosen.
 export function Tile({ conn, size = 48, on }: { conn?: Pick<Connection, "kind" | "meta">; size?: number; on?: boolean }) {
   const service = services[conn?.meta?.service ?? ""];
-  const mark = size * 0.55;
+  // Google Photos' icon alone says little: its name goes inside the tile, under a smaller icon.
+  const worded = conn?.kind === "gphotos_oauth" && size >= 44;
+  const mark = size * (worded ? 0.42 : 0.55);
   return (
     <View style={on !== undefined && [st.ring, { borderRadius: size * 0.23 + 3 }, on && { borderColor: colors.sun }]}>
       <View style={[st.tile, { width: size, height: size, borderRadius: size * 0.23 }]}>
@@ -62,6 +64,7 @@ export function Tile({ conn, size = 48, on }: { conn?: Pick<Connection, "kind" |
             <Text allowFontScaling={false} style={{ color: "#fff", fontWeight: "700", fontSize: mark * (service.short.length > 2 ? 0.34 : 0.46) }}>{service.short}</Text>
           </View>
         ) : <Image source={logos[conn?.kind ?? ""] ?? other} style={{ width: mark, height: mark }} />}
+        {worded && <Text allowFontScaling={false} style={{ color: colors.bg, fontSize: size * 0.17, lineHeight: size * 0.19, fontWeight: "700", textAlign: "center" }}>{"Google\nPhotos"}</Text>}
       </View>
     </View>
   );
@@ -80,7 +83,7 @@ export function Tiles({ conns, value, onChange, onAdd, phone, room }: { conns: C
       {inOrder(conns, order).map((c) => (
         <Pressable key={c.name} accessibilityRole="button" accessibilityLabel={c.name} accessibilityState={{ selected: c.name === value }} onPress={() => onChange(c)} style={{ alignItems: "center" }}>
           <Tile conn={c} on={c.name === value} />
-          {(named || c.kind === "gphotos_oauth") && <Text numberOfLines={c.kind === "gphotos_oauth" ? 2 : 1} ellipsizeMode="middle" style={[st.tileName, c.kind === "gphotos_oauth" && { textAlign: "center" }]}>{c.kind === "gphotos_oauth" && !named ? "Google\nPhotos" : c.name}</Text>}
+          {named && <Text numberOfLines={1} ellipsizeMode="middle" style={st.tileName}>{c.name}</Text>}
           {!!free(c.name) && <Text numberOfLines={2} style={[st.tileName, { maxWidth: 84, textAlign: "center" }]}>{free(c.name)}</Text>}
         </Pressable>
       ))}
