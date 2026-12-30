@@ -413,3 +413,6 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .tile:has(> .under) { align-content: center; justify-items: center; gap: 2px; }
 .tile:has(> .under) > :first-child { width: 22px; height: 22px; }
 .tile > .under { max-width: 46px; font-size: 9px; font-weight: 700; line-height: 1.05; text-align: center; }
+
+/* The clouds used as one: a tile with their names. */
+.tile.group { width: auto; max-width: 100%; padding: 0 14px; font-size: 13px; font-weight: 700; }

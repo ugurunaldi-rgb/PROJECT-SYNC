@@ -258,6 +258,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const sizeOf = (e: Entry) => (e.dir && e.size <= 0 ? sizes.text(e.path, fmtBytes) : e.size > 0 ? fmtBytes(e.size) : "");
   const [sharing, setSharing] = useState<Entry | null>(null);
   const [pool, setPool] = useState<string[] | null>(null); // the clouds ticked to work as one space (null = off)
+  const [poolAt, setPoolAt] = useState(true); // the destination is the combined cloud, not one of the clouds
+  const toPool = !!pool && pool.length >= 2 && poolAt;
   useEffect(() => { SecureStore.getItemAsync("pool").then((v) => { try { const x = JSON.parse(v || "null"); setPool(Array.isArray(x) ? x : null); } catch { setPool(null); } }); }, []);
   const [pairs, setPairs] = useState<Pair[]>([]);
   const loadPairs = useCallback(() => api.pairs().then(setPairs, () => undefined), []);
@@ -343,11 +345,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
   const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
   const [every, setEvery] = useState<"hour" | "night">("night");
-  const canMove = !!cur?.trash && cur.access !== "read" && ready && !also && !pool;
+  const canMove = !!cur?.trash && cur.access !== "read" && ready && !also && !toPool;
   const moving = mode === "move" && canMove;
   // A sync needs one folder to look into: everything ticked has to lie side by side
   const parent = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
-  const canSync = picked.length > 0 && ready && !also && !pool && picked.every((e) => parent(e.path) === parent(picked[0].path));
+  const canSync = picked.length > 0 && ready && !also && !toPool && picked.every((e) => parent(e.path) === parent(picked[0].path));
   const syncing = mode === "sync" && canSync;
   useEffect(() => { if (!picked.length) setMode("copy"); }, [picked.length]);
   const syncNow = async () => {
@@ -464,6 +466,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       for (const g of plan.groups) await api.startTransfer(from.conn, g.items.map(({ path, dir }) => ({ path, dir })), g.to.conn, g.to.path, { conflict: "both", check: true }).then((x) => watch(x.id));
       const left = [...items.filter((i) => i.bytes === null), ...plan.left];
       if (left.length) onError(new Error(tx("Not sent, no cloud has room or the size could not be measured: {0}", [left.map((i) => i.path.split("/").pop()).join(", ")])));
+      // Which cloud each one went to.
+      if (plan.groups.length) Alert.alert(pool!.join(" + "), plan.groups.map((g) => g.items.map((i) => i.path.split("/").pop()).join(", ") + " → " + g.to.conn).join("\n"));
       setTicked(new Map());
       await poll();
     } catch (e) { onError(e); } finally { give(); }
@@ -706,7 +710,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={syncing ? (count === 1 ? tx("Sync {0}", [picked[0].name]) : tx("Sync {0} items", [count])) : moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (syncing ? syncNow() : moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? !pooled || members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={syncing ? (count === 1 ? tx("Sync {0}", [picked[0].name]) : tx("Sync {0} items", [count])) : moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (syncing ? syncNow() : moving ? moveAway() : toPool ? sendPooled() : ask())} disabled={toPool ? !pooled || members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -716,7 +720,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         <View ref={drop} collapsable={false} style={[st.targetBox, { maxHeight: tall * 0.36 }, over && st.over]}>
         <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
           <Text style={st.sideLabel}>{tx("To here")}</Text>
-          {to ? (
+          {!!pool && pool.length >= 2 && (
+            <Pressable accessibilityRole="radio" accessibilityState={{ checked: toPool }} hitSlop={6} onPress={() => setPoolAt(!toPool)}><Text style={st.toName} numberOfLines={2}>{(toPool ? "◉ " : "○ ") + pool.join(" + ")}</Text></Pressable>
+          )}
+          {toPool ? null : to ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("To {0}, {1}. Change", [to.conn, to.path || tx("Home")])} onPress={() => setChoosing("to")} style={({ pressed }) => [ui.row, pressed && ui.pressed]}>
               <Tile conn={dst} size={44} />
               <View style={{ flex: 1 }}>

@@ -7,7 +7,7 @@ import { t } from "./i18n";
 // until split apart: their room added up and their files in one list.
 const saved = (): string[] => { try { const v = JSON.parse(localStorage.getItem("pool") ?? "null"); return Array.isArray(v) ? v : []; } catch { return []; } };
 
-export default function OneSpace({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
+export default function OneSpace({ conns, onError, onSplit }: { conns: Connection[]; onError: (e: unknown) => void; onSplit?: () => void }) {
   const [pool, setPool] = useState(saved);
   const [path, setPath] = useState("");
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
@@ -39,7 +39,7 @@ export default function OneSpace({ conns, onError }: { conns: Connection[]; onEr
   }, [key, path]);
 
   if (!key) return null;
-  const split = () => { try { localStorage.removeItem("pool"); } catch { /* private window */ } setPool([]); };
+  const split = () => { try { localStorage.removeItem("pool"); } catch { /* private window */ } setPool([]); onSplit?.(); };
   return (
     <section className="card">
       <div className="row">
