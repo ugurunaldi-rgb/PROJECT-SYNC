@@ -127,6 +127,8 @@ type Manager struct {
 	jobs     []*job
 	stopping bool
 
+	cool sync.Map // connection -> time.Time it asked to be left alone until
+
 	wg     sync.WaitGroup // running transfers
 	idOnce sync.Once
 	id     string // names this process in the Store
@@ -494,6 +496,7 @@ func (m *Manager) Cancel(id string) bool {
 type file struct {
 	src     provider.Provider
 	srcKey  string
+	id      string // the source's own, where two files can have one path
 	dstKey  string
 	size    int64
 	display string
@@ -665,12 +668,13 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 			if o.IsDir || sub == "" || strings.HasPrefix(sub, ".cloudsync/") {
 				continue
 			}
-			files = append(files, file{src: src, srcKey: o.Path, dstKey: target + "/" + sub, size: o.Size,
+			files = append(files, file{src: src, srcKey: o.Path, id: o.ID, dstKey: target + "/" + sub, size: o.Size,
 				display: strings.Trim(it.Path, "/") + "/" + sub})
 		}
 	}
 	files = taken(dst, files)
 	sort.Slice(files, func(a, b int) bool { return files[a].display < files[b].display })
+	files = m.apart(j, files)
 	var total int64
 	for _, f := range files {
 		if f.size > 0 {
@@ -679,6 +683,43 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 	}
 	j.update(func(s *Status) { s.Files, s.Bytes = int64(len(files)), total })
 	return files, nil
+}
+
+// apart gives each of two files that would land on one name a name of its own,
+// "name (2).ext". Google Drive holds such twins, and many clouds take no notice
+// of capitals.
+func (m *Manager) apart(j *job, files []file) []file {
+	sort.SliceStable(files, func(a, b int) bool {
+		return files[a].display < files[b].display || files[a].display == files[b].display && files[a].id < files[b].id
+	})
+	same := map[string]int{} // how many are read by one path
+	for _, f := range files {
+		same[f.srcKey]++
+	}
+	used := map[string]bool{}
+	out := files[:0]
+	for _, f := range files {
+		if same[f.srcKey] > 1 { // by path both would read the same one
+			by, ok := f.src.(interface{ ByID(path, id string) string })
+			if !ok || f.id == "" {
+				if !used[strings.ToLower(f.dstKey)] {
+					used[strings.ToLower(f.dstKey)] = true
+					out = append(out, f)
+				} else {
+					j.fail(f.display, errors.New("two files have the same name in the source folder, so one was not copied; rename one and copy again"))
+				}
+				continue
+			}
+			f.srcKey = by.ByID(f.srcKey, f.id)
+		}
+		key, shown := f.dstKey, f.display
+		for n := 2; used[strings.ToLower(f.dstKey)]; n++ {
+			f.dstKey, f.display = numbered(key, n), numbered(shown, n)
+		}
+		used[strings.ToLower(f.dstKey)] = true
+		out = append(out, f)
+	}
+	return out
 }
 
 // takeBefore reports whether a file found at the destination is one that this
@@ -822,7 +863,11 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		j.claim.Add(moved - max(f.size, 0))
 	}()
 	attempts := 3
+	cloud := j.st.Request.DstConn
 	for a := 1; ; a++ {
+		if serr := m.waitFor(ctx, cloud); serr != nil {
+			return false, serr
+		}
 		release, serr := s.Acquire(ctx, f.size) // not held while waiting for a retry
 		if serr != nil {
 			return false, serr
@@ -880,19 +925,43 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		var rl *provider.RateLimitedError
 		if errors.As(err, &rl) {
-			attempts = 8 // the cloud only asks to slow down
+			attempts = 20 // the cloud only asks to slow down: about ten minutes of it
 		}
 		if err == nil || a >= attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err
 		}
 		wait := time.Duration(a) * 2 * time.Second
-		if rl != nil && rl.RetryAfter > wait {
-			wait = rl.RetryAfter
+		if rl != nil {
+			wait = max(min(wait, time.Minute), rl.RetryAfter)
+			m.holdOff(cloud, m.every(wait)) // every transfer into this cloud
 		}
 		select {
 		case <-time.After(m.every(wait)):
 		case <-ctx.Done():
 			return false, ctx.Err()
+		}
+	}
+}
+
+// holdOff keeps all uploads to a cloud back for d.
+func (m *Manager) holdOff(cloud string, d time.Duration) {
+	until := time.Now().Add(d)
+	if old, ok := m.cool.Load(cloud); !ok || old.(time.Time).Before(until) {
+		m.cool.Store(cloud, until)
+	}
+}
+
+// waitFor returns when the cloud may be written to again.
+func (m *Manager) waitFor(ctx context.Context, cloud string) error {
+	for {
+		until, ok := m.cool.Load(cloud)
+		if !ok || !time.Now().Before(until.(time.Time)) {
+			return nil
+		}
+		select {
+		case <-time.After(time.Until(until.(time.Time))):
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 }
@@ -986,6 +1055,12 @@ func FreeKey(ctx context.Context, dst provider.Provider, key string, size int64)
 
 // taken drops the files whose names dst never accepts (system caches such as
 // Thumbs.db): they are not copied, and a move leaves them where they are.
+// numbered is "name (n).ext".
+func numbered(key string, n int) string {
+	ext := path.Ext(key)
+	return fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(key, ext), n, ext)
+}
+
 func taken(dst provider.Provider, files []file) []file {
 	no, ok := dst.(interface{ Refuses(name string) bool })
 	if !ok {

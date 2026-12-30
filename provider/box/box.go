@@ -433,6 +433,12 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 	} else {
 		it, err = s.simple(ctx, pid, name, cur.ID, r, pm)
 	}
+	// The name is being taken by an upload still in progress, or one that went
+	// through although its answer was lost: the next try finds that file.
+	if pm.IfMatch == "" && errors.Is(err, provider.ErrConflict) &&
+		(strings.Contains(err.Error(), "item_name_in_use") || strings.Contains(err.Error(), "name_temporarily_reserved")) {
+		return provider.Object{}, &provider.RateLimitedError{RetryAfter: 2 * time.Second}
+	}
 	if err != nil {
 		return provider.Object{}, err
 	}

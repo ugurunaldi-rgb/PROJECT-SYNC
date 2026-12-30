@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,5 +129,162 @@ func TestWaitsOutRateLimits(t *testing.T) {
 	}
 	if st = wait(t, m, st.ID); st.State != Done {
 		t.Fatalf("status = %+v", st)
+	}
+}
+
+// A cloud that goes on asking to slow down is waited for, not given up on.
+func TestWaitsOutALongRateLimit(t *testing.T) {
+	m, c, _ := setup()
+	m.speed = 1000
+	put(t, c["a"], "x.txt", "x")
+	l := &limitedPut{Provider: c["b"]}
+	l.left.Store(12)
+	c["b"] = l
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "x.txt"}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+// onceLimited refuses one upload and notes when the others came.
+type onceLimited struct {
+	provider.Provider
+	mu      sync.Mutex
+	refused time.Time
+	early   int
+}
+
+func (l *onceLimited) Put(ctx context.Context, key string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	l.mu.Lock()
+	if l.refused.IsZero() {
+		l.refused = time.Now()
+		l.mu.Unlock()
+		return provider.Object{}, &provider.RateLimitedError{RetryAfter: 300 * time.Millisecond}
+	}
+	if time.Since(l.refused) < 250*time.Millisecond {
+		l.early++
+	}
+	l.mu.Unlock()
+	return l.Provider.Put(ctx, key, r, meta)
+}
+
+// When a cloud asks one transfer to slow down, the others writing to it wait too.
+func TestTransfersShareARateLimit(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "x.txt", "x")
+	put(t, c["a"], "y.txt", "y")
+	l := &onceLimited{Provider: c["b"]}
+	c["b"] = l
+	var ids []string
+	for _, p := range []string{"x.txt", "y.txt"} {
+		st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: p}}}, "u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, st.ID)
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, id := range ids {
+		if st := wait(t, m, id); st.State != Done {
+			t.Fatalf("status = %+v", st)
+		}
+	}
+	if l.early != 0 {
+		t.Fatalf("%d uploads went out while the cloud had asked for a pause", l.early)
+	}
+}
+
+// crowded takes only so many uploads in a moment, like a cloud under load.
+type crowded struct {
+	provider.Provider
+	mu    sync.Mutex
+	since time.Time
+	n     int
+}
+
+func (l *crowded) Put(ctx context.Context, key string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	l.mu.Lock()
+	if time.Since(l.since) > 10*time.Millisecond {
+		l.since, l.n = time.Now(), 0
+	}
+	l.n++
+	over := l.n > 8
+	l.mu.Unlock()
+	if over {
+		return provider.Object{}, &provider.RateLimitedError{RetryAfter: 10 * time.Millisecond}
+	}
+	return l.Provider.Put(ctx, key, r, meta)
+}
+
+// Three and five transfers into one crowded cloud all arrive whole.
+func TestManyTransfersAtOnce(t *testing.T) {
+	for _, n := range []int{3, 5} {
+		m, c, _ := setup()
+		m.Slots = slots.New(5)
+		m.speed = 100
+		for i := range n {
+			for f := range 60 {
+				put(t, c["a"], fmt.Sprintf("d%d/%d.txt", i, f), "x")
+			}
+		}
+		c["b"] = &crowded{Provider: c["b"]}
+		var ids []string
+		for i := range n {
+			st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: fmt.Sprintf("d%d", i), Dir: true}}}, "u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, st.ID)
+		}
+		for _, id := range ids {
+			if st := wait(t, m, id); st.State != Done || st.FilesDone != 60 {
+				t.Fatalf("%d at once: %+v", n, st)
+			}
+		}
+	}
+}
+
+// twins holds a second file under the name d/x.bin, as Google Drive can: by
+// name only the first is read, the second only by its id.
+type twins struct{ provider.Provider }
+
+func (p twins) List(ctx context.Context, path, cursor string) (provider.Page, error) {
+	page, err := p.Provider.List(ctx, path, cursor)
+	for i := range page.Objects {
+		page.Objects[i].ID = "1"
+	}
+	for _, o := range page.Objects {
+		o.ID, o.Size = "2", 6
+		page.Objects = append(page.Objects, o)
+	}
+	return page, err
+}
+
+func (p twins) ByID(path, id string) string { return path + "\x00" + id }
+
+func (p twins) Get(ctx context.Context, key string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
+	name, id, _ := strings.Cut(key, "\x00")
+	if id == "2" {
+		return io.NopCloser(strings.NewReader("second")), provider.Object{Path: name, Size: 6}, nil
+	}
+	return p.Provider.Get(ctx, name, rng)
+}
+
+func TestTwoFilesOfOneNameBothArrive(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "d/x.bin", "first")
+	c["a"] = twins{c["a"]}
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "d", Dir: true}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done || st.FilesDone != 2 {
+		t.Fatalf("status = %+v", st)
+	}
+	if a, b := read(t, c["b"], "to/d/x.bin"), read(t, c["b"], "to/d/x (2).bin"); a != "first" || b != "second" {
+		t.Fatalf("got %q and %q", a, b)
 	}
 }

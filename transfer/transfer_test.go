@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ func wait(t *testing.T, m *Manager, id string) Status {
 func setup() (*Manager, map[string]provider.Provider, *[2]int64) {
 	clouds := map[string]provider.Provider{"a": memory.New(), "b": memory.New()}
 	metered := &[2]int64{}
+	mu := &sync.Mutex{}
 	m := &Manager{
 		Open: func(_ context.Context, conn, p string) (provider.Provider, string, error) {
 			pr, ok := clouds[conn]
@@ -56,6 +58,8 @@ func setup() (*Manager, map[string]provider.Provider, *[2]int64) {
 			return pr, strings.Trim(p, "/"), nil
 		},
 		Meter: func(_ context.Context, bytes, files int64) error {
+			mu.Lock() // several transfers count at once
+			defer mu.Unlock()
 			metered[0], metered[1] = metered[0]+bytes, metered[1]+files
 			return nil
 		},
