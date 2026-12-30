@@ -1,4 +1,4 @@
-import OneSpace from "./OneSpace";
+import { OneSpace, savedPools, savePools } from "./OneSpace";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLive } from "./live";
 import { api, browsable, can, type Connection, type Entry, type Pair, type Found, type Role, type Share, type Transfer, type TransferItem, type Answer, type TransferOptions, Unauthorized } from "./api";
@@ -10,7 +10,7 @@ import PrivacyNote from "./PrivacyNote";
 import { Search } from "./Search";
 import { Duplicates } from "./Duplicates";
 import { Photos } from "./Photos";
-import { planPool, type Room } from "./pool";
+import { planPool, toggleIn, type Room } from "./pool";
 import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, tServer, type Key } from "./i18n";
 import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
@@ -159,12 +159,13 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const [over, setOver] = useState<Loc | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [also, setAlso] = useState<Loc | null>(null); // a second target, kept while the right side shows another
-  // Cloud pooling: the clouds ticked to work as one space (null = off).
-  const [pool, setPool] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem("pool") ?? "null"); return Array.isArray(v) ? v : null; } catch { return null; } });
+  // Cloud pooling: the spaces joined from ticked clouds (none = off).
+  const [pools, setPools] = useState<string[][]>(savedPools);
   const [pooling, setPooling] = useState(false); // a pooled send is being worked out
-  const [poolAt, setPoolAt] = useState(true); // the destination is the combined cloud, not one of the clouds
-  const toPool = !!pool && pool.length >= 2 && poolAt;
-  const keepPool = (v: string[] | null) => { setPool(v); try { localStorage.setItem("pool", JSON.stringify(v)); } catch { /* private window */ } };
+  const [poolAt, setPoolAt] = useState(0); // which joined space is the destination (-1 = a single cloud)
+  const pool = pools[poolAt];
+  const toPool = (pool?.length ?? 0) >= 2;
+  const keepPools = (v: string[][]) => { setPools(v); savePools(v); };
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const upAbort = useRef<AbortController | null>(null);
@@ -591,31 +592,31 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
 
   // One side: the clouds as icons (size and folders on hover), then the open cloud.
   // Files dragged onto the combined cloud are ticked; the Copy button below sends them.
-  const roomiest = (): Loc | null => {
+  const roomiest = (group: string[]): Loc | null => {
     const left = (c: Connection) => { const s = spaces[c.name]; return s && s.total ? s.total - s.used : -1; };
-    const c = poolable.filter((x) => pool?.includes(x.name)).sort((a, b) => left(b) - left(a))[0];
+    const c = poolable.filter((x) => group.includes(x.name)).sort((a, b) => left(b) - left(a))[0];
     return c ? { conn: c.name, path: c.root ?? "" } : null;
   };
-  const groupDrop = {
+  const groupDrop = (i: number) => ({
     onDragOver: (e: DragEvent) => { if (drag || fromPC(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } },
     onDrop: (e: DragEvent) => {
-      const to = roomiest();
+      const to = roomiest(pools[i] ?? []);
       if (!drag && fromPC(e)) {
         e.preventDefault();
         e.stopPropagation();
-        setPoolAt(true);
+        setPoolAt(i);
         droppedFiles(e.dataTransfer).then((fs) => { if (fs.length && to) { setNews(t("Uploading to {name}", { name: to.conn })); upload(to, fs); } }, onError);
         return;
       }
       if (!drag) return;
       e.preventDefault();
       e.stopPropagation();
-      setPoolAt(true);
+      setPoolAt(i);
       setSel({ conn: drag.conn, paths: new Set(drag.items.map((i) => i.path)) });
       setDrag(null);
       setOver(null);
     },
-  };
+  });
   const shore = (at: Side) => {
     const c = connOf(side[at]);
     const root = c?.root ?? "";
@@ -623,27 +624,27 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     const suggested = brandById(readPicked()?.[at === "src" ? "from" : "to"] ?? "");
     const missing = suggested && !conns.some((x) => brandIdOf(x) === suggested.id) ? suggested : undefined;
     return (
-      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(at === "dst" && toPool ? groupDrop : c && operate ? dropHandlers(rootLoc) : {})}>
+      <section className={"side " + at + " look-" + look + (c && isOver(rootLoc) ? " over" : "")} aria-label={at === "src" ? t("Source") : t("Destination")} {...(at === "dst" && toPool ? groupDrop(poolAt) : c && operate ? dropHandlers(rootLoc) : {})}>
         <p className="side-label">{at === "src" ? t("From here") : t("To here")}</p>
         <div className="tiles">
           {inOrder(conns, cloudOrder).map((x) => (
             <span key={x.name} className="tile-wrap" onMouseEnter={() => { if (!lists[keyOf(x.name, x.root ?? "")]) load(x.name, x.root ?? ""); hoverIn(x.name, x.root ?? "", spaces[x.name] === null); }} onMouseLeave={hoverOut}>
-              <button type="button" className="tile" aria-pressed={x.name === side[at] && !(at === "dst" && toPool)} aria-label={x.name} onClick={() => { if (at === "dst") setPoolAt(false); show(at, x.name); }}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
+              <button type="button" className="tile" aria-pressed={x.name === side[at] && !(at === "dst" && toPool)} aria-label={x.name} onClick={() => { if (at === "dst") setPoolAt(-1); show(at, x.name); }}><BrandLogo id={brandIdOf(x)} />{x.kind === "gphotos_oauth" && <span className="under">Google Photos</span>}</button>
               {at === "dst" && !!freeText(spaces[x.name]) && <span className="room">{freeText(spaces[x.name])}</span>}
               <span className="tip" role="tooltip"><b>{x.name}</b><span>{totalText(x.name) || "…"}</span>{folderNames(lists[keyOf(x.name, x.root ?? "")])}</span>
             </span>
           ))}
-          {at === "dst" && operate && !!pool && pool.length >= 2 && (
-            <button type="button" className="tile group" aria-pressed={toPool} onClick={() => setPoolAt(true)} {...groupDrop}>{pool.join(" + ")}</button>
-          )}
+          {at === "dst" && operate && pools.map((p, i) => p.length >= 2 && (
+            <button key={i} type="button" className="tile group" aria-pressed={i === poolAt} onClick={() => setPoolAt(i)} {...groupDrop(i)}>{p.join(" + ")}</button>
+          ))}
           {can.manage(role) && <button type="button" className="tile add" aria-label={t("Connect a new cloud")} title={t("Connect a new cloud")} onClick={() => onConnect()}>+</button>}
         </div>
         {at === "dst" && c && combine}
         {at === "dst" && c && secondTarget}
         {at === "dst" && toPool ? (
           <>
-          {operate && <button type="button" className="secondary" onClick={() => { const to = roomiest(); if (to) pickUpload(to); }}>{t("Upload")}</button>}
-          <OneSpace key={pool!.join("\n")} conns={conns} onError={onError} onSplit={() => keepPool(null)} />
+          {operate && <button type="button" className="secondary" onClick={() => { const to = roomiest(pool!); if (to) pickUpload(to); }}>{t("Upload")}</button>}
+          <OneSpace key={pool!.join("\n")} pool={pool!} conns={conns} onError={onError} onSplit={() => { keepPools(pools.filter((_, i) => i !== poolAt)); setPoolAt(0); }} />
           </>
         ) : c ? (
           <>
@@ -688,14 +689,22 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
   const poolFree = members.reduce((n, c) => n + spaces[c.name]!.total - spaces[c.name]!.used, 0); // the source cannot receive
   const ready = !!from && (toPool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
-  const combine = operate && (pool || poolable.length >= 2) && !also && (
-    <p className="second">
-      <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : [])}>{t("Use my clouds as one space")}</button>
-      {pool && poolable.map((c) => (
-        <label key={c.name} className="check"><input type="checkbox" checked={pool.includes(c.name)} onChange={(e) => keepPool(e.target.checked ? [...pool, c.name] : pool.filter((n) => n !== c.name))} />{c.name}</label>
+  const unjoined = poolable.filter((c) => !pools.some((p) => p.includes(c.name)));
+  const combine = operate && (pools.length > 0 || poolable.length >= 2) && !also && (
+    <div>
+      <p className="second">
+        <button type="button" className={pools.length ? "chip" : "secondary"} aria-pressed={pools.length > 0} onClick={() => { keepPools(pools.length ? [] : [[]]); setPoolAt(0); }}>{t("Use my clouds as one space")}</button>
+        {pools.length > 0 && pools.every((p) => p.length >= 2) && unjoined.length >= 2 && <button type="button" className="secondary" onClick={() => { setPoolAt(pools.length); keepPools([...pools, []]); }}>{t("Add another space")}</button>}
+      </p>
+      {pools.map((p, i) => (
+        <p key={i} className="second">
+          {poolable.filter((c) => p.includes(c.name) || unjoined.includes(c)).map((c) => (
+            <label key={c.name} className="check"><input type="checkbox" checked={p.includes(c.name)} onChange={() => { setPoolAt(i); keepPools(toggleIn(pools, i, c.name)); }} />{c.name}</label>
+          ))}
+          {p.length < 2 ? <span>{t("Tick at least two clouds.")}</span> : i === poolAt && pooled && <span>{t("{free} free to receive. Each file or folder goes whole to the cloud with the most room.", { free: formatBytes(poolFree) })}</span>}
+        </p>
       ))}
-      {pool && <span>{pooled ? t("{free} free to receive. Each file or folder goes whole to the cloud with the most room.", { free: formatBytes(poolFree) }) : t("Tick at least two clouds.")}</span>}
-    </p>
+    </div>
   );
   const places = (list: Loc[]) => list.map((x) => where(x.conn, x.path)).join(" + ");
   // The second target is pinned from what the right side shows.

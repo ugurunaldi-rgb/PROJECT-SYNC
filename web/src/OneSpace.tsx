@@ -2,13 +2,20 @@ import { useEffect, useState } from "react";
 import { api, type Connection, type Entry } from "./api";
 import { formatBytes } from "./Usage";
 import { t } from "./i18n";
+import { readPools } from "./pool";
 
-// The clouds ticked on the Files page to work as one space, shown as one cloud
-// until split apart: their room added up and their files in one list.
-const saved = (): string[] => { try { const v = JSON.parse(localStorage.getItem("pool") ?? "null"); return Array.isArray(v) ? v : []; } catch { return []; } };
+// The spaces joined on the Files page: each shown as one cloud until split
+// apart, its clouds' room added up and their files in one list.
+export const savedPools = (): string[][] => { try { return readPools(localStorage.getItem("pools"), localStorage.getItem("pool")); } catch { return []; } };
+export const savePools = (v: string[][]) => { try { localStorage.setItem("pools", JSON.stringify(v)); localStorage.removeItem("pool"); } catch { /* private window */ } };
 
-export default function OneSpace({ conns, onError, onSplit }: { conns: Connection[]; onError: (e: unknown) => void; onSplit?: () => void }) {
-  const [pool, setPool] = useState(saved);
+// OneSpaces is one card for each joined space.
+export default function OneSpaces({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
+  const [pools, setPools] = useState(savedPools);
+  return <>{pools.map((p) => <OneSpace key={p.join("\n")} pool={p} conns={conns} onError={onError} onSplit={() => { const next = pools.filter((x) => x !== p); savePools(next); setPools(next); }} />)}</>;
+}
+
+export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; conns: Connection[]; onError: (e: unknown) => void; onSplit: () => void }) {
   const [path, setPath] = useState("");
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);
@@ -39,12 +46,11 @@ export default function OneSpace({ conns, onError, onSplit }: { conns: Connectio
   }, [key, path]);
 
   if (!key) return null;
-  const split = () => { try { localStorage.removeItem("pool"); } catch { /* private window */ } setPool([]); onSplit?.(); };
   return (
     <section className="card">
       <div className="row">
         <h2>{t("One space")}</h2>
-        <button type="button" className="secondary" onClick={split}>{t("Split apart")}</button>
+        <button type="button" className="secondary" onClick={onSplit}>{t("Split apart")}</button>
       </div>
       <p className="muted small">{members.map((c) => c.name).join(" + ")}{room && " · " + t("{free} free of {total}", { free: formatBytes(room.free), total: formatBytes(room.total) })}</p>
       {path && <button type="button" className="link" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>← {path}</button>}

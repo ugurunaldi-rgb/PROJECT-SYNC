@@ -774,6 +774,7 @@ const de: Record<keyof typeof tr, string> = {
   "Nothing is named exactly {q}. These names are close.": "Nichts heißt genau {q}. Diese Namen sind ähnlich.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Eine Synchronisierung überträgt Löschungen aus diesem Ordner in einen anderen, daher wurde nichts gelöscht. Ändere zuerst diese Synchronisierung.",
   "One space": "Ein Speicher",
+  "Add another space": "Weiteren Speicher hinzufügen",
   "Split apart": "Trennen",
   "{free} free of {total}": "{free} von {total} frei",
   "Delete {names} from {name}? They are deleted for good and cannot be undone.": "{names} aus {name} löschen? Sie werden endgültig gelöscht und lassen sich nicht wiederherstellen.",

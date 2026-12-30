@@ -824,6 +824,7 @@ export default {
   "Nothing is named exactly {q}. These names are close.": "Tam olarak {q} adında bir şey yok. Bunların adı yakın.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Bir senkron bu klasördeki silmeleri başka bir klasöre de uyguluyor, bu yüzden hiçbir şey silinmedi. Önce o senkronu değiştirin.",
   "One space": "Tek alan",
+  "Add another space": "Bir alan daha ekle",
   "Split apart": "Ayır",
   "{free} free of {total}": "{total} içinde {free} boş",
   "Delete {names} from {name}? They are deleted for good and cannot be undone.": "{names} {name} bulutundan silinsin mi? Kalıcı olarak silinir, geri alınamaz.",

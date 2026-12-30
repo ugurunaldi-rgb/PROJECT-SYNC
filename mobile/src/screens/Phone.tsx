@@ -16,6 +16,8 @@ import { fitting } from "../limits";
 import { sendMany } from "../upload";
 import { addJob, collect, label, runJob, type Every, type Item, type Mode } from "../phoneJobs";
 import PhoneJobs from "../PhoneJobList";
+import { loadPools } from "../OneSpace";
+import { planFiles, type Room } from "../pool";
 
 // Phone shows the folders the person has opened to the app, one by one. It can
 // only see those; nothing is deleted or sent without a tap that says so.
@@ -64,6 +66,8 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [conns, setConns] = useState<Connection[]>([]);
   const [choosing, setChoosing] = useState(false);
+  const [pools, setPools] = useState<string[][]>([]); // the spaces joined on the Files screen
+  const [space, setSpace] = useState<string[] | null>(null); // the one chosen as the destination
   const [targets, setTargets] = useState<Loc[]>([]);
   const [mode, setMode] = useState<Mode>("copy");
   const [every, setEvery] = useState<Every>("");
@@ -74,6 +78,7 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
 
   useEffect(() => {
     SecureStore.getItemAsync(key).then((v) => v && setRoots(JSON.parse(v)), onError);
+    loadPools().then((v) => setPools(v.filter((p) => p.length >= 2)), () => undefined);
     if (can.operate(role)) api.connections().then((r) => setConns(r.connections.filter((c) => browsable(c.kind) && c.access !== "read")), onError);
   }, [role, onError]);
   const keep = (list: string[]) => { setRoots(list); SecureStore.setItemAsync(key, JSON.stringify(list)).catch(onError); };
@@ -141,26 +146,44 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
     try { files = sources().flatMap(collect); }
     catch { onError(new Error(tx("A folder could not be read. Nothing was sent."))); return; }
     if (!files.length) { onError(new Error(tx("There are no files in what you chose."))); return; }
-    send(targets, files);
+    if (space) return void sendSpace(files);
+    sendTo(targets, files);
+  };
+  const sendTo = (to: Loc[], files: Item[]) => send(to.map((t) => ({ to: t, files })), files, (again) => sendTo(to, again));
+  // Into a joined space: the room is asked again, and each folder goes where
+  // there is most of it. What fits nowhere stays on the phone.
+  const sendSpace = async (files: Item[]) => {
+    try {
+      const rooms: Room[] = [];
+      for (const c of conns.filter((x) => space!.includes(x.name))) {
+        const sp = await api.space(c.name);
+        if (sp.known && sp.total) rooms.push({ conn: c.name, path: c.root ?? "", free: sp.total - (sp.used ?? 0) });
+      }
+      const plan = planFiles(files, (x) => x.file.size ?? 0, (x) => x.rel, rooms);
+      await send(plan.groups.map((g) => ({ to: g.to, files: g.items })), files, (again) => sendSpace(again));
+    } catch (e) { onError(e); }
   };
   const press = () => {
-    if (!targets.length) return setChoosing(true);
+    if (!targets.length && !space) return setChoosing(true);
     if (mode !== "move") return void start();
     Alert.alert(tx("Move {0} to the cloud?", [what]), tx("Each file is deleted from this phone only after it has arrived. This cannot be undone on the phone."), [
       { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => { void start(); } },
     ]);
   };
 
-  const send = async (to: Loc[], chosen: Item[]) => {
+  const send = async (parts: { to: Loc; files: Item[] }[], chosen: Item[], again: (files: Item[]) => void) => {
     setNews("");
     const began = Date.now();
     const lost = new Map<string, Item>(); // not arrived at every destination
     const why: string[] = [];
-    for (const t of to) {
-      const fit = await fitting(t.conn, chosen, (x) => x.file.size ?? 0, (x) => x.rel);
+    // A file with nowhere to go has not arrived: a move must leave it.
+    const placed = new Set(parts.flatMap((p) => p.files));
+    for (const x of chosen) if (!placed.has(x)) { lost.set(x.rel, x); why.push(`${x.rel}: ${tx("no cloud in this space has room for it")}`); }
+    for (const { to: t, files: mine } of parts) {
+      const fit = await fitting(t.conn, mine, (x) => x.file.size ?? 0, (x) => x.rel);
       if (!fit) { setSending(null); return; }
       const { items: files, split } = fit;
-      for (const x of chosen) if (!files.includes(x)) lost.set(x.rel, x);
+      for (const x of mine) if (!files.includes(x)) lost.set(x.rel, x);
       setSending({ done: 0, of: files.length, pct: 0 });
       const { failed } = await sendMany(files, (x) => x.file.size ?? 0,
         (x, progress) => x.file.upload(api.uploadURL(t.conn, t.path, x.rel, split), {
@@ -173,7 +196,7 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
       for (const f of failed) { lost.set(f.item.rel, f.item); why.push(`${f.item.rel}: ${plain(f.error.message)}`); }
     }
     const arrived = chosen.filter((x) => !lost.has(x.rel));
-    const names = to.map((t) => t.conn).join(", ");
+    const names = parts.map((p) => p.to.conn).join(", ");
     const report = speedReport(arrived.length, arrived.reduce((n, x) => n + (x.file.size ?? 0), 0), Date.now() - began);
     if (mode === "move") {
       try { for (const x of arrived) x.file.delete(); } catch (e) { onError(e); }
@@ -184,7 +207,7 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
     if (why.length) {
       const text = why.slice(0, 3).join("\n");
       Alert.alert(tx("Sending stopped"), tx("{0} of {1} sent.\n{2}", [arrived.length, chosen.length, text]), [
-        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => send(to, [...lost.values()]) },
+        { text: tx("Close"), style: "cancel" }, { text: tx("Retry"), onPress: () => again([...lost.values()]) },
       ]);
       notify(tx("Sending stopped"), text, true);
     } else if (arrived.length === chosen.length) {
@@ -244,11 +267,16 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
           {conns.length > 0 && (
             <>
               <View style={st.chips}>
-                {(["copy", "move", "sync"] as const).map((v) => <Button key={v} small kind={mode === v ? "primary" : "secondary"} title={tx(v === "copy" ? "Copy" : v === "move" ? "Move" : "Synchronize")} onPress={() => setMode(v)} />)}
+                {(space ? (["copy", "move"] as const) : (["copy", "move", "sync"] as const)).map((v) => <Button key={v} small kind={mode === v ? "primary" : "secondary"} title={tx(v === "copy" ? "Copy" : v === "move" ? "Move" : "Synchronize")} onPress={() => setMode(v)} />)}
               </View>
-              <View style={st.chips}>
+              {!space && <View style={st.chips}>
                 {([["", "Once"], ["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, text]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(text)} onPress={() => setEvery(v)} />)}
-              </View>
+              </View>}
+              {pools.map((p) => {
+                const on = space?.join("\n") === p.join("\n");
+                return <Button key={p.join("\n")} small kind={on ? "primary" : "secondary"} title={(on ? "✓ " : "→ ") + p.join(" + ")} onPress={() => { setSpace(on ? null : p); setTargets([]); setEvery(""); if (mode === "sync") setMode("copy"); }} />;
+              })}
+              {!!space && <Muted>{tx("Each folder goes to the cloud with the most room. A folder too big for any one cloud is divided file by file.")}</Muted>}
               {targets.map((t) => (
                 <View key={t.conn} style={ui.row}>
                   <Text style={[bs.itemName, { flex: 1 }]} numberOfLines={1}>→ {[t.conn, ...t.path.split("/")].filter(Boolean).join(" › ")}</Text>
@@ -260,14 +288,14 @@ export default function Phone({ role, onError, top }: { role: Role; onError: (e:
             </>
           )}
           <View style={st.chips}>
-            {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={!targets.length ? tx("Choose where to") : tx(mode === "copy" ? "Copy {0}" : mode === "move" ? "Move {0}" : "Sync {0}", [what])} onPress={press} />}
+            {conns.length > 0 && <Button style={{ flex: 1 }} lines={1} title={!targets.length && !space ? tx("Choose where to") : tx(mode === "copy" ? "Copy {0}" : mode === "move" ? "Move {0}" : "Sync {0}", [what])} onPress={press} />}
             {!folders && <Button kind="danger" title={tx("Delete")} onPress={remove} />}
           </View>
         </ScrollView>
       )}
       {choosing && conns.length > 0 && (() => {
         const free = conns.filter((c) => !targets.some((t) => t.conn === c.name));
-        return free.length ? <Target conns={free} at={topOf(free[0]!)} onClose={() => setChoosing(false)} onPick={(to) => { setTargets([...targets, to]); setChoosing(false); }} onError={onError} /> : null;
+        return free.length ? <Target conns={free} at={topOf(free[0]!)} onClose={() => setChoosing(false)} onPick={(to) => { setSpace(null); setTargets([...targets, to]); setChoosing(false); }} onError={onError} /> : null;
       })()}
     </View>
   );
