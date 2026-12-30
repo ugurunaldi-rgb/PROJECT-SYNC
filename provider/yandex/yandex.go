@@ -5,6 +5,7 @@ package yandex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,6 +59,25 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 // send performs one request. Only Yandex's API gets the sign-in: the
 // addresses it hands out for a file's bytes carry their own.
 func (f *fsys) send(req *http.Request) (*http.Response, error) {
+	// A request with nothing to send again waits here when told to.
+	for a := 1; ; a++ {
+		res, err := f.once(req)
+		var rl *provider.RateLimitedError
+		if req.Body != nil || a >= 8 || !errors.As(err, &rl) {
+			return res, err
+		}
+		select {
+		case <-time.After(time.Duration(a) * pause):
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	}
+}
+
+// pause is the first wait after being told to slow down; each next is longer.
+var pause = 3 * time.Second
+
+func (f *fsys) once(req *http.Request) (*http.Response, error) {
 	if strings.HasPrefix(req.URL.String(), f.api) {
 		t, err := f.tokens.Token()
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -48,5 +49,26 @@ func TestListAndOpen(t *testing.T) {
 	defer rc.Close()
 	if b, _ := io.ReadAll(rc); string(b) != "hello" {
 		t.Fatalf("%q", b)
+	}
+}
+
+// Told to slow down, a question is asked again where it stands: after a large
+// upload, giving up on the next step would mean uploading it all again.
+func TestAsksAgainWhenToldToWait(t *testing.T) {
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n < 3 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		io.WriteString(w, `{"total_space":10,"used_space":4}`)
+	}))
+	defer srv.Close()
+	old := pause
+	pause = time.Millisecond
+	defer func() { pause = old }()
+	sp, err := New(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "tok"}), srv.URL, "").Space(t.Context())
+	if err != nil || sp.Used != 4 || n != 3 {
+		t.Fatalf("space = %+v after %d asks, %v", sp, n, err)
 	}
 }
