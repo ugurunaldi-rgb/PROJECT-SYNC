@@ -932,5 +932,7 @@ export default {
   "Sync {name}": "Senkronize et: {name}",
   "Sync {n} items": "{n} öğeyi senkronize et",
   "Synchronize": "Senkronize et",
-  "Files {files} · Recycle bin {trash} · Gmail and Photos {other}": "Dosyalar {files} · Çöp kutusu {trash} · Gmail ve Fotoğraflar {other}",
+  "Files {files}": "Dosyalar {files}",
+  "Recycle bin {trash}": "Çöp kutusu {trash}",
+  "Gmail and Photos {other}": "Gmail ve Fotoğraflar {other}",
 } as const;

@@ -7,6 +7,19 @@ import { t, tServer } from "./i18n";
 // "12 GB free", or nothing for a cloud that does not say how much it holds.
 export const freeText = (sp?: { total?: number; used?: number } | null) => (sp?.total ? t("{size} free", { size: formatBytes(Math.max(0, sp.total - (sp.used ?? 0))) }) : "");
 
+// spaceText is how full a cloud is, with as much detail as it tells: what the
+// used room is made of (only some clouds say) and what is left.
+export function spaceText(sp: { used?: number; total?: number; files?: number; trash?: number; other?: number }) {
+  const used = formatBytes(sp.used ?? 0);
+  const made = [
+    sp.files ? t("Files {files}", { files: formatBytes(sp.files) }) : "",
+    sp.trash ? t("Recycle bin {trash}", { trash: formatBytes(sp.trash) }) : "",
+    sp.other ? t("Gmail and Photos {other}", { other: formatBytes(sp.other) }) : "",
+    freeText(sp),
+  ].filter(Boolean).join(" · ");
+  return (sp.total ? t("{used} used of {total}", { used, total: formatBytes(sp.total) }) : t("{used} used", { used })) + (made ? " (" + made + ")" : "");
+}
+
 export interface Spot { conn: string; folder: string }
 
 // NewFolder is the "new folder" button with its name field.

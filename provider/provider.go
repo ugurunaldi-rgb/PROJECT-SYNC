@@ -231,8 +231,9 @@ func ListDir(ctx context.Context, p Provider, dir string) ([]Object, error) {
 type Space struct {
 	Used  int64 `json:"used"`
 	Total int64 `json:"total"`
-	// What Used is made of, where the cloud tells (Google): files, what lies
-	// in the recycle bin, and what other apps keep (Gmail and Photos).
+	// What Used is made of, as far as the cloud tells: files, what lies in the
+	// recycle bin (Google, OneDrive, Yandex), and what other apps keep (Gmail
+	// and Photos).
 	Files int64 `json:"files,omitempty"`
 	Trash int64 `json:"trash,omitempty"`
 	Other int64 `json:"other,omitempty"`

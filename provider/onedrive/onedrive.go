@@ -593,12 +593,13 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 		Quota struct {
 			Used  int64 `json:"used"`
 			Total int64 `json:"total"`
+			Trash int64 `json:"deleted"` // in the recycle bin
 		} `json:"quota"`
 	}
 	if err := s.call(ctx, http.MethodGet, s.drive+"?$select=quota", nil, nil, &d); err != nil {
 		return provider.Space{}, err
 	}
-	return provider.Space{Used: d.Quota.Used, Total: d.Quota.Total}, nil
+	return provider.Space{Used: d.Quota.Used, Total: d.Quota.Total, Trash: d.Quota.Trash}, nil
 }
 
 // searchPages bounds one Search: Graph also matches file contents, so many
