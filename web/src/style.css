@@ -416,3 +416,12 @@ dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 
 /* The clouds used as one: a tile with their names. */
 .tile.group { width: auto; max-width: 100%; padding: 0 14px; font-size: 13px; font-weight: 700; }
+
+/* two panels on a computer: whole names, sizes in one column, tools kept together */
+@media (min-width: 641px) {
+  .tree-row .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .side-head { flex-wrap: wrap; }
+  .side-actions { flex-wrap: nowrap; margin-left: auto; }
+}
+/* a row without the upload button keeps its place, so sizes line up */
+@media (hover: hover) { .tree-row > .size:has(+ a.act) { margin-right: 34px; } }
