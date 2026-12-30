@@ -288,3 +288,32 @@ func TestTwoFilesOfOneNameBothArrive(t *testing.T) {
 		t.Fatalf("got %q and %q", a, b)
 	}
 }
+
+// busyStat refuses the first questions about what is already there.
+type busyStat struct {
+	provider.Provider
+	n atomic.Int32
+}
+
+func (b *busyStat) Stat(ctx context.Context, key string) (provider.Object, error) {
+	if b.n.Add(1) <= 5 {
+		return provider.Object{}, &provider.RateLimitedError{RetryAfter: 10 * time.Millisecond}
+	}
+	return b.Provider.Stat(ctx, key)
+}
+
+// A cloud may ask to slow down before the upload too, when asked what it has.
+func TestWaitsOutARateLimitBeforeTheUpload(t *testing.T) {
+	for _, conflict := range []string{"", "skip", "overwrite"} {
+		m, c, _ := setup()
+		put(t, c["a"], "x.txt", "x")
+		c["b"] = &busyStat{Provider: c["b"]}
+		st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Conflict: conflict, Items: []Item{{Path: "x.txt"}}}, "u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st = wait(t, m, st.ID); st.State != Done || st.FilesDone != 1 {
+			t.Fatalf("%q: %+v", conflict, st)
+		}
+	}
+}
