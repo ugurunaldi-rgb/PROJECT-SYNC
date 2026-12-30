@@ -826,10 +826,11 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		conflict = ""
 	}
+	asked := patient{m, j.st.Request.DstConn, dst}
 	switch conflict {
 	case "overwrite":
 		key = f.dstKey
-		there, serr := dst.Stat(ctx, key)
+		there, serr := asked.Stat(ctx, key)
 		if serr != nil && !isNotFound(serr) {
 			return false, serr
 		}
@@ -837,7 +838,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 			return true, nil // one account connected twice: nothing to do, and nothing to remove
 		}
 	case "skip":
-		if _, serr := dst.Stat(ctx, f.dstKey); serr == nil {
+		if _, serr := asked.Stat(ctx, f.dstKey); serr == nil {
 			return true, nil
 		} else if !isNotFound(serr) {
 			return false, serr
@@ -848,7 +849,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 			key = f.dstKey
 			break
 		}
-		if key, same, err = m.keyFor(ctx, j, dst, f, conflict == "both"); err != nil || same {
+		if key, same, err = m.keyFor(ctx, j, asked, f, conflict == "both"); err != nil || same {
 			return same, err
 		}
 	}
@@ -940,6 +941,28 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		case <-ctx.Done():
 			return false, ctx.Err()
 		}
+	}
+}
+
+// patient asks a cloud what it has, again for as long as it says to slow down:
+// Yandex does so for these questions too, not only for uploads.
+type patient struct {
+	m     *Manager
+	cloud string
+	p     provider.Provider
+}
+
+func (w patient) Stat(ctx context.Context, key string) (o provider.Object, err error) {
+	for a := 1; ; a++ {
+		if err := w.m.waitFor(ctx, w.cloud); err != nil {
+			return o, err
+		}
+		o, err = w.p.Stat(ctx, key)
+		var rl *provider.RateLimitedError
+		if !errors.As(err, &rl) || a >= 20 {
+			return o, err
+		}
+		w.m.holdOff(w.cloud, w.m.every(max(min(time.Duration(a)*2*time.Second, time.Minute), rl.RetryAfter)))
 	}
 }
 
