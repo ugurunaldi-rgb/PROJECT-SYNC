@@ -96,8 +96,8 @@ func TestManySmallFilesAtOnce(t *testing.T) {
 	if st = wait(t, m, st.ID); st.FilesDone != 40 {
 		t.Fatalf("status = %+v", st)
 	}
-	if n := slow.most.Load(); n != 8 {
-		t.Fatalf("%d files at one time, want 8", n)
+	if n := slow.most.Load(); n != 16 {
+		t.Fatalf("%d files at one time, want 16", n)
 	}
 }
 

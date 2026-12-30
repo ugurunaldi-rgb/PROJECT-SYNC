@@ -68,7 +68,7 @@ func Open(cfg Config, root string) (*Store, error) {
 	d := netguard.Dialer(cfg.AllowPrivate, net.Dialer{Timeout: 30 * time.Second})
 	f := &fsys{base: u, user: cfg.User, pass: cfg.Password, hc: &http.Client{
 		// No Proxy: netguard must see the server's own address.
-		Transport: &http.Transport{DialContext: d.DialContext, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 8,
+		Transport: &http.Transport{DialContext: d.DialContext, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 16,
 			IdleConnTimeout: time.Minute, TLSHandshakeTimeout: 20 * time.Second, ResponseHeaderTimeout: 10 * time.Minute},
 		CheckRedirect: redirect,
 	}}

@@ -101,7 +101,7 @@ const maxNames = 200
 // Manager runs transfers in this process and remembers the latest ones.
 type Manager struct {
 	Open    Opener
-	Workers int          // parallel files per transfer (default 8, at most bigFiles big ones)
+	Workers int          // parallel files per transfer (default 16, at most bigFiles big ones)
 	Keep    int          // finished transfers remembered (default 50)
 	Slots   *slots.Slots // files copied at one time by all transfers together; nil = no limit
 	// Limits tells what connection conn accepts; may be nil.
@@ -698,7 +698,7 @@ func (j *job) takeBefore() bool {
 func (m *Manager) copyAll(ctx context.Context, j *job, dst provider.Provider, files []file) {
 	workers := m.Workers
 	if workers <= 0 {
-		workers = 8
+		workers = 16
 	}
 	ch := make(chan file)
 	share := m.Slots.PerRun(bigFiles)

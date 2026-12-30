@@ -90,7 +90,7 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
   const failed = list.filter((u) => u.state === "failed");
   const done = list.filter((u) => u.state === "done").length;
   return (
-    <section className="card">
+    <section className="card" id="uploads">
       <div className="row">
         <h2>{t("Uploads from your computer")}</h2>
         {active ? <button className="danger" onClick={onCancel}>{t("Stop")}</button> : <button className="secondary" onClick={onClear}>{t("Clear list")}</button>}
@@ -313,6 +313,11 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
 
   // Uploads files from the user's computer, three at a time, each streamed to the cloud.
   const upload = async (target: Loc, chosen: LocalFile[]) => {
+    // Listed the moment they are dropped: asking the cloud what fits can take a while.
+    const listed = chosen.map((f): Upload => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
+    setUploads((l) => [...l.filter((u) => u.state !== "done"), ...listed]);
+    requestAnimationFrame(() => document.getElementById("uploads")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    const unlist = (keep: LocalFile[]) => setUploads((l) => l.filter((u) => !listed.some((x, i) => x.id === u.id && !keep.includes(chosen[i]!))));
     // What does not fit is said before anything is sent.
     let files = chosen, split = false;
     const l = await api.limits(target.conn).catch(() => undefined);
@@ -325,12 +330,12 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         if (!split) files = files.filter((f) => !(max > 0 && f.file.size > max));
       }
       const total = files.reduce((n, f) => n + f.file.size, 0);
-      if (l.free_known && total > l.free && !window.confirm(say({ kind: "no_space", size: total, limit: l.free }) + "\n" + t("Send anyway"))) return;
+      if (l.free_known && total > l.free && !window.confirm(say({ kind: "no_space", size: total, limit: l.free }) + "\n" + t("Send anyway"))) { unlist([]); return; }
     }
+    unlist(files);
     if (!files.length) return;
-    const batch: Upload[] = files.map((f) => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
-    const byID = new Map(batch.map((u, i) => [u.id, files[i]]));
-    setUploads((l) => [...l.filter((u) => u.state !== "done"), ...batch]);
+    const batch = listed.filter((_, i) => files.includes(chosen[i]!));
+    const byID = new Map(listed.map((u, i) => [u.id, chosen[i]]));
     const ctl = upAbort.current && !upAbort.current.signal.aborted ? upAbort.current : (upAbort.current = new AbortController());
     const patch = (id: number, p: Partial<Upload>) => setUploads((l) => l.map((u) => (u.id === id ? { ...u, ...p } : u)));
     const q = [...batch];
@@ -650,7 +655,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   const ready = !!from && (pool ? pooled && members.length > 0 && !pooling : targets.length > 0 && targets.every((x) => canDrop(from, x)));
   const combine = operate && (pool || poolable.length >= 2) && !also && (
     <p className="second">
-      <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : poolable.map((c) => c.name))}>{t("Use my clouds as one space")}</button>
+      <button type="button" className={pool ? "chip" : "secondary"} aria-pressed={!!pool} onClick={() => keepPool(pool ? null : [])}>{t("Use my clouds as one space")}</button>
       {pool && poolable.map((c) => (
         <label key={c.name} className="check"><input type="checkbox" checked={pool.includes(c.name)} onChange={(e) => keepPool(e.target.checked ? [...pool, c.name] : pool.filter((n) => n !== c.name))} />{c.name}</label>
       ))}

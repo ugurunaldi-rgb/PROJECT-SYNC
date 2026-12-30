@@ -16,12 +16,12 @@ type Slots struct {
 	parent     *Slots
 }
 
-// New returns n slots for big files and 2n for small ones, or no limit for n <= 0.
+// New returns n slots for big files and 4n for small ones, or no limit for n <= 0.
 func New(n int) *Slots {
 	if n <= 0 {
 		return nil
 	}
-	return &Slots{big: make(chan struct{}, n), small: make(chan struct{}, 2*n)}
+	return &Slots{big: make(chan struct{}, n), small: make(chan struct{}, 4*n)}
 }
 
 // Big is the number of slots for big files; 0 = no limit.

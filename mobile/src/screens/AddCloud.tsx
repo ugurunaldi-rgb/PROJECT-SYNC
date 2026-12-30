@@ -82,6 +82,7 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
           ) : (
             <>
               {s?.hint ? <Muted>{tx(s.hint)}</Muted> : null}
+              {s?.keyUrl && <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(s.keyUrl!).catch(() => undefined)}><Text style={st.link}>{tx(s.pass === "App password" ? "Open the {0} app password page" : "Open {0} to get it", [s.name])} ↗</Text></Pressable>}
               {s && signUpPage(s.name) && <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(s.name)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [s.name])} ↗</Text></Pressable>}
               {typeof pick === "string" && <>{field("host", tx("Server address"))}{field("port", tx("Port (optional)"), { keyboardType: "number-pad" })}</>}
               {s?.regions && (
