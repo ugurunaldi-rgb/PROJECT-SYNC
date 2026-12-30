@@ -246,3 +246,27 @@ func TestManyTransfersAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// twice lists every file two times, as a Drive folder with two files of one
+// name does; only one of them can be read by that name.
+type twice struct{ provider.Provider }
+
+func (p twice) List(ctx context.Context, path, cursor string) (provider.Page, error) {
+	page, err := p.Provider.List(ctx, path, cursor)
+	page.Objects = append(page.Objects, page.Objects...)
+	return page, err
+}
+
+func TestTwoFilesOfOneNameAreReportedNotOverwritten(t *testing.T) {
+	m, c, _ := setup()
+	put(t, c["a"], "d/x.bin", "x")
+	c["a"] = twice{c["a"]}
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "d", Dir: true}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = wait(t, m, st.ID)
+	if st.State != Partial || st.FilesDone != 1 || len(st.Errors) != 1 || !strings.Contains(st.Errors[0], "same name") {
+		t.Fatalf("status = %+v", st)
+	}
+}

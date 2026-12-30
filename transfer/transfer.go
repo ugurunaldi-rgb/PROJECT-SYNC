@@ -673,6 +673,17 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 	}
 	files = taken(dst, files)
 	sort.Slice(files, func(a, b int) bool { return files[a].display < files[b].display })
+	// Some clouds (Google Drive) hold two files of one name, but only one can be
+	// read by it: copying "both" would put one over the other.
+	seen := map[string]bool{}
+	files = slices.DeleteFunc(files, func(f file) bool {
+		twice := seen[f.display]
+		seen[f.display] = true
+		if twice {
+			j.fail(f.display, errors.New("two files have the same name in the source folder, so one was not copied; rename one and copy again"))
+		}
+		return twice
+	})
 	var total int64
 	for _, f := range files {
 		if f.size > 0 {
