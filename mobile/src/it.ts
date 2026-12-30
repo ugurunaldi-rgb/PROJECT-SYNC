@@ -481,6 +481,7 @@ const it: Record<string, string> = {
   "Backup of {0}": "Backup di {0}",
   "Automatic backup: on, every night": "Backup automatico: attivo, ogni notte",
   "Automatic backup: off": "Backup automatico: disattivato",
+  "Tick at least two clouds.": "Seleziona almeno due cloud.",
   "Use my clouds as one space": "Usa i miei cloud come un unico spazio",
   "{0} free": "{0} liberi",
   "{0} free to receive": "{0} liberi per la ricezione",

@@ -142,6 +142,7 @@ const tr: Record<string, string> = {
   "Backup of {0}": "{0} yedeği",
   "Automatic backup: on, every night": "Otomatik yedek: açık, her gece",
   "Automatic backup: off": "Otomatik yedek: kapalı",
+  "Tick at least two clouds.": "En az iki bulut işaretleyin.",
   "Use my clouds as one space": "Bulutlarımı tek alan gibi kullan",
   "{0} free": "{0} boş",
   "{0} free to receive": "alıcı bulutlarda {0} boş",
