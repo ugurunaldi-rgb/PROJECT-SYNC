@@ -13,6 +13,7 @@ export function cloudSite(c: Pick<Connection, "kind" | "meta">): string {
     onedrive_oauth: "https://onedrive.live.com/",
     dropbox_oauth: "https://www.dropbox.com/home",
     box_oauth: "https://app.box.com/folder/0",
+    gphotos_oauth: "https://photos.google.com/",
   };
   const service = c.meta?.service;
   if (service === "aws") return "https://s3.console.aws.amazon.com/s3/home";
