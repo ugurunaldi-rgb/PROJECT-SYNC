@@ -140,6 +140,7 @@ const tr: Record<string, string> = {
   "Automatic backup: on, every night": "Otomatik yedek: açık, her gece",
   "Automatic backup: off": "Otomatik yedek: kapalı",
   "Use my clouds as one space": "Bulutlarımı tek alan gibi kullan",
+  "{0} free": "{0} boş",
   "{0} free to receive": "alıcı bulutlarda {0} boş",
   "Only {0} chosen items": "yalnız seçilen {0} öğe",
   "One-way": "Tek yön",

@@ -215,6 +215,7 @@ main.wide > section.card, main.wide > .error, main.wide > .toast { max-width: 11
 .tip { position: absolute; z-index: 4; left: 0; top: calc(100% + 10px); display: none; flex-direction: column; gap: 3px; width: max-content; max-width: 260px; padding: 12px 14px; border-radius: 10px; background: #fff; color: #0a1440; font-size: 14px; box-shadow: 0 10px 28px rgba(3, 8, 40, .45); pointer-events: none; }
 .tip-folders { color: #465073; }
 @media (hover: hover) { .tile-wrap:hover .tip, .tile-wrap:has(:focus-visible) .tip { display: flex; } }
+.tile-wrap > .room { display: block; margin-top: 4px; font-size: 11px; text-align: center; max-width: 72px; }
 .side-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 22px 0 12px; }
 .side-head h2 { margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .side-head p { margin: 4px 0 0; color: var(--mut); font-size: 15px; }

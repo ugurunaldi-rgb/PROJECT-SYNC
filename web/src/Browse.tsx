@@ -4,6 +4,9 @@ import { formatBytes } from "./Usage";
 import { OrderBar, sortEntries, type Order } from "./extras";
 import { t, tServer } from "./i18n";
 
+// "12 GB free", or nothing for a cloud that does not say how much it holds.
+export const freeText = (sp?: { total?: number; used?: number } | null) => (sp?.total ? t("{size} free", { size: formatBytes(Math.max(0, sp.total - (sp.used ?? 0))) }) : "");
+
 export interface Spot { conn: string; folder: string }
 
 // NewFolder is the "new folder" button with its name field.
@@ -32,10 +35,15 @@ export function NewFolder({ conn, folder, onDone }: { conn: string; folder: stri
 
 // Browse shows one folder of a cloud with its folders and files. Folders open
 // on a click; with onPick, rows can be ticked (paths below `base`).
-export default function Browse({ label, conns, at, onChange, picked, onPick, onError }: {
+export default function Browse({ label, conns, at, onChange, picked, onPick, onError, room }: {
   label: string; conns: Connection[]; at: Spot; onChange: (s: Spot) => void;
-  picked?: string[]; onPick?: (only: string[], base: string) => void; onError: (e: unknown) => void;
+  picked?: string[]; onPick?: (only: string[], base: string) => void; onError: (e: unknown) => void; room?: boolean;
 }) {
+  // Where something is going: what is still free in each cloud that says so.
+  const [spaces, setSpaces] = useState<Record<string, { total?: number; used?: number }>>({});
+  const names = room ? conns.map((c) => c.name).join("\n") : "";
+  useEffect(() => { for (const n of names ? names.split("\n") : []) api.space(n).then((r) => setSpaces((x) => ({ ...x, [n]: r })), () => undefined); }, [names]);
+  const free = (n: string) => freeText(spaces[n]);
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [order, setOrder] = useState<Order>("name");
   const [back, setBack] = useState(false);
@@ -70,7 +78,7 @@ export default function Browse({ label, conns, at, onChange, picked, onPick, onE
       <div className="picker-head">
         <strong>{label}</strong>
         <select value={at.conn} aria-label={label} onChange={(e) => { onPick?.([], ""); onChange({ conn: e.target.value, folder: conns.find((c) => c.name === e.target.value)?.root ?? "" }); }}>
-          {conns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          {conns.map((c) => <option key={c.name} value={c.name}>{[c.name, free(c.name)].filter(Boolean).join(" · ")}</option>)}
         </select>
       </div>
       <div className="picker-path">📂 {at.folder || t("Home")}</div>

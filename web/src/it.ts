@@ -772,6 +772,7 @@ const it: Record<keyof typeof tr, string> = {
   "Nothing is named exactly {q}. These names are close.": "Niente si chiama esattamente {q}. Questi nomi sono simili.",
   "A sync carries deletions from this folder to another one, so nothing was deleted. Change that sync first.": "Una sincronizzazione riporta le eliminazioni di questa cartella in un'altra, quindi non è stato eliminato nulla. Modifica prima quella sincronizzazione.",
   "Use my clouds as one space": "Usa i miei cloud come un unico spazio",
+  "{size} free": "{size} liberi",
   "{free} free to receive. Each file or folder goes whole to the cloud with the most room.": "{free} liberi per ricevere. Ogni file o cartella va intero nel cloud con più spazio.",
   "Not sent, the size could not be measured: {files}": "Non inviato, impossibile misurare la dimensione: {files}",
   "Tick at least two clouds.": "Seleziona almeno due cloud.",

@@ -59,7 +59,7 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
           <Text style={st.sideLabel}>{tx("To here")}</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onClose}><Text style={st.link}>{tx("Cancel")}</Text></Pressable>
         </View>
-        <Tiles conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
+        <Tiles room conns={conns} value={loc.conn} onChange={(c) => setLoc(topOf(c))} />
         <View style={st.head}><H1>{loc.conn}</H1></View>
         <Crumbs path={loc.path} root={root} onOpen={open} />
         {cur?.trash && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}><NewFolder conn={loc.conn} path={loc.path} onDone={() => f.load(true)} /></View>}
