@@ -730,6 +730,7 @@ const it: Record<keyof typeof tr, string> = {
   "End date": "Data di fine",
   "On the day of": "Nel giorno di",
   "Start date": "Data di inizio",
+  "No account yet? Create one on the {name} website": "Non hai un account? Crealo sul sito di {name}",
   "Start time": "Ora di inizio",
   "End time": "Ora di fine",
   "The end date is before the start date or in the past.": "La data di fine è precedente a quella di inizio o è passata.",

@@ -1,3 +1,4 @@
+import { signUpPage } from "./signUp";
 import { useEffect, useRef, useState } from "react";
 import { api, type ConnSecret } from "./api";
 import { useCloudTerms } from "./extras";
@@ -125,6 +126,7 @@ function Fields({ s, taken, onAdded }: { s: Service; taken: string[]; onAdded: (
       ) : (<>
       {s.hint && <p className="muted">{t(s.hint)}</p>}
       {s.keyUrl && <p><a href={s.keyUrl} target="_blank" rel="noopener noreferrer">{t("Open {name} to get it", { name: s.name })} ↗</a></p>}
+      {signUpPage(s.name) && <p><a href={signUpPage(s.name)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: s.name })} ↗</a></p>}
       <div className="grid">
         {s.regions && (
           <label>

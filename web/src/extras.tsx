@@ -1,3 +1,4 @@
+import { signUpPage } from "./signUp";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Connection, type Entry, type Me } from "./api";
 import { locale, t, type Key } from "./i18n";
@@ -153,6 +154,7 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
         {terms.map((k) => <p key={k}>{t(k)}</p>)}
         {cloud && <p>{t("You can remove the connection here at any time, and take back the access in {name} itself.", { name: cloud })}</p>}
         <p><a href="/privacy" target="_blank" rel="noreferrer">{t("Privacy policy")}</a></p>
+        {cloud && signUpPage(cloud) && <p><a href={signUpPage(cloud)} target="_blank" rel="noopener noreferrer">{t("No account yet? Create one on the {name} website", { name: cloud })} ↗</a></p>}
       </div>
       <label className="check"><input type="checkbox" checked={ticked} disabled={!read} onChange={(e) => setTicked(e.target.checked)} />{t("I have read this and I accept it")}</label>
       {!read && <p className="muted small">{t("Scroll to the end of the text to accept it.")}</p>}

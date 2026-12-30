@@ -428,6 +428,7 @@ const it: Record<string, string> = {
   "The file is no longer there. Pull down to refresh.": "Il file non è più lì. Scorri verso il basso per aggiornare.",
   "Errors": "Errori",
   "No errors recorded.": "Nessun errore registrato.",
+  "No account yet? Create one on the {0} website": "Non hai un account? Crealo sul sito di {0}",
   "Open website": "Apri sul sito",
   "{0} used of {1}": "{0} usati di {1}",
   "{0} used": "{0} usati",

@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { api, getServer, type Connection, type Me } from "./api";
 import { tx } from "./i18n";
+import { signUpPage } from "./signUp";
 import { Button, colors, H1, H2, Muted } from "./ui";
 
 // Small things the file, cloud and sync screens share; the website has the same
@@ -166,6 +167,7 @@ export function Terms({ cloud, onAccept, onCancel }: { cloud?: string; onAccept:
         onScroll={(e) => { const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent; if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 12) setRead(true); }}>
         {cloud && <Text style={[st.text, { fontWeight: "700" }]}>{tx("You are connecting {0}. FlingSync will be able to see, add, change and delete files in it, as far as you allow on the next page.", [cloud])}</Text>}
         {terms.map((k) => <Text key={k} style={st.text}>{tx(k)}</Text>)}
+        {cloud && signUpPage(cloud) ? <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(cloud)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [cloud])} ↗</Text></Pressable> : null}
         {cloud && <Text style={st.text}>{tx("You can remove the connection here at any time, and take back the access in {0} itself.", [cloud])}</Text>}
         <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${getServer()}/privacy`)}><Text style={st.link}>{tx("Privacy policy")}</Text></Pressable>
       </ScrollView>

@@ -1,10 +1,11 @@
 import { tx } from "../i18n";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, type ConnKind } from "../api";
 import { Tile, useBack } from "../browse";
 import { useCloudTerms } from "../extras";
+import { signUpPage } from "../signUp";
 import { address, services, type Service } from "../services";
 import { Button, colors, ErrorText, Field, H1, Muted } from "../ui";
 
@@ -81,6 +82,7 @@ export default function AddCloud({ taken, onClose, onAdded }: { taken: string[];
           ) : (
             <>
               {s?.hint ? <Muted>{tx(s.hint)}</Muted> : null}
+              {s && signUpPage(s.name) && <Pressable accessibilityRole="link" hitSlop={8} onPress={() => Linking.openURL(signUpPage(s.name)!).catch(() => undefined)}><Text style={st.link}>{tx("No account yet? Create one on the {0} website", [s.name])} ↗</Text></Pressable>}
               {typeof pick === "string" && <>{field("host", tx("Server address"))}{field("port", tx("Port (optional)"), { keyboardType: "number-pad" })}</>}
               {s?.regions && (
                 <View style={st.chips}>{Object.entries(s.regions).map(([r, place]) => (

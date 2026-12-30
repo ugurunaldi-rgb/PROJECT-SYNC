@@ -780,6 +780,7 @@ export default {
   "End date": "Bitiş tarihi",
   "On the day of": "Şu günde",
   "Start date": "Başlangıç tarihi",
+  "No account yet? Create one on the {name} website": "Hesabınız yok mu? {name} sitesinden açın",
   "Start time": "Başlangıç saati",
   "End time": "Bitiş saati",
   "The end date is before the start date or in the past.": "Bitiş tarihi başlangıçtan önce veya geçmişte.",
