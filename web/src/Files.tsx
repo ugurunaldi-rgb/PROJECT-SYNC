@@ -186,11 +186,16 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
 
   const connOf = (name: string) => conns?.find((c) => c.name === name);
 
+  // the newest question about a folder wins: an older answer must not come back over it
+  const asked = useRef(new Map<string, number>());
   const load = useCallback((conn: string, path: string) => {
     const k = keyOf(conn, path);
+    const n = (asked.current.get(k) ?? 0) + 1;
+    asked.current.set(k, n);
     setLists((x) => ({ ...x, [k]: x[k] && x[k] !== "loading" && !("error" in (x[k] as object)) ? x[k] : "loading" }));
-    api.browse(conn, path).then((r) => setLists((x) => ({ ...x, [k]: r.entries })), (e) => {
+    api.browse(conn, path).then((r) => { if (asked.current.get(k) === n) setLists((x) => ({ ...x, [k]: r.entries })); }, (e) => {
       if (e instanceof Unauthorized) onError(e);
+      if (asked.current.get(k) !== n) return;
       setLists((x) => ({ ...x, [k]: { error: (e as Error).message } }));
     });
   }, [onError]);
@@ -314,7 +319,9 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
   }, [poll, active]);
 
   // Uploads files from the user's computer, three at a time, each streamed to the cloud.
-  const upload = async (target: Loc, chosen: LocalFile[]) => {
+  const upload = async (target: Loc, picked: LocalFile[]) => {
+    // Chrome on a Mac hands over names with the accents apart ("g" + breve): send them joined, as elsewhere.
+    const chosen = picked.map((f) => ({ ...f, rel: f.rel.normalize("NFC") }));
     // Listed the moment they are dropped: asking the cloud what fits can take a while.
     const listed = chosen.map((f): Upload => ({ id: nextID.current++, name: f.rel, conn: target.conn, folder: target.path, size: f.file.size, loaded: 0, state: "queued" }));
     setUploads((l) => [...l.filter((u) => u.state !== "done"), ...listed]);
@@ -358,6 +365,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     };
     await Promise.all([worker(), worker(), worker()]);
     refresh(target.conn);
+    setTimeout(() => refresh(target.conn), 4000); // some clouds list a new folder a moment late
   };
   const pickUpload = (target: Loc) => { upTarget.current = target; fileInput.current?.click(); };
   const onPicked = (list: FileList | null) => { const fs = pickedFiles(list); if (fs.length && upTarget.current) upload(upTarget.current, fs); };
