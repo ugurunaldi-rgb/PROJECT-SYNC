@@ -257,8 +257,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const sizes = useSizes(from.conn, (f.entries ?? []).filter((e) => e.dir && e.size <= 0).map((e) => e.path));
   const sizeOf = (e: Entry) => (e.dir && e.size <= 0 ? sizes.text(e.path, fmtBytes) : e.size > 0 ? fmtBytes(e.size) : "");
   const [sharing, setSharing] = useState<Entry | null>(null);
-  const [pool, setPool] = useState(false); // several clouds used as one space
-  useEffect(() => { SecureStore.getItemAsync("pool").then((v) => setPool(v === "1")); }, []);
+  const [pool, setPool] = useState<string[] | null>(null); // the clouds ticked to work as one space (null = off)
+  useEffect(() => { SecureStore.getItemAsync("pool").then((v) => { try { const x = JSON.parse(v || "null"); setPool(Array.isArray(x) ? x : null); } catch { setPool(null); } }); }, []);
   const [pairs, setPairs] = useState<Pair[]>([]);
   const loadPairs = useCallback(() => api.pairs().then(setPairs, () => undefined), []);
   useEffect(() => { loadPairs(); }, [loadPairs]);
@@ -444,8 +444,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // Several clouds as one space: each file or folder goes whole to the cloud
   // with the most room left.
   const poolable = (conns ?? []).filter((c) => c.access !== "read" && (spaces.spaces[c.name]?.total ?? 0) > 0);
-  const members = poolable.filter((c) => c.name !== from.conn);
-  const keepPool = (v: boolean) => { setPool(v); SecureStore.setItemAsync("pool", v ? "1" : "").catch(onError); };
+  const members = pool ? poolable.filter((c) => pool.includes(c.name) && c.name !== from.conn) : [];
+  const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
+  const keepPool = (v: string[] | null) => { setPool(v); SecureStore.setItemAsync("pool", v ? JSON.stringify(v) : "").catch(onError); };
   const sendPooled = async () => {
     if (!take()) return;
     try {
@@ -705,7 +706,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       />
       {operate && count > 0 && (
         <View style={st.seam} pointerEvents="box-none">
-          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={syncing ? (count === 1 ? tx("Sync {0}", [picked[0].name]) : tx("Sync {0} items", [count])) : moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (syncing ? syncNow() : moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? members.length === 0 || twins : !ready} busy={starting} />
+          <Button lines={count > 1 ? 2 : 1} ellipsize={count > 1 ? "tail" : "middle"} busyTitle={tx("Started, checking…")} style={st.move} title={syncing ? (count === 1 ? tx("Sync {0}", [picked[0].name]) : tx("Sync {0} items", [count])) : moving ? (count === 1 ? tx("Move {0}", [picked[0].name]) : tx("Move {0} items", [count])) : (count === 1 ? tx("Copy {0}", [picked[0].name]) : tx("Copy {0} items", [count])) + (also ? tx(" to both") : "")} onPress={() => (syncing ? syncNow() : moving ? moveAway() : pool ? sendPooled() : ask())} disabled={pool ? !pooled || members.length === 0 || twins : !ready} busy={starting} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear the selection")} onPress={() => setTicked(new Map())} style={st.clear}><Text style={st.clearMark}>✕</Text></Pressable>
         </View>
       )}
@@ -751,7 +752,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </View>
           )}
           {options && folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
-          {!also && (pool || (options && poolable.length >= 2)) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pool }} hitSlop={8} onPress={() => keepPool(!pool)}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pool ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
+          {!also && (pool || (options && poolable.length >= 2)) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!pool }} hitSlop={8} onPress={() => keepPool(pool ? null : [])}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pooled ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
+          {!also && pool && (
+            <View style={[ui.row, { gap: 14, flexWrap: "wrap" }]}>
+              {poolable.map((c) => <Pressable key={c.name} accessibilityRole="checkbox" accessibilityState={{ checked: pool.includes(c.name) }} hitSlop={8} onPress={() => keepPool(pool.includes(c.name) ? pool.filter((n) => n !== c.name) : [...pool, c.name])}><Text style={st.small}>{(pool.includes(c.name) ? "☑ " : "☐ ") + c.name}</Text></Pressable>)}
+              {!pooled && <Text style={st.small}>{tx("Tick at least two clouds.")}</Text>}
+            </View>
+          )}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </ScrollView>
         </View>
