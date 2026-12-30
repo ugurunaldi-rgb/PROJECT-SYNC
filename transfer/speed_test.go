@@ -306,6 +306,7 @@ func (b *busyStat) Stat(ctx context.Context, key string) (provider.Object, error
 func TestWaitsOutARateLimitBeforeTheUpload(t *testing.T) {
 	for _, conflict := range []string{"", "skip", "overwrite"} {
 		m, c, _ := setup()
+		m.speed = 1000 // the pauses, shortened
 		put(t, c["a"], "x.txt", "x")
 		c["b"] = &busyStat{Provider: c["b"]}
 		st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Conflict: conflict, Items: []Item{{Path: "x.txt"}}}, "u")
