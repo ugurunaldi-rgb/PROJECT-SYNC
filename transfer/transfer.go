@@ -496,6 +496,7 @@ func (m *Manager) Cancel(id string) bool {
 type file struct {
 	src     provider.Provider
 	srcKey  string
+	id      string // the source's own, where two files can have one path
 	dstKey  string
 	size    int64
 	display string
@@ -667,23 +668,13 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 			if o.IsDir || sub == "" || strings.HasPrefix(sub, ".cloudsync/") {
 				continue
 			}
-			files = append(files, file{src: src, srcKey: o.Path, dstKey: target + "/" + sub, size: o.Size,
+			files = append(files, file{src: src, srcKey: o.Path, id: o.ID, dstKey: target + "/" + sub, size: o.Size,
 				display: strings.Trim(it.Path, "/") + "/" + sub})
 		}
 	}
 	files = taken(dst, files)
 	sort.Slice(files, func(a, b int) bool { return files[a].display < files[b].display })
-	// Some clouds (Google Drive) hold two files of one name, but only one can be
-	// read by it: copying "both" would put one over the other.
-	seen := map[string]bool{}
-	files = slices.DeleteFunc(files, func(f file) bool {
-		twice := seen[f.display]
-		seen[f.display] = true
-		if twice {
-			j.fail(f.display, errors.New("two files have the same name in the source folder, so one was not copied; rename one and copy again"))
-		}
-		return twice
-	})
+	files = m.apart(j, files)
 	var total int64
 	for _, f := range files {
 		if f.size > 0 {
@@ -692,6 +683,43 @@ func (m *Manager) plan(ctx context.Context, j *job, dst provider.Provider, dstRe
 	}
 	j.update(func(s *Status) { s.Files, s.Bytes = int64(len(files)), total })
 	return files, nil
+}
+
+// apart gives each of two files that would land on one name a name of its own,
+// "name (2).ext". Google Drive holds such twins, and many clouds take no notice
+// of capitals.
+func (m *Manager) apart(j *job, files []file) []file {
+	sort.SliceStable(files, func(a, b int) bool {
+		return files[a].display < files[b].display || files[a].display == files[b].display && files[a].id < files[b].id
+	})
+	same := map[string]int{} // how many are read by one path
+	for _, f := range files {
+		same[f.srcKey]++
+	}
+	used := map[string]bool{}
+	out := files[:0]
+	for _, f := range files {
+		if same[f.srcKey] > 1 { // by path both would read the same one
+			by, ok := f.src.(interface{ ByID(path, id string) string })
+			if !ok || f.id == "" {
+				if !used[strings.ToLower(f.dstKey)] {
+					used[strings.ToLower(f.dstKey)] = true
+					out = append(out, f)
+				} else {
+					j.fail(f.display, errors.New("two files have the same name in the source folder, so one was not copied; rename one and copy again"))
+				}
+				continue
+			}
+			f.srcKey = by.ByID(f.srcKey, f.id)
+		}
+		key, shown := f.dstKey, f.display
+		for n := 2; used[strings.ToLower(f.dstKey)]; n++ {
+			f.dstKey, f.display = numbered(key, n), numbered(shown, n)
+		}
+		used[strings.ToLower(f.dstKey)] = true
+		out = append(out, f)
+	}
+	return out
 }
 
 // takeBefore reports whether a file found at the destination is one that this
@@ -1027,6 +1055,12 @@ func FreeKey(ctx context.Context, dst provider.Provider, key string, size int64)
 
 // taken drops the files whose names dst never accepts (system caches such as
 // Thumbs.db): they are not copied, and a move leaves them where they are.
+// numbered is "name (n).ext".
+func numbered(key string, n int) string {
+	ext := path.Ext(key)
+	return fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(key, ext), n, ext)
+}
+
 func taken(dst provider.Provider, files []file) []file {
 	no, ok := dst.(interface{ Refuses(name string) bool })
 	if !ok {

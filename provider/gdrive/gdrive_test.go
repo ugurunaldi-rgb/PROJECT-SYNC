@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/api/drive/v3"
+
 	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
@@ -44,6 +46,35 @@ func TestResumableUploadAndIfMatch(t *testing.T) {
 	}
 	if _, err := s.Put(ctx, "a/b/big", strings.NewReader("x"), provider.PutMeta{Size: 1, IfMatch: "999"}); !errors.Is(err, provider.ErrConflict) {
 		t.Fatalf("stale IfMatch err = %v", err)
+	}
+}
+
+// Drive holds two files of one name in one folder; each is read by its id.
+func TestSameNameReadByID(t *testing.T) {
+	ctx := context.Background()
+	_, svc := drivefake.New(t)
+	for _, body := range []string{"one", "two"} {
+		if _, err := svc.Files.Create(&drive.File{Name: "x.bin", Parents: []string{"root"}}).Media(strings.NewReader(body)).Do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := gdrive.New(svc, "root", "")
+	objs, err := provider.ListAll(ctx, s, "")
+	if err != nil || len(objs) != 2 {
+		t.Fatalf("list = %+v, %v", objs, err)
+	}
+	seen := map[string]bool{}
+	for _, o := range objs {
+		rc, _, err := s.Get(ctx, s.ByID(o.Path, o.ID), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		seen[string(b)] = true
+	}
+	if !seen["one"] || !seen["two"] {
+		t.Fatalf("read %v", seen)
 	}
 }
 

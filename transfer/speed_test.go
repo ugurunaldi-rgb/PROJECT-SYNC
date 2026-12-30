@@ -247,26 +247,44 @@ func TestManyTransfersAtOnce(t *testing.T) {
 	}
 }
 
-// twice lists every file two times, as a Drive folder with two files of one
-// name does; only one of them can be read by that name.
-type twice struct{ provider.Provider }
+// twins holds a second file under the name d/x.bin, as Google Drive can: by
+// name only the first is read, the second only by its id.
+type twins struct{ provider.Provider }
 
-func (p twice) List(ctx context.Context, path, cursor string) (provider.Page, error) {
+func (p twins) List(ctx context.Context, path, cursor string) (provider.Page, error) {
 	page, err := p.Provider.List(ctx, path, cursor)
-	page.Objects = append(page.Objects, page.Objects...)
+	for i := range page.Objects {
+		page.Objects[i].ID = "1"
+	}
+	for _, o := range page.Objects {
+		o.ID, o.Size = "2", 6
+		page.Objects = append(page.Objects, o)
+	}
 	return page, err
 }
 
-func TestTwoFilesOfOneNameAreReportedNotOverwritten(t *testing.T) {
+func (p twins) ByID(path, id string) string { return path + "\x00" + id }
+
+func (p twins) Get(ctx context.Context, key string, rng *provider.Range) (io.ReadCloser, provider.Object, error) {
+	name, id, _ := strings.Cut(key, "\x00")
+	if id == "2" {
+		return io.NopCloser(strings.NewReader("second")), provider.Object{Path: name, Size: 6}, nil
+	}
+	return p.Provider.Get(ctx, name, rng)
+}
+
+func TestTwoFilesOfOneNameBothArrive(t *testing.T) {
 	m, c, _ := setup()
-	put(t, c["a"], "d/x.bin", "x")
-	c["a"] = twice{c["a"]}
+	put(t, c["a"], "d/x.bin", "first")
+	c["a"] = twins{c["a"]}
 	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "d", Dir: true}}}, "u")
 	if err != nil {
 		t.Fatal(err)
 	}
-	st = wait(t, m, st.ID)
-	if st.State != Partial || st.FilesDone != 1 || len(st.Errors) != 1 || !strings.Contains(st.Errors[0], "same name") {
+	if st = wait(t, m, st.ID); st.State != Done || st.FilesDone != 2 {
 		t.Fatalf("status = %+v", st)
+	}
+	if a, b := read(t, c["b"], "to/d/x.bin"), read(t, c["b"], "to/d/x (2).bin"); a != "first" || b != "second" {
+		t.Fatalf("got %q and %q", a, b)
 	}
 }

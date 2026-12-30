@@ -200,6 +200,10 @@ func (s *Store) forget(full string) {
 }
 
 func (s *Store) lookup(ctx context.Context, p string) (*drive.File, error) {
+	if _, id, ok := strings.Cut(p, "\x00"); ok {
+		f, err := s.svc.Files.Get(id).Context(ctx).SupportsAllDrives(true).Fields(googleapi.Field(fileFields)).Do()
+		return f, mapErr(err)
+	}
 	full := s.full(p)
 	pid, err := s.folderID(ctx, parent(full), false)
 	if err != nil {
@@ -216,6 +220,10 @@ func (s *Store) lookup(ctx context.Context, p string) (*drive.File, error) {
 	}
 	return f, err
 }
+
+// ByID is a path that names one file among several of the same name, which
+// Drive allows in a folder.
+func (s *Store) ByID(p, id string) string { return p + "\x00" + id }
 
 // native finds the native document whose export is named name ("Plan.docx" -> Doc "Plan").
 func (s *Store) native(ctx context.Context, pid, name string) *drive.File {
