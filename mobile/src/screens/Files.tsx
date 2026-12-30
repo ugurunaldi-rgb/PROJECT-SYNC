@@ -738,7 +738,12 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               {([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setEvery(v)} />)}
             </View>
           )}
-          {count > 0 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>}
+          {count > 0 && (
+            <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>
+              {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
+            </View>
+          )}
           {also ? (
             <View style={ui.row}>
               <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setChoosing("also")}><Text style={st.small} numberOfLines={1}>{tx("Also to {0}", [[also.conn, ...also.path.split("/")].filter(Boolean).join(" › ")])}</Text></Pressable>
@@ -748,7 +753,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {options && count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               {!syncing && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: mail }} hitSlop={8} onPress={() => setMail(!mail)}><Text style={st.small}>{tx("{0} Email me when it is done", [mail ? "☑" : "☐"])}</Text></Pressable>}
-              {cur?.trash && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
           {options && folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
