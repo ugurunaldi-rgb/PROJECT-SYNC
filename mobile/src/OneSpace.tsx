@@ -3,16 +3,33 @@ import { Pressable, Text, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { api, fmtBytes, type Connection, type Entry } from "./api";
 import { tx } from "./i18n";
+import { readPools } from "./pool";
 import { Button, Card, colors, H2, Muted } from "./ui";
 
-// The clouds ticked on the Files screen to work as one space, shown as one
-// cloud until split apart: their room added up and their files in one list.
-export default function OneSpace({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
-  const [pool, setPool] = useState<string[]>([]);
+// The spaces joined on the Files screen: each shown as one cloud until split
+// apart, its clouds' room added up and their files in one list.
+// They are kept with the account, so the site shows the same ones. What this
+// phone saved on its own before is handed over once.
+export async function loadPools(): Promise<string[][]> {
+  const { spaces } = await api.spaces();
+  if (spaces) return spaces;
+  const own = readPools(await SecureStore.getItemAsync("pools"), await SecureStore.getItemAsync("pool"));
+  if (own.length) await api.setSpaces(own);
+  return own;
+}
+export const savePools = (v: string[][]) => api.setSpaces(v);
+
+// OneSpaces is one card for each joined space.
+export default function OneSpaces({ conns, onError }: { conns: Connection[]; onError: (e: unknown) => void }) {
+  const [pools, setPools] = useState<string[][]>([]);
+  useEffect(() => { loadPools().then(setPools, onError); }, []);
+  return <>{pools.map((p) => <OneSpace key={p.join("\n")} pool={p} conns={conns} onError={onError} onSplit={() => { const next = pools.filter((x) => x !== p); savePools(next).catch(onError); setPools(next); }} />)}</>;
+}
+
+export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; conns: Connection[]; onError: (e: unknown) => void; onSplit: () => void }) {
   const [path, setPath] = useState("");
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);
-  useEffect(() => { SecureStore.getItemAsync("pool").then((v) => { try { const x = JSON.parse(v || "null"); setPool(Array.isArray(x) ? x : []); } catch { setPool([]); } }); }, []);
   const members = conns.filter((c) => pool.includes(c.name));
   const key = members.length >= 2 ? members.map((c) => c.name).join("\n") : "";
 
@@ -40,7 +57,6 @@ export default function OneSpace({ conns, onError }: { conns: Connection[]; onEr
   }, [key, path]);
 
   if (!key) return null;
-  const split = () => { SecureStore.setItemAsync("pool", "").catch(onError); setPool([]); };
   return (
     <Card>
       <H2>{tx("One space")}</H2>
@@ -52,7 +68,7 @@ export default function OneSpace({ conns, onError }: { conns: Connection[]; onEr
           {!e.dir && <Muted style={{ fontSize: 12 }}>{e.conn} · {fmtBytes(e.size)}</Muted>}
         </Pressable>
       ))}
-      <Button kind="secondary" title={tx("Split apart")} onPress={split} />
+      <Button kind="secondary" title={tx("Split apart")} onPress={onSplit} />
     </Card>
   );
 }

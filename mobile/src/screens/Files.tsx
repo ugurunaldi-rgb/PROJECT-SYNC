@@ -22,7 +22,8 @@ import NewFolder from "../NewFolder";
 import Tools, { ShareSheet } from "../Tools";
 import Phone from "./Phone";
 import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
-import { planPool } from "../pool";
+import { planPool, toggleIn } from "../pool";
+import { loadPools, OneSpace, savePools } from "../OneSpace";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -257,10 +258,11 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const sizes = useSizes(from.conn, (f.entries ?? []).filter((e) => e.dir && e.size <= 0).map((e) => e.path));
   const sizeOf = (e: Entry) => (e.dir && e.size <= 0 ? sizes.text(e.path, fmtBytes) : e.size > 0 ? fmtBytes(e.size) : "");
   const [sharing, setSharing] = useState<Entry | null>(null);
-  const [pool, setPool] = useState<string[] | null>(null); // the clouds ticked to work as one space (null = off)
-  const [poolAt, setPoolAt] = useState(true); // the destination is the combined cloud, not one of the clouds
-  const toPool = !!pool && pool.length >= 2 && poolAt;
-  useEffect(() => { SecureStore.getItemAsync("pool").then((v) => { try { const x = JSON.parse(v || "null"); setPool(Array.isArray(x) ? x : null); } catch { setPool(null); } }); }, []);
+  const [pools, setPools] = useState<string[][]>([]); // the spaces joined from ticked clouds (none = off)
+  const [poolAt, setPoolAt] = useState(0); // which joined space is the destination (-1 = a single cloud)
+  const pool = pools[poolAt];
+  const toPool = (pool?.length ?? 0) >= 2;
+  useEffect(() => { loadPools().then(setPools, () => undefined); }, []);
   const [pairs, setPairs] = useState<Pair[]>([]);
   const loadPairs = useCallback(() => api.pairs().then(setPairs, () => undefined), []);
   useEffect(() => { loadPairs(); }, [loadPairs]);
@@ -448,7 +450,8 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const poolable = (conns ?? []).filter((c) => c.access !== "read" && (spaces.spaces[c.name]?.total ?? 0) > 0);
   const members = pool ? poolable.filter((c) => pool.includes(c.name) && c.name !== from.conn) : [];
   const pooled = !!pool && poolable.filter((c) => pool.includes(c.name)).length >= 2;
-  const keepPool = (v: string[] | null) => { setPool(v); SecureStore.setItemAsync("pool", v ? JSON.stringify(v) : "").catch(onError); };
+  const keepPools = (v: string[][]) => { setPools(v); savePools(v).catch(onError); };
+  const unjoined = poolable.filter((c) => !pools.some((p) => p.includes(c.name)));
   const sendPooled = async () => {
     if (!take()) return;
     try {
@@ -720,10 +723,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         <View ref={drop} collapsable={false} style={[st.targetBox, { maxHeight: tall * 0.36 }, over && st.over]}>
         <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
           <Text style={st.sideLabel}>{tx("To here")}</Text>
-          {!!pool && pool.length >= 2 && (
-            <Pressable accessibilityRole="radio" accessibilityState={{ checked: toPool }} hitSlop={6} onPress={() => setPoolAt(!toPool)}><Text style={st.toName} numberOfLines={2}>{(toPool ? "◉ " : "○ ") + pool.join(" + ")}</Text></Pressable>
-          )}
-          {toPool ? null : to ? (
+          {pools.map((p, i) => p.length >= 2 && (
+            <Pressable key={i} accessibilityRole="radio" accessibilityState={{ checked: i === poolAt }} hitSlop={6} onPress={() => setPoolAt(i === poolAt ? -1 : i)}><Text style={st.toName} numberOfLines={2}>{(i === poolAt ? "◉ " : "○ ") + p.join(" + ")}</Text></Pressable>
+          ))}
+          {toPool ? <OneSpace key={pool!.join("\n")} pool={pool!} conns={conns} onError={onError} onSplit={() => { keepPools(pools.filter((_, i) => i !== poolAt)); setPoolAt(0); }} /> : to ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("To {0}, {1}. Change", [to.conn, to.path || tx("Home")])} onPress={() => setChoosing("to")} style={({ pressed }) => [ui.row, pressed && ui.pressed]}>
               <Tile conn={dst} size={44} />
               <View style={{ flex: 1 }}>
@@ -763,13 +766,14 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
             </View>
           )}
           {options && folder !== null && ready && !also && !syncing && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!backup?.enabled }} hitSlop={8} onPress={toggleBackup}><Text style={st.small}>{backup?.enabled ? "☑ " + tx("Automatic backup: on, every night") : "☐ " + tx("Automatic backup: off")}</Text></Pressable>}
-          {!also && (pool || (options && poolable.length >= 2)) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !!pool }} hitSlop={8} onPress={() => keepPool(pool ? null : [])}><Text style={st.small}>{(pool ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pooled ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
-          {!also && pool && (
-            <View style={[ui.row, { gap: 14, flexWrap: "wrap" }]}>
-              {poolable.map((c) => <Pressable key={c.name} accessibilityRole="checkbox" accessibilityState={{ checked: pool.includes(c.name) }} hitSlop={8} onPress={() => keepPool(pool.includes(c.name) ? pool.filter((n) => n !== c.name) : [...pool, c.name])}><Text style={st.small}>{(pool.includes(c.name) ? "☑ " : "☐ ") + c.name}</Text></Pressable>)}
-              {!pooled && <Text style={st.small}>{tx("Tick at least two clouds.")}</Text>}
+          {!also && (pools.length > 0 || poolable.length >= 2) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: pools.length > 0 }} hitSlop={8} onPress={() => { keepPools(pools.length ? pools.filter((p) => p.length >= 2) : [[]]); setPoolAt(0); }}><Text style={st.small}>{(pools.length ? "☑ " : "☐ ") + tx("Use my clouds as one space")}{pooled ? "  ·  " + tx("{0} free to receive", [fmtBytes(members.reduce((n, c) => n + spaces.spaces[c.name]!.total - spaces.spaces[c.name]!.used, 0))]) : ""}</Text></Pressable>}
+          {!also && pools.map((p, i) => (
+            <View key={i} style={[ui.row, { gap: 14, flexWrap: "wrap" }]}>
+              {poolable.filter((c) => p.includes(c.name) || unjoined.includes(c)).map((c) => <Pressable key={c.name} accessibilityRole="checkbox" accessibilityState={{ checked: p.includes(c.name) }} hitSlop={8} onPress={() => { setPoolAt(i); keepPools(toggleIn(pools, i, c.name)); }}><Text style={st.small}>{(p.includes(c.name) ? "☑ " : "☐ ") + c.name}</Text></Pressable>)}
+              {p.length < 2 && <Text style={st.small}>{tx("Tick at least two clouds.")}</Text>}
             </View>
-          )}
+          ))}
+          {!also && pools.length > 0 && pools.every((p) => p.length >= 2) && unjoined.length >= 2 && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { setPoolAt(pools.length); keepPools([...pools, []]); }}><Text style={[st.small, st.under]}>{tx("Add another space")}</Text></Pressable>}
           {count > 0 && <PrivacyNote style={{ color: colors.ink }} />}
         </ScrollView>
         </View>

@@ -302,3 +302,6 @@ CREATE TABLE IF NOT EXISTS password_resets (
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL
 );
+
+-- Spaces joined from several clouds, as JSON; '' = never saved.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS spaces text NOT NULL DEFAULT '';
