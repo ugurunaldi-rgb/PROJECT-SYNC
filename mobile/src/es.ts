@@ -429,6 +429,8 @@ const es: Record<string, string> = {
   "Errors": "Errores",
   "No errors recorded.": "No hay errores registrados.",
   "No account yet? Create one on the {0} website": "¿No tiene cuenta? Créela en el sitio de {0}",
+  "Menu": "Menú",
+  "Options": "Opciones",
   "Open website": "Abrir en la web",
   "{0} used of {1}": "{0} usados de {1}",
   "{0} used": "{0} usados",

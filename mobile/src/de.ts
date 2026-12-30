@@ -428,6 +428,8 @@ const de: Record<string, string> = {
   "Errors": "Fehler",
   "No errors recorded.": "Keine Fehler aufgezeichnet.",
   "No account yet? Create one on the {0} website": "Noch kein Konto? Auf der Website von {0} anlegen",
+  "Menu": "Menü",
+  "Options": "Optionen",
   "Open website": "Auf der Website öffnen",
   "{0} used of {1}": "{0} von {1} belegt",
   "{0} used": "{0} belegt",
