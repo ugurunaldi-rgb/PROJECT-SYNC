@@ -318,3 +318,20 @@ func TestWaitsOutARateLimitBeforeTheUpload(t *testing.T) {
 		}
 	}
 }
+
+// A long copy of many files can be throttled for longer than a few minutes.
+func TestWaitsOutHalfAnHourOfRateLimits(t *testing.T) {
+	m, c, _ := setup()
+	m.speed = 1000
+	put(t, c["a"], "x.txt", "x")
+	l := &limitedPut{Provider: c["b"]}
+	l.left.Store(40)
+	c["b"] = l
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "x.txt"}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done {
+		t.Fatalf("status = %+v", st)
+	}
+}

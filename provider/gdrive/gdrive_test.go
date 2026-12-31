@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/option"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/drivefake"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
@@ -194,4 +199,49 @@ func TestGoogleDocsExported(t *testing.T) {
 	if objs, err := provider.ListAll(ctx, d2, ""); err != nil || len(objs) != 1 {
 		t.Fatalf("destination view = %+v, %v", objs, err)
 	}
+}
+
+// Files copied side by side into a folder that is not there yet must end up in
+// one folder: Drive allows two of one name.
+func TestParallelPutsMakeOneFolder(t *testing.T) {
+	ctx := context.Background()
+	fake, _ := drivefake.New(t)
+	// A real Drive takes a moment to answer: the looks of two files overlap.
+	svc, err := drive.NewService(ctx, option.WithEndpoint(fake.Endpoint()), option.WithHTTPClient(&http.Client{Transport: slow{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores := []*gdrive.Store{gdrive.New(svc, "root", ""), gdrive.New(svc, "root", "")}
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := stores[i%2].Put(ctx, fmt.Sprintf("a/b/f%d", i), strings.NewReader("x"), provider.PutMeta{Size: 1}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	var names []string
+	err = svc.Files.List().Q("mimeType = 'application/vnd.google-apps.folder' and trashed = false").
+		Pages(ctx, func(l *drive.FileList) error {
+			for _, f := range l.Files {
+				names = append(names, f.Name)
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 {
+		t.Fatalf("folders = %q, want a and b once each", names)
+	}
+}
+
+type slow struct{}
+
+func (slow) RoundTrip(r *http.Request) (*http.Response, error) {
+	time.Sleep(20 * time.Millisecond)
+	return http.DefaultTransport.RoundTrip(r)
 }
