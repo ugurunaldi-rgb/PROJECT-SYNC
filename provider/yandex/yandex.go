@@ -251,9 +251,53 @@ func (f *fsys) Rename(ctx context.Context, from, to string) error {
 	return f.call(ctx, http.MethodPost, "/resources/move", q, nil)
 }
 
-// Remove puts p in the disk's bin.
+// Remove puts p in the disk's bin. A folder with files is moved there in the
+// background: it is not reported done before it is, or it would still be
+// listed and be removed a second time.
 func (f *fsys) Remove(ctx context.Context, p string) error {
-	return f.call(ctx, http.MethodDelete, "/resources", at(p), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, f.api+"/resources?"+at(p).Encode(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := f.send(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	var op struct {
+		Href string `json:"href"`
+	}
+	if res.StatusCode != http.StatusAccepted || json.NewDecoder(res.Body).Decode(&op) != nil || !strings.HasPrefix(op.Href, f.api) {
+		return nil
+	}
+	return f.wait(ctx, op.Href)
+}
+
+// poll is how often an operation is asked about; after two minutes of them it
+// is left to finish by itself.
+var poll = time.Second
+
+func (f *fsys) wait(ctx context.Context, href string) error {
+	for i := 0; i < 120; i++ {
+		var o struct {
+			Status string `json:"status"`
+		}
+		if err := f.call(ctx, http.MethodGet, strings.TrimPrefix(href, f.api), nil, &o); err != nil {
+			return err
+		}
+		switch o.Status {
+		case "success":
+			return nil
+		case "failed":
+			return fmt.Errorf("%w: yandex could not remove it", provider.ErrRetryable)
+		}
+		select {
+		case <-time.After(poll):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // RemoveAll puts a folder, with what is in it, in the disk's bin.

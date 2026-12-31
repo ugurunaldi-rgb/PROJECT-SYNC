@@ -3,6 +3,11 @@ import { tx } from "./i18n";
 export function plain(m: string) {
   const big = /^(?:(.*): )?larger than this cloud accepts for one file \((.+)\)/.exec(m);
   if (big) return (big[1] ? big[1] + ": " : "") + tx("Larger than this cloud accepts for one file ({0}).", [big[2]]);
+  if (/not enough space in this cloud/i.test(m)) return tx("There is not enough space in this cloud.");
+  if (/cloud could not do this/i.test(m)) return tx("The cloud could not do this. Try again.");
+  if (/cloud no longer has this/i.test(m)) return tx("The file is no longer there. Pull down to refresh.");
+  if (/cloud refused access/i.test(m)) return tx("The sign-in to this cloud has ended. Open Clouds and tap Reconnect.");
+  if (/cloud did not answer/i.test(m)) return tx("The cloud did not answer. Try again in a moment.");
   if (/invalid_grant|unauthorized_client|token[^.]*expired|expired[^.]*token/i.test(m)) return tx("The sign-in to this cloud has ended. Open Clouds and tap Reconnect.");
   if (/dial tcp|i\/o timeout|deadline exceeded|connection (reset|refused)|EOF|retryable|\bHTTP 5\d\d\b|Get "http|Post "http|Put "http/i.test(m)) return tx("The cloud did not answer. Try again in a moment.");
   if (/sign-in failed/i.test(m)) return tx("The sign-in to this cloud did not work. Open Clouds and tap Reconnect.");

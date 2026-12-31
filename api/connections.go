@@ -10,6 +10,7 @@ import (
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -41,7 +42,7 @@ func view(c pgstate.Connection, usedBy []string) Connection {
 	}
 	return Connection{Name: c.Name, Kind: c.Kind, Meta: c.Meta, CreatedBy: c.CreatedBy,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, UsedBy: usedBy,
-		Health: c.Health, HealthError: c.HealthError, HealthAt: c.HealthAt}
+		Health: c.Health, HealthError: provider.Plain(c.HealthError), HealthAt: c.HealthAt}
 }
 
 func (s *Server) conns(w http.ResponseWriter) bool {

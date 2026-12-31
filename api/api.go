@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -45,6 +46,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/auth"
 	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/jobs"
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/schedule"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/syncer"
@@ -142,7 +144,7 @@ func fromConfig(c pgstate.PairConfig, names map[int64]string) Pair {
 	}
 	return Pair{SrcConnection: src, DstConnection: dst, Name: c.Name, Source: c.Src, Destination: c.Dst, SrcEndpoint: c.SrcEndpoint, DstEndpoint: c.DstEndpoint,
 		DeleteMissing: c.Delete, MaxDelete: c.MaxDelete, EverySeconds: int(c.Interval / time.Second), Enabled: c.Enabled,
-		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: c.LastError, Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
+		LastSyncedAt: c.LastSynced, LastStatus: c.LastStatus, LastError: provider.Plain(c.LastError), Mode: c.Mode, ConflictPolicy: c.ConflictPolicy,
 		EncryptionKey: key, EncryptedSide: side, Cron: c.Cron, NextRunAt: c.NextRun, Only: c.Only, Progress: c.Progress}
 }
 
@@ -252,7 +254,11 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+	said := provider.Plain(msg)
+	if said != msg {
+		log.Printf("cloud answer (%d): %s", code, msg)
+	}
+	writeJSON(w, code, map[string]string{"error": said})
 }
 
 // Handler returns the HTTP handler with all routes.

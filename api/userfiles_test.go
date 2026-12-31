@@ -55,12 +55,6 @@ func TestDeleteAndNewFolder(t *testing.T) {
 	if code := del(bucket, "files/a.txt"); code != 400 {
 		t.Fatalf("delete without a recycle bin: %d", code)
 	}
-	if code := del(drive, "Belgeler/a.txt", "Belgeler/missing.txt"); code != 404 {
-		t.Fatalf("one missing: %d", code)
-	}
-	if _, err := pr.Stat(ctx, rel); err != nil {
-		t.Fatalf("removed although the request was refused: %v", err)
-	}
 	if code := del(drive, "Belgeler"); code != 404 {
 		t.Fatalf("a folder: %d", code)
 	}
@@ -69,6 +63,13 @@ func TestDeleteAndNewFolder(t *testing.T) {
 	}
 	if _, err := pr.Stat(ctx, rel); err == nil {
 		t.Fatal("still there")
+	}
+	// what is already gone counts as deleted, and does not keep the rest
+	if code := del(drive, "Belgeler/a.txt", "Belgeler/missing.txt"); code != 200 {
+		t.Fatalf("already gone: %d", code)
+	}
+	if code, _ := call(t, srv, "POST", "/api/v1/files/delete", token, map[string]any{"connection": drive, "folders": []string{"Belgeler/no-such-folder"}}); code != 200 {
+		t.Fatalf("folder already gone: %d", code)
 	}
 	// folders go to the recycle bin with what is in them
 	in, inRel, err := testConns.OpenAt(ctx, drive, "Belgeler/Eski/b.txt")
