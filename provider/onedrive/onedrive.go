@@ -4,6 +4,7 @@ package onedrive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -447,14 +448,25 @@ const chunkTries = 5
 
 // putChunk sends one piece, again if the connection drops.
 func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int64) (resp *http.Response, err error) {
+	var first error // the dropped connection: what follows from it is not final
 	for a := 1; ; a++ {
 		// The upload URL is pre-authenticated: Graph rejects an Authorization header here.
 		resp, err = s.do(ctx, http.MethodPut, u, bytes.NewReader(b), int64(len(b)),
 			map[string]string{"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(len(b))-1, size)}, false)
 		var rl *provider.RateLimitedError // waited for by the caller, for every file
-		if err == nil || a >= chunkTries || errors.As(err, &rl) || !errors.Is(err, provider.ErrRetryable) {
+		if err == nil || errors.As(err, &rl) {
 			return resp, err
 		}
+		if !errors.Is(err, provider.ErrRetryable) {
+			if first != nil && ctx.Err() == nil {
+				return nil, first // the piece did arrive, or the session is gone: send the file again
+			}
+			return nil, err
+		}
+		if a >= chunkTries {
+			return nil, err
+		}
+		first = cmp.Or(first, err)
 		select {
 		case <-time.After(time.Duration(a) * s.RetryPause):
 		case <-ctx.Done():
@@ -467,8 +479,14 @@ func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int6
 		if r, serr := s.do(ctx, http.MethodGet, u, nil, -1, nil, false); serr == nil {
 			serr = json.NewDecoder(r.Body).Decode(&st)
 			r.Body.Close()
-			if serr == nil && len(st.Next) > 0 && !strings.HasPrefix(st.Next[0], fmt.Sprintf("%d-", off)) {
-				return nil, err // the session moved on: start the file again
+			if serr == nil && len(st.Next) > 0 {
+				end := off + int64(len(b))
+				if end < size && strings.HasPrefix(st.Next[0], fmt.Sprintf("%d-", end)) {
+					return &http.Response{Body: http.NoBody}, nil // it had arrived: go on
+				}
+				if !strings.HasPrefix(st.Next[0], fmt.Sprintf("%d-", off)) {
+					return nil, err // the session moved on: start the file again
+				}
 			}
 		}
 	}

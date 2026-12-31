@@ -71,6 +71,8 @@ func (s *Server) view(n *node) map[string]any {
 	if n.typ == "file" {
 		sum := sha1.Sum(n.data)
 		v["size"], v["sha1"] = len(n.data), hex.EncodeToString(sum[:])
+	} else if n.id != "0" { // the root's size is left out: nothing relies on it
+		v["size"] = s.size(n.id)
 	}
 	return v
 }
@@ -178,8 +180,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case !upload && key == "GET users _":
 		// space_used stays 0, as Box has been seen to answer
 		reply(w, 200, map[string]any{"login": "fake@box.test", "space_amount": 1 << 30, "space_used": 0})
-	case !upload && key == "GET folders _":
-		reply(w, 200, map[string]any{"size": s.size(seg[1])})
 	case !upload && key == "GET folders _ items":
 		if f := s.nodes[seg[1]]; f == nil || f.typ != "folder" {
 			fail(w, 404, "not_found")

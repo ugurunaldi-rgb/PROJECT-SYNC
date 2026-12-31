@@ -158,3 +158,50 @@ func TestUploadSessionGoesOnAfterADroppedPiece(t *testing.T) {
 		t.Fatal("content mismatch")
 	}
 }
+
+// lost delivers the n-th piece and then drops its answer; deaf also drops the
+// question of what has arrived.
+type lost struct {
+	n, seen int
+	deaf    bool
+}
+
+func (l *lost) RoundTrip(r *http.Request) (*http.Response, error) {
+	chunk := strings.HasPrefix(r.URL.Path, "/upload/")
+	if chunk && r.Method == http.MethodGet && l.deaf {
+		return nil, errors.New("connection reset")
+	}
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if chunk && r.Method == http.MethodPut {
+		if l.seen++; l.seen == l.n && err == nil {
+			resp.Body.Close()
+			return nil, errors.New("connection reset")
+		}
+	}
+	return resp, err
+}
+
+// A piece that arrived although its answer did not is never a final failure.
+func TestUploadSessionWithALostAnswer(t *testing.T) {
+	body := bytes.Repeat([]byte("0123456789"), 200_000) // 4 pieces of 640 KiB
+	for _, c := range []struct {
+		name  string
+		cut   lost
+		again bool // the file may have to be sent again, but must be retryable
+	}{
+		{name: "middle", cut: lost{n: 2}},
+		{name: "middle, deaf", cut: lost{n: 2, deaf: true}, again: true},
+		{name: "last", cut: lost{n: 4}, again: true},
+	} {
+		srv := graphfake.New(t)
+		s := onedrive.New(&http.Client{Transport: &c.cut}, srv.URL, "", tok)
+		s.SimpleUploadLimit, s.ChunkSize, s.RetryPause = 1<<10, 320<<10, time.Millisecond
+		_, err := s.Put(context.Background(), "big.bin", bytes.NewReader(body), provider.PutMeta{Size: int64(len(body))})
+		if c.again && errors.Is(err, provider.ErrRetryable) {
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v (retryable %v)", c.name, err, errors.Is(err, provider.ErrRetryable))
+		}
+	}
+}
