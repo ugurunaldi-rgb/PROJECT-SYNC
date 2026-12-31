@@ -302,9 +302,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   });
   const running = transfers.filter((t) => !t.finished);
   const active = running.length > 0;
+  // As on the website: idle too, for a copy started elsewhere whose live word is lost.
   useEffect(() => {
-    if (!active) return;
-    const id = setInterval(poll, 1500);
+    const id = setInterval(poll, active ? 1500 : 10000);
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setTicked(new Map()), [from.conn]);
