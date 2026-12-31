@@ -104,7 +104,7 @@ export default function History({ site, onError }: { site?: { user: string; onUs
                   {site && (user ? null : x.by ? <button type="button" className="link" onClick={() => site.onUser(x.by!)}>{x.by}</button> : <span className="muted">{t("server")}</span>)}
                   {x.errors?.length ? <details className="error small"><summary>{x.errors.length} {x.errors.length === 1 ? t("error") : t("errors")}</summary><ul>{x.errors.map((e) => <li key={e}>{tServer(e)}</li>)}</ul></details> : null}
                 </div>
-                <span className="log-size">{formatBytes(x.bytes_done)}{x.files > 1 && <small>{t("{n} files", { n: x.files_done.toLocaleString(locale()) })}</small>}</span>
+                <span className="log-size">{x.files_done === 0 && x.skipped > 0 ? t("Already there") : formatBytes(x.bytes_done)}{x.files > 1 && <small>{t("{n} files", { n: (x.files_done + x.skipped).toLocaleString(locale()) })}</small>}</span>
                 <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span>
               </li>
             );

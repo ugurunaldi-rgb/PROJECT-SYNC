@@ -877,6 +877,7 @@ export default {
   "The cloud refused access. Connect this cloud again.": "Bulut erişime izin vermedi. Bu bulutu yeniden bağlayın.",
   "The cloud did not answer. Try again in a moment.": "Bulut yanıt vermedi. Biraz sonra yeniden deneyin.",
   "The cloud could not do this. Try again.": "Bulut bu işlemi yapamadı. Yeniden deneyin.",
+  "Already there": "Zaten vardı",
   "Larger than this cloud accepts for one file ({limit}).": "Bu bulutun tek dosya sınırından ({limit}) büyük.", "OK: split and send. Cancel: send without splitting.": "Tamam: bölüp gönder. İptal: bölmeden gönder.",
   "{n} min {m} s": "{n} dk {m} sn",
   "{n} h {m} min": "{n} sa {m} dk",

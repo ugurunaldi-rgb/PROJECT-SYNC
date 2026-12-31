@@ -827,6 +827,7 @@ const de: Record<keyof typeof tr, string> = {
   "The cloud refused access. Connect this cloud again.": "Die Cloud hat den Zugriff verweigert. Verbinde sie neu.",
   "The cloud did not answer. Try again in a moment.": "Die Cloud hat nicht geantwortet. Versuche es gleich noch einmal.",
   "The cloud could not do this. Try again.": "Die Cloud konnte das nicht ausführen. Versuche es noch einmal.",
+  "Already there": "Schon vorhanden",
   "Larger than this cloud accepts for one file ({limit}).": "Größer, als diese Cloud pro Datei annimmt ({limit}).", "OK: split and send. Cancel: send without splitting.": "OK: teilen und senden. Abbrechen: ohne Teilen senden.",
   "{n} min {m} s": "{n} Min. {m} s",
   "{n} h {m} min": "{n} Std. {m} Min.",
