@@ -162,6 +162,10 @@ func (s *Store) child(ctx context.Context, parentID, name string, folder bool) (
 	return l.Files[0], nil
 }
 
+// making holds a lock per folder being made (parent id and name), for all
+// stores of this process: two transfers may fill one folder.
+var making sync.Map
+
 // folderID resolves (and with create, makes) the folder at full path.
 func (s *Store) folderID(ctx context.Context, full string, create bool) (string, error) {
 	s.mu.Lock()
@@ -175,6 +179,13 @@ func (s *Store) folderID(ctx context.Context, full string, create bool) (string,
 		return "", err
 	}
 	f, err := s.child(ctx, pid, path.Base(full), true)
+	if errors.Is(err, provider.ErrNotFound) && create {
+		// Drive takes two folders of one name: look again and make it in turn.
+		l, _ := making.LoadOrStore(pid+"/"+path.Base(full), new(sync.Mutex))
+		l.(*sync.Mutex).Lock()
+		defer l.(*sync.Mutex).Unlock()
+		f, err = s.child(ctx, pid, path.Base(full), true)
+	}
 	if errors.Is(err, provider.ErrNotFound) && create {
 		f, err = s.svc.Files.Create(&drive.File{Name: path.Base(full), MimeType: folderMime, Parents: []string{pid}}).
 			Context(ctx).SupportsAllDrives(true).Fields("id").Do()
