@@ -85,7 +85,9 @@ export function Target({ conns, at, onClose, onPick, onError }: { conns: Connect
 
 const names = (t: Transfer) => t.request.items.map((i) => i.path.split("/").pop()).join(", ");
 const percent = (t: Transfer) => (t.state === "done" ? 100 : t.bytes > 0 ? Math.min(100, (t.bytes_done / t.bytes) * 100) : t.files > 0 ? ((t.files_done + t.skipped) / t.files) * 100 : 0);
-const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]) + (transferSpeed(t) && "\n" + transferSpeed(t));
+// nothing was sent because every file was at the destination: "0 B" would read as a failure
+const sent = (t: Transfer) => (t.files_done === 0 && t.skipped > 0 ? tx("Already there") : fmtBytes(t.bytes_done));
+const amount = (t: Transfer) => tx("{0} of {1} files · {2}{3}", [t.files_done + t.skipped, t.files, fmtBytes(t.bytes_done), !t.finished && t.bytes > 0 ? ` / ${fmtBytes(t.bytes)}` : ""]) + (t.skipped > 0 ? " · " + tx("{0} already existed", [t.skipped]) : "") + (transferSpeed(t) && "\n" + transferSpeed(t));
 const lineColor: Record<Transfer["state"], string> = { listing: colors.green, copying: colors.green, done: colors.green, held: colors.warn, partial: colors.warn, failed: colors.err, canceled: colors.muted };
 const ended: Partial<Record<Transfer["state"], [string, string]>> = { held: ["not sent", "warn"], partial: ["partially done", "warn"], failed: ["failed", "error"], canceled: ["stopped", "none"] };
 
@@ -150,7 +152,7 @@ function Finished({ list, synced, conns, onContinue, onError }: { list: Transfer
         <View key={t.id} style={{ gap: 4 }}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open === t.id }} hitSlop={6} style={ui.row} onPress={() => setOpen(open === t.id ? "" : t.id)}>
             <Text style={st.finName} numberOfLines={1}>{names(t)}</Text>
-            {ended[t.state] ? <Badge text={tx(ended[t.state]![0])} tone={ended[t.state]![1]} /> : <Muted style={{ fontSize: 13 }}>{fmtBytes(t.bytes_done)}</Muted>}
+            {ended[t.state] ? <Badge text={tx(ended[t.state]![0])} tone={ended[t.state]![1]} /> : <Muted style={{ fontSize: 13 }}>{sent(t)}</Muted>}
           </Pressable>
           {open === t.id && (<>
           <Badge text={synced.has(t.id) ? "sync" : "manual"} />
@@ -302,9 +304,9 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   });
   const running = transfers.filter((t) => !t.finished);
   const active = running.length > 0;
+  // As on the website: idle too, for a copy started elsewhere whose live word is lost.
   useEffect(() => {
-    if (!active) return;
-    const id = setInterval(poll, 1500);
+    const id = setInterval(poll, active ? 1500 : 10000);
     return () => clearInterval(id);
   }, [active, poll]);
   useEffect(() => setTicked(new Map()), [from.conn]);

@@ -180,7 +180,7 @@ const (
 func (j *job) fail(key string, err error) {
 	j.update(func(s *Status) {
 		if len(s.Errors) < maxErrors {
-			s.Errors = append(s.Errors, key+": "+err.Error())
+			s.Errors = append(s.Errors, provider.Plain(key+": "+err.Error()))
 		}
 	})
 }
@@ -863,7 +863,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		j.claim.Add(moved - max(f.size, 0))
 	}()
-	attempts := 3
+	attempts := tries
 	cloud := j.st.Request.DstConn
 	for a := 1; ; a++ {
 		if serr := m.waitFor(ctx, cloud); serr != nil {
@@ -926,12 +926,13 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 		var rl *provider.RateLimitedError
 		if errors.As(err, &rl) {
-			attempts = 20 // the cloud only asks to slow down: about ten minutes of it
+			attempts = slowDowns
 		}
 		if err == nil || a >= attempts || ctx.Err() != nil || !errors.Is(err, provider.ErrRetryable) {
 			return false, err
 		}
-		wait := time.Duration(a) * 2 * time.Second
+		// longer each time, about three minutes in all before giving up
+		wait := min(time.Duration(1<<min(a, 6))*time.Second, time.Minute)
 		if rl != nil {
 			wait = max(min(wait, time.Minute), rl.RetryAfter)
 			m.holdOff(cloud, m.every(wait)) // every transfer into this cloud
@@ -943,6 +944,14 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		}
 	}
 }
+
+// tries is how often a file is sent before a passing fault (a dropped
+// connection, a server's error) is shown to the user.
+const tries = 8
+
+// slowDowns is how often one file is tried while its cloud only asks to slow
+// down: with waits of up to a minute, about three quarters of an hour.
+const slowDowns = 60
 
 // patient asks a cloud what it has, again for as long as it says to slow down:
 // Yandex does so for these questions too, not only for uploads.
@@ -959,7 +968,7 @@ func (w patient) Stat(ctx context.Context, key string) (o provider.Object, err e
 		}
 		o, err = w.p.Stat(ctx, key)
 		var rl *provider.RateLimitedError
-		if !errors.As(err, &rl) || a >= 20 {
+		if !errors.As(err, &rl) || a >= slowDowns {
 			return o, err
 		}
 		w.m.holdOff(w.cloud, w.m.every(max(min(time.Duration(a)*2*time.Second, time.Minute), rl.RetryAfter)))

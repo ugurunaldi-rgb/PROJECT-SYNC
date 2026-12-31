@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -129,7 +130,10 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	}
 	status, msg := "ok", ""
 	if err != nil {
-		status, msg = "error", err.Error()
+		status, msg = "error", provider.Plain(err.Error())
+	}
+	if errors.Is(err, errCloudFull) {
+		msg = errCloudFull.Error() // short, so a phone shows all of it
 	}
 	if serr := pair.SetResult(ctx, status, msg); serr != nil && err == nil {
 		err = serr
@@ -138,7 +142,7 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	if res != nil && len(res.Plan.Conflicts) > 0 {
 		w.send(ctx, conflictEvent(cfg, res.Plan.Conflicts))
 	}
-	if errors.Is(err, syncer.ErrTooManyDeletes) || errors.Is(err, pgstate.ErrOverLimit) {
+	if errors.Is(err, syncer.ErrTooManyDeletes) || errors.Is(err, pgstate.ErrOverLimit) || errors.Is(err, errCloudFull) {
 		return river.JobCancel(err) // needs a person (or next month): retrying will not help
 	}
 	return err
@@ -274,10 +278,17 @@ func (w *syncWorker) run(ctx context.Context, cfg pgstate.PairConfig, pair *pgst
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		if !slices.ContainsFunc(keys, func(k string) bool { return !provider.NoSpace(res.Errors[k]) }) {
+			return res, fmt.Errorf("%w (%d files did not fit, first: %s)", errCloudFull, len(keys), keys[0])
+		}
 		return res, fmt.Errorf("%d objects failed (first: %s: %v)", len(keys), keys[0], res.Errors[keys[0]])
 	}
 	return res, nil
 }
+
+// errCloudFull: every file that failed did so for lack of room, so trying
+// again only sends them to a full cloud once more.
+var errCloudFull = errors.New("there is not enough space in this cloud")
 
 // openSides opens both ends of a pair: each with its stored connection, or
 // else with this process's own environment credentials.

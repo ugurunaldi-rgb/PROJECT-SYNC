@@ -139,7 +139,7 @@ export function Transfers({ list, brandOf, operate, running, onAgain, onError }:
         {[...shown].sort((a, b) => b.started.localeCompare(a.started)).slice(0, all ? undefined : 3).map((x) => (
           <li key={x.id}>
             <details className="fin">
-            <summary><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong>{x.state !== "done" ? <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span> : <span className="muted small">{formatBytes(x.bytes_done)}</span>}</summary>
+            <summary><strong className="ellipsis" title={namesOf(x)}>{namesOf(x)}</strong>{x.state !== "done" ? <span className={"badge " + stateClass[x.state]}>{t(stateLabel[x.state])}</span> : <span className="muted small">{x.files_done === 0 && x.skipped > 0 ? t("Already there") : formatBytes(x.bytes_done)}</span>}</summary>
             <span className="fin-name"><span className="muted small">{files(x)} · {formatBytes(x.bytes_done)}{speed(x)}{x.skipped > 0 && " · " + t("{n} already existed", { n: x.skipped })}</span></span>
             <Line x={x} brandOf={brandOf} size={36} />
             {x.state !== "done" && x.state !== "held" && operate && <button type="button" className="secondary" onClick={() => onAgain(x)}>{t("Go on from here")}</button>}
