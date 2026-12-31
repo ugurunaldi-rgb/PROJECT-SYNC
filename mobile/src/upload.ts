@@ -25,12 +25,16 @@ export function pickFiles(): Promise<Picked[]> {
   ], { cancelable: true, onDismiss: () => resolve([]) }));
 }
 
-// A connection that drops for a moment should not stop the sending: two more
-// tries, a little apart. An answer from the server is not retried here.
+// A connection that drops for a moment should not stop the sending, nor a cloud
+// that fails for a moment (the server answers 502): two more tries, a little
+// apart. Other answers from the server are not retried here.
 export async function steadily<T>(send: () => Promise<T>): Promise<T> {
   for (let i = 1; ; i++) {
-    try { return await send(); }
-    catch (e) { if (i === 3) throw e; await new Promise((r) => setTimeout(r, i * 5000)); }
+    try {
+      const r = await send();
+      if (i === 3 || !(((r as { status?: number } | null | undefined)?.status ?? 0) >= 502)) return r;
+    } catch (e) { if (i === 3) throw e; }
+    await new Promise((r) => setTimeout(r, i * 5000));
   }
 }
 
