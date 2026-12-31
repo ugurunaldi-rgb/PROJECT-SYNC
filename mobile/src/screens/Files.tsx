@@ -27,6 +27,7 @@ import { loadPools, OneSpace, savePools } from "../OneSpace";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
+import { quickSchedule, type Quick } from "../quickSchedule";
 
 // The Files screen has two sides, as on the website: the cloud files come from
 // on top, the cloud they go to in blue below, and the "Copy" button where the
@@ -346,7 +347,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // server can do what is chosen.
   // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
   const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
-  const [every, setEvery] = useState<"hour" | "night">("night");
+  const [every, setEvery] = useState<Quick>("night");
   const canMove = !!cur?.trash && cur.access !== "read" && ready && !also && !toPool;
   const moving = mode === "move" && canMove;
   // A sync needs one folder to look into: everything ticked has to lie side by side
@@ -364,7 +365,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       await api.createPair({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parent(picked[0].path),
         destination_connection: to.conn, destination_folder: one && to.path.split("/").pop() !== one.name ? [to.path, one.name].filter(Boolean).join("/") : to.path,
         only: one ? undefined : picked.map((e) => e.path.slice(e.path.lastIndexOf("/") + 1)),
-        ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${Intl.DateTimeFormat().resolvedOptions().timeZone} 0 0 * * *` }),
+        ...quickSchedule(every, Intl.DateTimeFormat().resolvedOptions().timeZone),
         // Deleted at the source: to the destination's recycle bin, where it has
         // one. Changed on both sides: the newer stays, the older beside it.
         enabled: true, max_delete: -1, delete_missing: !!dst?.trash, conflict_policy: "keep_both", mode: "mirror" });
@@ -745,7 +746,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           )}
           {syncing && (
             <View style={[ui.row, { gap: 8, flexWrap: "wrap" }]}>
-              {([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setEvery(v)} />)}
+              {([["hour", "Every hour"], ["night", "Every day at 00:00"], ["week", "Every week"], ["month", "Every month"]] as const).map(([v, label]) => <Button key={v} small kind={every === v ? "primary" : "secondary"} title={tx(label)} onPress={() => setEvery(v)} />)}
             </View>
           )}
           {count > 0 && (
