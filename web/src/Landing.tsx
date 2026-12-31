@@ -3,7 +3,7 @@ import Brand from "./Brand";
 import Picker from "./Picker";
 import Social from "./Social";
 import LangSelect from "./LangSelect";
-import { baseOf, homeOf, inLang, langOf, privacyOf, saveLang, texts, type Lang } from "./landingText";
+import { baseOf, homeOf, inLang, langOf, langs, privacyOf, saveLang, texts, type Lang } from "./landingText";
 import { go, link } from "./nav";
 import "./landing.css";
 
@@ -61,6 +61,22 @@ export function Footer({ lang }: { lang: Lang }) {
   );
 }
 
+// Made by web/tour/film.mjs; loaded only when played. The voice is English, so
+// other languages get their subtitles switched on.
+export function Tour({ lang, small }: { lang: Lang; small?: boolean }) {
+  const t = texts[lang];
+  return (
+    <figure className={small ? "tour small" : "tour"}>
+      <video key={lang} controls playsInline preload="none" width={1280} height={720}
+        src="/video/tour.mp4" poster="/video/tour.jpg" aria-label={t.how.video}>
+        <track kind="subtitles" srcLang={lang} label={langs.find((l) => l.code === lang)?.name}
+          src={`/video/tour.${lang}.vtt`} default={lang !== "en"} />
+      </video>
+      <figcaption>{t.how.video}</figcaption>
+    </figure>
+  );
+}
+
 // The home page does one thing: pick two clouds and start. The rest has its own pages.
 export default function Landing({ path, signedIn }: { path: string; signedIn: boolean }) {
   const lang = langOf(path);
@@ -79,6 +95,7 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
       <Header lang={lang} path={path} signedIn={signedIn} />
       <main>
         <Picker t={t.pick} signedIn={signedIn} how={base + "/how-it-works"} />
+        <Tour lang={lang} small />
         <div className="doors">
           <a {...link(base + "/how-it-works")}>{t.nav.how}</a>
           <a {...link(base + "/download")}>{t.get.h2}</a>
