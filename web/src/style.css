@@ -316,7 +316,8 @@ ul.log.users > li { display: flex; flex-wrap: wrap; }
   .movebar { bottom: calc(60px + env(safe-area-inset-bottom)); gap: 6px 16px; padding: 10px 16px; }
   .movebar.idle { display: none; }
   .movebar-text { text-align: left; flex-basis: 100%; }
-  .movebar-go { flex: 1 1 100%; }
+  .movebar-go { flex: 1 1 100%; flex-wrap: wrap; }
+  .movebar span[role=group] { flex-wrap: wrap; }
   .movebar button.go { flex: 1; max-width: none; }
   .finished .run-line { flex-basis: 100%; }
 }

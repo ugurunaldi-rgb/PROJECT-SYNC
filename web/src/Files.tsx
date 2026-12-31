@@ -15,6 +15,7 @@ import { OpenLinks, ShareDialog, type ToShare } from "./Share";
 import { locale, rich, t, tServer, type Key } from "./i18n";
 import { Dialog, PickPhotos, SiteLink, ViewMenu, inOrder, sortEntries, useCloudOrder, type Order } from "./extras";
 import { freeText, NewFolder, spaceText } from "./Browse";
+import { quickSchedule, type Quick } from "./quickSchedule";
 
 // The Files screen has two sides: the source cloud on the left, the target
 // cloud on the right. Tick files or folders on the left, choose a folder on
@@ -587,7 +588,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
 
   // Move is offered only where the original can go to a recycle bin; every new selection starts as Copy
   const [mode, setMode] = useState<"copy" | "move" | "sync">("copy");
-  const [every, setEvery] = useState<"hour" | "night">("night");
+  const [every, setEvery] = useState<Quick>("night");
   useEffect(() => { if (!sel.paths.size) setMode("copy"); }, [sel]);
   if (conns === null) return <p className="muted">{t("Loading…")}</p>;
   if (conns.length === 0 && !can.manage(role)) return <section className="card"><h2>{t("Files")}</h2><p>{t("No clouds have been assigned to you yet. Ask your admin for access.")}</p></section>;
@@ -764,7 +765,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
       await api.create({ name, source: "", destination: "", source_connection: from.conn, source_folder: one ? one.path : parentOf(first.path),
         destination_connection: to.conn, destination_folder: one && baseName(to.path) !== baseName(picked[0]) ? (to.path ? to.path + "/" : "") + baseName(picked[0]) : to.path,
         only: one ? undefined : from.items.map((i) => i.path.slice(i.path.lastIndexOf("/") + 1)),
-        ...(every === "hour" ? { every_seconds: 3600 } : { every_seconds: 0, cron: `CRON_TZ=${tz} 0 0 * * *` }),
+        ...quickSchedule(every, tz),
         // Deleted at the source: to the destination's recycle bin, where it has
         // one. Changed on both sides: the newer stays, the older beside it.
         enabled: true, max_delete: -1, delete_missing: trashes.includes(connOf(to.conn)?.kind ?? ""), conflict_policy: "keep_both", mode: "mirror" });
@@ -800,7 +801,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
               <span className="movebar-go">
                 {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
                 {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
-                {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
+                {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"], ["week", "Every week"], ["month", "Every month"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
                 {from && connOf(from.conn)?.access !== "read" && connOf(from.conn)?.kind !== "gphotos_oauth" && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
                 <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : toPool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
