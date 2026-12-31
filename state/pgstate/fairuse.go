@@ -57,6 +57,11 @@ func (db *DB) Allowance(ctx context.Context) (*Allowance, error) {
 	if err != nil {
 		return nil, err
 	}
+	v, err := db.invites(ctx, OrgOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	a.Limit += v.Bonus
 	return &a, nil
 }
 

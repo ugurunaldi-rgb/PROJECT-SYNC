@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -66,6 +67,7 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) {
 		Provider    string `json:"provider"`
 		AccountType string `json:"account_type"`
 		Company     string `json:"company"`
+		Invite      string `json:"invite"`
 	}
 	if !decodeInto(w, r, &in) {
 		return
@@ -86,7 +88,7 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.fail(key)
 	browser, _ := auth.NewToken()
-	u, err := s.Conns.StartLogin(r.Context(), in.Provider, browser, appClient(r), map[string]string{"account_type": in.AccountType, "company": in.Company})
+	u, err := s.Conns.StartLogin(r.Context(), in.Provider, browser, appClient(r), map[string]string{"account_type": in.AccountType, "company": in.Company, "invite": in.Invite})
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -226,6 +228,16 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, state, co
 		if errors.Is(err, pgstate.ErrEmailTaken) {
 			back("exists")
 			return
+		}
+		if err == nil {
+			if l.EmailOwned {
+				if e := s.DB.MarkEmailOK(r.Context(), u.ID); e != nil {
+					slog.Error("confirm address", "error", e)
+				}
+			}
+			if e := s.DB.SetInviter(r.Context(), u.OrgID, l.Meta["invite"]); e != nil {
+				slog.Error("invitation", "error", e)
+			}
 		}
 	}
 	if err != nil {

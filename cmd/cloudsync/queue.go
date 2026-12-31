@@ -297,6 +297,7 @@ func runQueue(ctx context.Context, args []string, stdout, stderr io.Writer, open
 		}
 		if mails != nil {
 			srv.PublicURL, srv.SendReset = strings.TrimRight(os.Getenv("CLOUDSYNC_PUBLIC_URL"), "/"), mails.Reset
+			srv.SendConfirm = mails.Confirm
 			srv.SendMoved = mails.Moved
 			go dailyMails(ctx, db, mails, stderr)
 		}
