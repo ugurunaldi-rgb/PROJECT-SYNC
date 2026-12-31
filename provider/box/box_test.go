@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/boxfake"
@@ -47,5 +48,18 @@ func TestChunkedUpload(t *testing.T) {
 	}
 	if err := s.Delete(ctx, "dir/büyük.bin", "stale"); !errors.Is(err, provider.ErrConflict) {
 		t.Fatalf("delete with stale etag err = %v", err)
+	}
+}
+
+// Box can report nothing used while files are there: the root folder knows.
+func TestSpaceWhenBoxReportsNothingUsed(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(boxfake.New(t), "")
+	if _, err := s.Put(ctx, "dir/a.txt", strings.NewReader("hello"), provider.PutMeta{Size: 5}); err != nil {
+		t.Fatal(err)
+	}
+	sp, err := s.Space(ctx)
+	if err != nil || sp.Used != 5 || sp.Total != 1<<30 {
+		t.Fatalf("space = %+v, %v", sp, err)
 	}
 }

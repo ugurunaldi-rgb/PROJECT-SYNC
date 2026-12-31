@@ -637,6 +637,14 @@ func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	if err := s.call(ctx, http.MethodGet, s.API+"/users/me?fields=space_amount,space_used", nil, nil, &u); err != nil {
 		return provider.Space{}, err
 	}
+	if u.Used == 0 { // Box has said so with gigabytes there: ask the root folder
+		var root struct {
+			Size int64 `json:"size"`
+		}
+		if err := s.call(ctx, http.MethodGet, s.API+"/folders/"+url.PathEscape(s.rootID)+"?fields=size", nil, nil, &root); err == nil {
+			u.Used = root.Size
+		}
+	}
 	return provider.Space{Used: u.Used, Total: u.Amount}, nil
 }
 
