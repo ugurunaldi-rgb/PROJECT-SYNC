@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ugurunaldi-rgb/project-sync/connections"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -85,4 +86,35 @@ func TestInvite(t *testing.T) {
 		t.Fatalf("cap: %v", v)
 	}
 	join("no-such-code") // an unknown code never stops a sign-up
+}
+
+// The code also arrives when the newcomer signs up with Google or Microsoft,
+// in a browser and in the app.
+func TestInviteWithProvider(t *testing.T) {
+	srv := setup(t)
+	idp := newOIDC(t)
+	m := testConns
+	m.Google = connections.GoogleApp{ClientID: "g-app", ClientSecret: "g-secret", RedirectURL: "https://panel.example/cb"}
+	m.GoogleTokenURL, m.Authority = idp.srv.URL, idp.srv.URL
+	stamp := time.Now().UnixNano()
+
+	sign := func(who string, extra map[string]any) *browser {
+		b := newBrowser(t, srv)
+		in := map[string]any{"provider": "google"}
+		for k, v := range extra {
+			in[k] = v
+		}
+		state, nonce := startLogin(b, in)
+		idp.claims = googleClaims(fmt.Sprintf("%s-%d", who, stamp), fmt.Sprintf("%s-%d@gmail.com", who, stamp), nonce)
+		if to := finishLogin(b, state); to != "/app" {
+			t.Fatalf("%s: %s", who, to)
+		}
+		return b
+	}
+	inviter := sign("inviter", nil)
+	_, inv := inviter.do("GET", "/api/v1/invite", nil)
+	sign("friend", map[string]any{"invite": inv["code"]})
+	if _, got := inviter.do("GET", "/api/v1/invite", nil); got["joined"] != float64(1) {
+		t.Fatalf("invite: %v", got)
+	}
 }
