@@ -7,7 +7,7 @@ import { appLang, languages, setLang, tx } from "../i18n";
 import { termsText } from "../extras";
 import { askNotifications, getTell, notificationsOn, setTell, type Tell } from "../notify";
 import { useEffect, useState } from "react";
-import { AppState, Alert, Linking, Modal, Platform, ScrollView, Text, View } from "react-native";
+import { AppState, Alert, Linking, Modal, Platform, ScrollView, Share, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, DEFAULT_SERVER, getServer, type Me } from "../api";
@@ -17,6 +17,9 @@ const roleLabel = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 
 export default function Account({ me, onChanged, onSignedOut, onError }: { me: Me; onChanged: () => void; onSignedOut: () => void; onError: (e: unknown) => void }) {
   const [cur, setCur] = useState("");
+  const [inv, setInv] = useState<Awaited<ReturnType<typeof api.invite>> | null>(null);
+  useEffect(() => { if (me.role === "admin") api.invite().then(setInv, () => undefined); }, [me.role]); // older servers have none
+  const gb = (b: number) => `${Math.round(b / 1e9)} GB`;
   const [next, setNext] = useState("");
   const [saved, setSaved] = useState(false);
   const [delPw, setDelPw] = useState("");
@@ -87,6 +90,14 @@ export default function Account({ me, onChanged, onSignedOut, onError }: { me: M
         {getServer() !== DEFAULT_SERVER && <Muted style={{ fontSize: 12 }}>{tx("Server: {0}", [getServer()])}</Muted>}
         <Button kind="secondary" title={tx("Sign out")} onPress={signOut} />
       </Card>
+      {inv && (
+        <Card>
+          <H2>{tx("Invite a friend")}</H2>
+          <Muted>{tx("You and your friend each get 5 GB more every month, up to {0}. It counts once they confirm their email and move 100 MB.", [gb(inv.max_bytes)])}</Muted>
+          <Muted>{tx("{0} joined, {1} counted: +{2} a month", [inv.joined, inv.counted, gb(inv.bonus_bytes)])}</Muted>
+          <Button kind="secondary" title={tx("Share link")} onPress={() => Share.share({ message: `${getServer()}/signup?ref=${inv.code}` }).catch(onError)} />
+        </Card>
+      )}
       <Card>
         <H2>{me.no_password ? tx("Set a password") : tx("Change password")}</H2>
         {me.no_password ? <Muted>{tx("You sign in with Google or Microsoft. With a password you can also sign in with your email.")}</Muted>

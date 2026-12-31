@@ -246,6 +246,13 @@ export const can = {
 };
 
 // within gives up after so many seconds: a request must not wait for ever.
+export type Invites = { code: string; joined: number; counted: number; bonus_bytes: number; max_bytes: number };
+
+// The invitation a visitor came with (kept by main.tsx).
+function invite(): string {
+  try { return sessionStorage.getItem("invite") ?? ""; } catch { return ""; }
+}
+
 async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     signal: within ? AbortSignal.timeout(within * 1000) : undefined,
@@ -337,13 +344,15 @@ const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 export const api = {
   loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
   loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
-    call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company }),
+    call<{ url: string }>("POST", "/auth/oauth/start", { provider, account_type, company, invite: invite() }),
   setMail: (tell: string, lang: string) => call<void>("PUT", "/auth/mail", { tell, lang }),
   forgot: (email: string, lang: string) => call<void>("POST", "/auth/forgot", { email, lang }),
   resetPassword: (token: string, password: string) => call<void>("POST", "/auth/reset", { token, password }),
   login: (email: string, password: string) => call<Me>("POST", "/auth/login", { email, password }),
   signup: (email: string, password: string, account_type: "personal" | "company", company: string) =>
-    call<Me>("POST", "/auth/signup", { email, password, account_type, company }),
+    call<Me>("POST", "/auth/signup", { email, password, account_type, company, invite: invite(), lang: appLang() }),
+  invite: () => call<Invites>("GET", "/invite"),
+  confirmEmail: (token: string) => call<void>("POST", "/auth/confirm-email", { token }),
   org: () => call<Org>("GET", "/org"),
   setOrg: (name: string, require_mfa: boolean) => call<Org>("PUT", "/org", { name, require_mfa }),
   me: () => call<Me>("GET", "/auth/me"),

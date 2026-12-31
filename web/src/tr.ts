@@ -936,4 +936,10 @@ export default {
   "Files {files}": "Dosyalar {files}",
   "Recycle bin {trash}": "Çöp kutusu {trash}",
   "Gmail and Photos {other}": "Gmail ve Fotoğraflar {other}",
+  "Invite a friend": "Arkadaşını davet et",
+  "You and your friend each get 5 GB more every month, up to {max}. It counts once they confirm their email and move 100 MB.": "Sen de arkadaşın da her ay 5 GB fazla alırsınız, en fazla {max}. Arkadaşın e-postasını onaylayıp 100 MB aktarınca sayılır.",
+  "Copy link": "Bağlantıyı kopyala",
+  "{joined} joined, {counted} counted: +{bonus} a month": "{joined} katıldı, {counted} sayıldı: ayda +{bonus}",
+  "Your email address is confirmed.": "E-posta adresiniz onaylandı.",
+  "This link is no longer valid.": "Bu bağlantı artık geçerli değil.",
 } as const;

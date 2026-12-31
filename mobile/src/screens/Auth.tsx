@@ -1,4 +1,4 @@
-import { tx } from "../i18n";
+import { appLang, tx } from "../i18n";
 import { useState } from "react";
 import { useBack } from "../browse";
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -19,6 +19,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   const [server, setSrv] = useState(getServer() === DEFAULT_SERVER ? "" : getServer());
   useBack(() => { if (mode !== "signup") return false; setMode("login"); setError(""); return true; }, [mode]);
   const signup = mode === "signup";
+  const [invite, setInvite] = useState("");
 
   const noCompany = signup && kind === "company" && !company.trim();
 
@@ -37,8 +38,8 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
       setBusy("");
     }
   };
-  const submit = () => enter("email", () => (signup ? api.signup(email.trim(), password, kind, company.trim()) : api.login(email.trim(), password)));
-  const enterWith = (p: "google" | "microsoft") => enter(p, () => api.loginWith(p, signup ? kind : "personal", company.trim()));
+  const submit = () => enter("email", () => (signup ? api.signup(email.trim(), password, kind, company.trim(), invite.trim(), appLang()) : api.login(email.trim(), password)));
+  const enterWith = (p: "google" | "microsoft") => enter(p, () => api.loginWith(p, signup ? kind : "personal", company.trim(), signup ? invite.trim() : ""));
 
   return (
     <ScrollView contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
@@ -57,6 +58,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
         </View>
       )}
       {signup && kind === "company" && <Field label={tx("Company name")} value={company} onChangeText={setCompany} />}
+      {signup && <Field label={tx("Invitation code (optional)")} value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} />}
       {!advanced && ( // a company's own server: email and password
         <>
           <Button kind="secondary" icon={require("../../assets/google.png")} title={tx("Continue with Google")} onPress={() => enterWith("google")} busy={busy === "google"} disabled={!!busy || noCompany} />

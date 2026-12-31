@@ -886,6 +886,12 @@ const es: Record<keyof typeof tr, string> = {
   "Files {files}": "Archivos {files}",
   "Recycle bin {trash}": "Papelera {trash}",
   "Gmail and Photos {other}": "Gmail y Fotos {other}",
+  "Invite a friend": "Invita a un amigo",
+  "You and your friend each get 5 GB more every month, up to {max}. It counts once they confirm their email and move 100 MB.": "Tú y tu amigo recibís 5 GB más cada mes, hasta {max}. Cuenta cuando confirme su correo y mueva 100 MB.",
+  "Copy link": "Copiar enlace",
+  "{joined} joined, {counted} counted: +{bonus} a month": "{joined} registrados, {counted} contados: +{bonus} al mes",
+  "Your email address is confirmed.": "Tu correo está confirmado.",
+  "This link is no longer valid.": "Este enlace ya no es válido.",
 };
 
 export default es;

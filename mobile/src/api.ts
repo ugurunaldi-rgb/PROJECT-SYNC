@@ -164,8 +164,8 @@ export const api = {
     return me;
   },
   // Signs in on the provider's page in the phone's browser; null if the person closed it.
-  async loginWith(provider: "google" | "microsoft", account_type: "personal" | "company", company: string) {
-    const { url: page, browser } = await call<{ url: string; browser?: string }>("POST", "/auth/oauth/start", { provider, account_type, company });
+  async loginWith(provider: "google" | "microsoft", account_type: "personal" | "company", company: string, invite = "") {
+    const { url: page, browser } = await call<{ url: string; browser?: string }>("POST", "/auth/oauth/start", { provider, account_type, company, invite });
     if (!browser) throw new Error("This server can't do this in the app yet. Sign in with your email and password.");
     const r = await WebBrowser.openAuthSessionAsync(page, "flingsync://login");
     if (r.type !== "success") return null;
@@ -175,8 +175,8 @@ export const api = {
     await saveToken(me.session_token ?? null);
     return me;
   },
-  async signup(email: string, password: string, account_type: "personal" | "company", company: string) {
-    const me = await call<Me>("POST", "/auth/signup", { email, password, account_type, company });
+  async signup(email: string, password: string, account_type: "personal" | "company", company: string, invite = "", lang = "") {
+    const me = await call<Me>("POST", "/auth/signup", { email, password, account_type, company, invite, lang });
     await saveToken(me.session_token ?? null);
     return me;
   },
@@ -185,6 +185,7 @@ export const api = {
     await saveToken(null);
   },
   forget: () => saveToken(null),
+  invite: () => call<{ code: string; joined: number; counted: number; bonus_bytes: number; max_bytes: number }>("GET", "/invite"),
   me: () => call<Me>("GET", "/auth/me"),
   mfaSetup: () => call<{ secret: string; uri: string }>("POST", "/auth/mfa/setup"),
   mfaVerify: (code: string) => call<Me>("POST", "/auth/mfa/verify", { code }),
