@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path"
 	"strconv"
@@ -88,12 +89,30 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	var list []gone // all are found before any is removed
 	for _, p := range in.Paths {
-		o, ok := s.openFile(w, r, place{in.Connection, p}, pgstate.AccessWrite)
-		if !ok {
+		if _, ok := s.allowed(w, r, in.Connection, p, pgstate.AccessWrite); !ok {
 			return
 		}
-		connections.ShowNative(o.pr)
-		list = append(list, gone{p, "file.delete", func() error { return o.pr.Delete(r.Context(), o.rel, "") }})
+		pr, rel, err := s.Conns.OpenAt(r.Context(), in.Connection, p)
+		if !s.openOK(w, err) {
+			return
+		}
+		o, err := pr.Stat(r.Context(), rel)
+		if err == nil && o.IsDir {
+			fail(w, http.StatusNotFound, "file not found")
+			return
+		}
+		// what is already gone is what was asked for
+		missing := errors.Is(err, provider.ErrNotFound)
+		if !missing && !s.openOK(w, err) {
+			return
+		}
+		connections.ShowNative(pr)
+		list = append(list, gone{p, "file.delete", func() error {
+			if missing {
+				return provider.ErrNotFound
+			}
+			return pr.Delete(r.Context(), rel, "")
+		}})
 	}
 	for _, p := range in.Folders {
 		a, ok, err := s.right(r, in.Connection)
@@ -120,7 +139,10 @@ func (s *Server) deleteFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	deleted := 0
 	for _, g := range list {
-		if err := g.remove(); err != nil {
+		if err := g.remove(); errors.Is(err, provider.ErrNotFound) {
+			deleted++
+			continue
+		} else if err != nil {
 			fail(w, http.StatusBadGateway, "deleted "+strconv.Itoa(deleted)+" of "+strconv.Itoa(len(list))+": "+err.Error())
 			return
 		}

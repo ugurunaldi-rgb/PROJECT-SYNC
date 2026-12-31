@@ -72,3 +72,35 @@ func TestAsksAgainWhenToldToWait(t *testing.T) {
 		t.Fatalf("space = %+v after %d asks, %v", sp, n, err)
 	}
 }
+
+// A folder with files is removed in the background: the answer says where to
+// ask, and the removal is not reported done before it is.
+func TestRemoveWaitsUntilGone(t *testing.T) {
+	var asked int
+	status := "success"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(map[string]string{"href": srv.URL + "/operations/1"})
+			return
+		}
+		if asked++; asked < 3 {
+			io.WriteString(w, `{"status":"in-progress"}`)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"status": status})
+	}))
+	defer srv.Close()
+	old := poll
+	poll = time.Millisecond
+	defer func() { poll = old }()
+	f := New(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "tok"}), srv.URL, "").fs
+	if err := f.Remove(t.Context(), "/d"); err != nil || asked != 3 {
+		t.Fatalf("asked %d times, %v", asked, err)
+	}
+	asked, status = 0, "failed"
+	if err := f.Remove(t.Context(), "/d"); err == nil {
+		t.Fatal("a failed removal was reported done")
+	}
+}

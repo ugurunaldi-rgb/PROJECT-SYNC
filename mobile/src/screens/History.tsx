@@ -102,7 +102,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
                 <Text style={st.names}>{names.slice(0, 3).join(", ")}{total > 3 ? tx(" and {0} more", [total - 3]) : ""}</Text>
                 <Muted style={st.small}>{tx(kind[x.kind])}: {fromOf(x)} → {toOf(x)}</Muted>
                 <View style={ui.row}>
-                  <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })} · {fmtBytes(x.bytes_done)}</Muted>
+                  <Muted style={[st.small, { flex: 1 }]}>{new Date(x.started).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })} · {x.files_done === 0 && x.skipped > 0 ? tx("Already there") : fmtBytes(x.bytes_done)}</Muted>
                   <Badge text={tx(state[x.state][0])} tone={state[x.state][1]} />
                 </View>
                 <Muted style={st.small}>{tx("Operation {0}", [x.id.slice(0, 8)])}{x.shared_until ? " · " + tx("shared with support until {0}", [new Date(x.shared_until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })]) : ""}</Muted>

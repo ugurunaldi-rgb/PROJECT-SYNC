@@ -129,7 +129,7 @@ func (w *syncWorker) Work(ctx context.Context, job *river.Job[SyncPairArgs]) err
 	}
 	status, msg := "ok", ""
 	if err != nil {
-		status, msg = "error", err.Error()
+		status, msg = "error", provider.Plain(err.Error())
 	}
 	if serr := pair.SetResult(ctx, status, msg); serr != nil && err == nil {
 		err = serr

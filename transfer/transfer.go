@@ -180,7 +180,7 @@ const (
 func (j *job) fail(key string, err error) {
 	j.update(func(s *Status) {
 		if len(s.Errors) < maxErrors {
-			s.Errors = append(s.Errors, key+": "+err.Error())
+			s.Errors = append(s.Errors, provider.Plain(key+": "+err.Error()))
 		}
 	})
 }
