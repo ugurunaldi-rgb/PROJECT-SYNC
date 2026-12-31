@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"path"
 	"strconv"
@@ -116,6 +117,12 @@ func mapErr(err error) error {
 		case c >= 500:
 			return fmt.Errorf("%w: %v", provider.ErrRetryable, err)
 		}
+		return err
+	}
+	// No answer from Drive at all: the connection dropped on the way.
+	var ne net.Error
+	if errors.As(err, &ne) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: %v", provider.ErrRetryable, err)
 	}
 	return err
 }

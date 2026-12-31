@@ -335,3 +335,33 @@ func TestWaitsOutHalfAnHourOfRateLimits(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 }
+
+// cutPut breaks the first uploads the way a cloud that drops the connection does.
+type cutPut struct {
+	provider.Provider
+	left atomic.Int64
+}
+
+func (l *cutPut) Put(ctx context.Context, key string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	if l.left.Add(-1) >= 0 {
+		return provider.Object{}, fmt.Errorf("%w: stream error: CANCEL; received from peer", provider.ErrRetryable)
+	}
+	return l.Provider.Put(ctx, key, r, meta)
+}
+
+// A dropped upload is tried again for minutes before the user sees an error.
+func TestKeepsTryingThroughDroppedConnections(t *testing.T) {
+	m, c, _ := setup()
+	m.speed = 1000
+	put(t, c["a"], "x.txt", "x")
+	l := &cutPut{Provider: c["b"]}
+	l.left.Store(7)
+	c["b"] = l
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "x.txt"}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done {
+		t.Fatalf("status = %+v", st)
+	}
+}

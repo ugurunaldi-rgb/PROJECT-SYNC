@@ -334,6 +334,27 @@ const query = (v: Record<string, string | number | undefined>) => {
 
 const p = (name: string) => `/pairs/${encodeURIComponent(name)}`;
 
+// sendFile is one try of api.upload.
+const sendFile = (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal, split = false) =>
+  new Promise<{ path: string; size: number; renamed: boolean }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}${split ? "&split=1" : ""}`);
+    xhr.setRequestHeader("X-CloudSync", "1");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      let data: { error?: string } = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status === 401) reject(new Unauthorized(translate(data.error) ?? t("Sign-in required")));
+      else if (xhr.status >= 300) reject(Object.assign(new Error(translate(data.error) ?? `HTTP ${xhr.status}`), { again: xhr.status >= 502 }));
+      else resolve(data as { path: string; size: number; renamed: boolean });
+    };
+    xhr.onerror = () => reject(Object.assign(new Error(t("Connection lost")), { again: true }));
+    xhr.onabort = () => reject(new DOMException("Stopped", "AbortError"));
+    signal?.addEventListener("abort", () => xhr.abort());
+    xhr.send(file);
+  });
+
 export const api = {
   loginProviders: () => call<{ google: boolean; microsoft: boolean }>("GET", "/auth/providers"),
   loginStart: (provider: "google" | "microsoft", account_type: "personal" | "company", company: string) =>
@@ -415,25 +436,16 @@ export const api = {
   downloadURL: (conn: string, path: string) => `/api/v1/connections/${encodeURIComponent(conn)}/download?path=${encodeURIComponent(path)}`,
   // upload streams one file from the user's computer into folder of conn (XHR for progress).
   limits: (conn: string) => call<Limits>("GET", `/connections/${encodeURIComponent(conn)}/limits`),
-  upload: (conn: string, folder: string, rel: string, file: Blob, onProgress: (loaded: number) => void, signal?: AbortSignal, split = false) =>
-    new Promise<{ path: string; size: number; renamed: boolean }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", `/api/v1/connections/${encodeURIComponent(conn)}/upload?path=${encodeURIComponent(folder)}&name=${encodeURIComponent(rel)}${split ? "&split=1" : ""}`);
-      xhr.setRequestHeader("X-CloudSync", "1");
-      xhr.setRequestHeader("Content-Type", "application/octet-stream");
-      xhr.upload.onprogress = (e) => onProgress(e.loaded);
-      xhr.onload = () => {
-        let data: { error?: string } = {};
-        try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
-        if (xhr.status === 401) reject(new Unauthorized(translate(data.error) ?? t("Sign-in required")));
-        else if (xhr.status >= 300) reject(new Error(translate(data.error) ?? `HTTP ${xhr.status}`));
-        else resolve(data as { path: string; size: number; renamed: boolean });
-      };
-      xhr.onerror = () => reject(new Error(t("Connection lost")));
-      xhr.onabort = () => reject(new DOMException("Stopped", "AbortError"));
-      signal?.addEventListener("abort", () => xhr.abort());
-      xhr.send(file);
-    }),
+  upload: async (...args: Parameters<typeof sendFile>) => {
+    // As in the app: a dropped connection or a cloud's passing fault (502) is tried twice more.
+    for (let i = 1; ; i++) {
+      try { return await sendFile(...args); }
+      catch (e) {
+        if (i === 3 || args[5]?.aborted || !(e as { again?: boolean }).again) throw e;
+        await new Promise((r) => setTimeout(r, i * 5000));
+      }
+    }
+  },
   search: (q: string, cloud = "") => call<{ results: Found[]; more: string[]; failed: string[]; slow?: string[]; similar?: boolean }>("GET", `/search?q=${encodeURIComponent(q)}${cloud && "&c=" + encodeURIComponent(cloud)}`, undefined, 45),
   photos: (to: string, folder: string, from: string) => call<PhotoScan>("GET", `/photos?to=${encodeURIComponent(to)}&folder=${encodeURIComponent(folder)}&from=${encodeURIComponent(from)}`),
   duplicates: () => call<DuplicateScan>("GET", "/duplicates"),

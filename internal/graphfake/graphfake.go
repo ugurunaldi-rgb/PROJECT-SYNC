@@ -365,6 +365,10 @@ func (s *Server) uploadChunk(w http.ResponseWriter, r *http.Request, id string) 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.Method == http.MethodGet {
+		reply(w, 200, map[string]any{"nextExpectedRanges": []string{fmt.Sprintf("%d-", len(u.buf))}})
+		return
+	}
 	if r.Header.Get("Authorization") != "" {
 		fail(w, 401, "unauthenticated") // upload URLs must be called without auth
 		return

@@ -54,11 +54,25 @@ func New(t interface{ Cleanup(func()) }) *Server {
 
 func (s *Server) id() string { s.next++; return strconv.Itoa(1000 + s.next) }
 
+// size is what a folder holds, at any depth.
+func (s *Server) size(id string) (total int) {
+	for _, k := range s.children(id) {
+		if k.typ == "file" {
+			total += len(k.data)
+		} else {
+			total += s.size(k.id)
+		}
+	}
+	return total
+}
+
 func (s *Server) view(n *node) map[string]any {
 	v := map[string]any{"type": n.typ, "id": n.id, "name": n.name, "etag": strconv.Itoa(n.etag), "modified_at": n.mod.UTC().Format(time.RFC3339)}
 	if n.typ == "file" {
 		sum := sha1.Sum(n.data)
 		v["size"], v["sha1"] = len(n.data), hex.EncodeToString(sum[:])
+	} else if n.id != "0" { // the root's size is left out: nothing relies on it
+		v["size"] = s.size(n.id)
 	}
 	return v
 }
@@ -164,7 +178,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !upload && key == "GET users _":
-		reply(w, 200, map[string]string{"login": "fake@box.test"})
+		// space_used stays 0, as Box has been seen to answer
+		reply(w, 200, map[string]any{"login": "fake@box.test", "space_amount": 1 << 30, "space_used": 0})
 	case !upload && key == "GET folders _ items":
 		if f := s.nodes[seg[1]]; f == nil || f.typ != "folder" {
 			fail(w, 404, "not_found")

@@ -245,3 +245,26 @@ func (slow) RoundTrip(r *http.Request) (*http.Response, error) {
 	time.Sleep(20 * time.Millisecond)
 	return http.DefaultTransport.RoundTrip(r)
 }
+
+type noUpload struct{}
+
+func (noUpload) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/upload/") {
+		return nil, errors.New("stream error: CANCEL; received from peer")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A dropped upload is a passing fault: the engine sends the file again.
+func TestDroppedUploadIsRetryable(t *testing.T) {
+	ctx := context.Background()
+	fake, _ := drivefake.New(t)
+	svc, err := drive.NewService(ctx, option.WithEndpoint(fake.Endpoint()), option.WithHTTPClient(&http.Client{Transport: noUpload{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = gdrive.New(svc, "root", "").Put(ctx, "a.txt", strings.NewReader("x"), provider.PutMeta{Size: 1})
+	if !errors.Is(err, provider.ErrRetryable) {
+		t.Fatalf("err = %v", err)
+	}
+}

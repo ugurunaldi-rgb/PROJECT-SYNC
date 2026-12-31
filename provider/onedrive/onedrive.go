@@ -4,6 +4,7 @@ package onedrive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -44,6 +45,8 @@ type Store struct {
 	// unknown-size bodies use a resumable upload session (Graph limit: 250 MB).
 	SimpleUploadLimit int64
 	ChunkSize         int64 // multiple of 320 KiB
+	// RetryPause is the wait before a dropped piece is sent again, times the try.
+	RetryPause time.Duration
 }
 
 // New builds a store for driveURL (".../me/drive", ".../drives/{id}", ".../sites/{id}/drive").
@@ -52,7 +55,7 @@ func New(hc *http.Client, driveURL, prefix string, ts TokenSource) *Store {
 		hc = http.DefaultClient
 	}
 	return &Store{hc: hc, drive: strings.TrimRight(driveURL, "/"), prefix: strings.Trim(prefix, "/"),
-		token: ts, SimpleUploadLimit: 4 << 20, ChunkSize: 32 * chunkUnit}
+		token: ts, SimpleUploadLimit: 4 << 20, ChunkSize: 32 * chunkUnit, RetryPause: 2 * time.Second}
 }
 
 // Target resolves the parts of an onedrive:// URI (host and path) to a Graph
@@ -420,9 +423,7 @@ func (s *Store) uploadSession(ctx context.Context, p string, r io.Reader, size i
 			s.cancel(sess.UploadURL)
 			return provider.Object{}, err
 		}
-		// The upload URL is pre-authenticated: Graph rejects an Authorization header here.
-		resp, err := s.do(ctx, http.MethodPut, sess.UploadURL, bytes.NewReader(buf[:n]), int64(n),
-			map[string]string{"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(n)-1, size)}, false)
+		resp, err := s.putChunk(ctx, sess.UploadURL, buf[:n], off, size)
 		if err != nil {
 			s.cancel(sess.UploadURL)
 			return provider.Object{}, err
@@ -439,6 +440,56 @@ func (s *Store) uploadSession(ctx context.Context, p string, r io.Reader, size i
 		resp.Body.Close()
 	}
 	return provider.Object{}, fmt.Errorf("%w: empty upload session", provider.ErrFatal)
+}
+
+// chunkTries is how often one piece of a large upload is sent before the file
+// is given up: the pieces already there are kept.
+const chunkTries = 5
+
+// putChunk sends one piece, again if the connection drops.
+func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int64) (resp *http.Response, err error) {
+	var first error // the dropped connection: what follows from it is not final
+	for a := 1; ; a++ {
+		// The upload URL is pre-authenticated: Graph rejects an Authorization header here.
+		resp, err = s.do(ctx, http.MethodPut, u, bytes.NewReader(b), int64(len(b)),
+			map[string]string{"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(len(b))-1, size)}, false)
+		var rl *provider.RateLimitedError // waited for by the caller, for every file
+		if err == nil || errors.As(err, &rl) {
+			return resp, err
+		}
+		if !errors.Is(err, provider.ErrRetryable) {
+			if first != nil && ctx.Err() == nil {
+				return nil, first // the piece did arrive, or the session is gone: send the file again
+			}
+			return nil, err
+		}
+		if a >= chunkTries {
+			return nil, err
+		}
+		first = cmp.Or(first, err)
+		select {
+		case <-time.After(time.Duration(a) * s.RetryPause):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		// A piece that arrived although its answer was lost cannot be sent twice.
+		var st struct {
+			Next []string `json:"nextExpectedRanges"`
+		}
+		if r, serr := s.do(ctx, http.MethodGet, u, nil, -1, nil, false); serr == nil {
+			serr = json.NewDecoder(r.Body).Decode(&st)
+			r.Body.Close()
+			if serr == nil && len(st.Next) > 0 {
+				end := off + int64(len(b))
+				if end < size && strings.HasPrefix(st.Next[0], fmt.Sprintf("%d-", end)) {
+					return &http.Response{Body: http.NoBody}, nil // it had arrived: go on
+				}
+				if !strings.HasPrefix(st.Next[0], fmt.Sprintf("%d-", off)) {
+					return nil, err // the session moved on: start the file again
+				}
+			}
+		}
+	}
 }
 
 func (s *Store) cancel(uploadURL string) {
