@@ -5,8 +5,8 @@ import clouds1200 from "./img/clouds-1200.webp";
 import clouds2400 from "./img/clouds-2400.webp";
 import night800 from "./img/night-800.webp";
 import night1500 from "./img/night-1500.webp";
-import { Footer, Header, useHead } from "./Landing";
-import { baseOf, langOf, langs, texts } from "./landingText";
+import { Footer, Header, Tour, useHead } from "./Landing";
+import { baseOf, langOf, texts } from "./landingText";
 import { link } from "./nav";
 import { RouteLinks } from "./RoutePage";
 import { subPageOf, type SubPageName } from "./subPages";
@@ -29,16 +29,7 @@ export default function SubPage({ page, path, signedIn }: { page: SubPageName; p
         <section className="band">
           <h1 className="as-h2">{t.how.h2}</h1>
           <p className="lead">{t.how.p}</p>
-          {/* Made by web/tour/film.mjs; loaded only when played. The voice is
-              English, so other languages get their subtitles switched on. */}
-          <figure className="tour">
-            <video key={lang} controls playsInline preload="none" width={1280} height={720}
-              src="/video/tour.mp4" poster="/video/tour.jpg" aria-label={t.how.video}>
-              <track kind="subtitles" srcLang={lang} label={langs.find((l) => l.code === lang)?.name}
-                src={`/video/tour.${lang}.vtt`} default={lang !== "en"} />
-            </video>
-            <figcaption>{t.how.video}</figcaption>
-          </figure>
+          <Tour lang={lang} />
           <ol className="line-steps">
             {t.how.steps.map(([h, p]) => <li key={h}><h3>{h}</h3><p>{p}</p></li>)}
           </ol>

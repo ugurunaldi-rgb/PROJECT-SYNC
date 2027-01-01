@@ -305,3 +305,9 @@ CREATE TABLE IF NOT EXISTS password_resets (
 
 -- Spaces joined from several clouds, as JSON; '' = never saved.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS spaces text NOT NULL DEFAULT '';
+
+-- Invitations: who invited an account, and whose address is known to be theirs.
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS invite_code text UNIQUE;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS invited_by bigint REFERENCES orgs(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_ok_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS confirm_hash text;

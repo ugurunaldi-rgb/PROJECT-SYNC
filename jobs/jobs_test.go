@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ugurunaldi-rgb/project-sync/provider/crypt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -589,6 +590,55 @@ func TestPairStopsAtFairUse(t *testing.T) {
 		if p, err := db.PairConfig(ctx, id); err != nil || p.LastStatus != "error" || !strings.Contains(p.LastError, "monthly limit reached") {
 			t.Fatalf("run %d: %+v %v", run, p, err)
 		}
+	}
+}
+
+// fullCloud takes no more files, the way Dropbox says it.
+type fullCloud struct{ provider.Provider }
+
+func (fullCloud) Put(context.Context, string, io.Reader, provider.PutMeta) (provider.Object, error) {
+	return provider.Object{}, fmt.Errorf("%w: dropbox 409: path/insufficient_space/", provider.ErrFatal)
+}
+
+// A full destination is said in our words and the run is not tried again.
+func TestFullCloudIsNotRetried(t *testing.T) {
+	ctx := context.Background()
+	db := setup(t)
+	src, dst := dirs(t, "a.txt", "b.txt")
+	id, err := db.SavePair(ctx, pgstate.PairConfig{Name: "full", Src: src, Dst: dst, MaxDelete: -1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context, uri, endpoint string) (provider.Provider, error) {
+		p, err := registry.Open(ctx, uri, endpoint)
+		if err == nil && uri == dst {
+			p = fullCloud{p}
+		}
+		return p, err
+	}
+	client, err := jobs.NewClient(db, open, jobs.Config{Workers: 1, ScheduleEvery: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Stop(ctx)
+	if _, err := client.Insert(ctx, jobs.SyncPairArgs{PairID: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if e := wait(t, events, 1)[0]; pairOf(e) == id {
+			if e.Kind != river.EventKindJobCancelled {
+				t.Fatalf("%s %v", e.Kind, e.Job.Errors)
+			}
+			break
+		}
+	}
+	if p, err := db.PairConfig(ctx, id); err != nil || p.LastError != "there is not enough space in this cloud" {
+		t.Fatalf("%q %v", p.LastError, err)
 	}
 }
 

@@ -252,5 +252,10 @@ const tr: Record<string, string> = {
   "Only when you tap": "Yalnız dokununca",
   "A folder on the phone reads as empty. Nothing was removed at the destination.": "Telefondaki bir klasör boş görünüyor. Hedefte hiçbir şey kaldırılmadı.",
   "Social media": "Sosyal medya",
+  "Invitation code (optional)": "Davet kodu (isteğe bağlı)",
+  "Invite a friend": "Arkadaşını davet et",
+  "You and your friend each get 5 GB more every month, up to {0}. It counts once they confirm their email and move 100 MB.": "Sen de arkadaşın da her ay 5 GB fazla alırsınız, en fazla {0}. Arkadaşın e-postasını onaylayıp 100 MB aktarınca sayılır.",
+  "Share link": "Bağlantıyı paylaş",
+  "{0} joined, {1} counted: +{2} a month": "{0} katıldı, {1} sayıldı: ayda +{2}",
 };
 export default tr;

@@ -24,6 +24,7 @@ import History from "./History";
 import { Search } from "./Search";
 import Site, { type SiteTab } from "./Site";
 import AllowanceBar from "./Allowance";
+import Invite from "./Invite";
 import { appLang, rich, t, type Key } from "./i18n";
 import LangSwitch from "./LangSwitch";
 import { unprefixed } from "./landingText";
@@ -318,6 +319,7 @@ export default function App() {
         {shown === "clouds" && adminOK && <Guide onTab={setTab} />}
         {shown === "files" && can.manage(me.role) && <AllowanceBar warn onError={handle} />}
         {(shown === "usage" || shown === "account") && can.manage(me.role) && <AllowanceBar onError={handle} />}
+        {(shown === "usage" || shown === "account") && can.manage(me.role) && <Invite onError={handle} />}
         {termsDialog}
         {shown === "files" && <Files role={me.role} onError={handle} onConnect={connect} found={found} onShown={() => setFound(null)} />}
         {shown === "search" && <Search onShow={(f) => { setFound(f); setTab("files"); }} onError={handle} />}

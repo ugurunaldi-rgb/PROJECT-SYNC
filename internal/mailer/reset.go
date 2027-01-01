@@ -15,16 +15,33 @@ var resetTexts = map[string][2]string{
 	"de": {"Neues Passwort festlegen", "Öffne diesen Link, um ein neues FlingSync-Passwort festzulegen. Er gilt einmal, eine Stunde lang.\r\n\r\n%s\r\n\r\nWenn du das nicht warst, ignoriere diese Mail: dein Passwort bleibt."},
 }
 
+var confirmTexts = map[string][2]string{
+	"en": {"Confirm your email address", "Open this link to confirm your address for FlingSync. The free space of your invitation counts once it is confirmed.\r\n\r\n%s\r\n\r\nIf you did not open an account, ignore this mail."},
+	"tr": {"E-posta adresinizi onaylayın", "FlingSync için adresinizi onaylamak üzere bu bağlantıyı açın. Davetten gelen ücretsiz alan, onaydan sonra sayılır.\r\n\r\n%s\r\n\r\nHesabı siz açmadıysanız bu e-postayı yok sayın."},
+	"es": {"Confirma tu correo", "Abre este enlace para confirmar tu dirección en FlingSync. El espacio gratis de tu invitación cuenta una vez confirmada.\r\n\r\n%s\r\n\r\nSi no abriste una cuenta, ignora este correo."},
+	"it": {"Conferma il tuo indirizzo email", "Apri questo link per confermare il tuo indirizzo su FlingSync. Lo spazio gratuito dell'invito conta dopo la conferma.\r\n\r\n%s\r\n\r\nSe non hai aperto un account, ignora questa mail."},
+	"de": {"Bestätige deine E-Mail-Adresse", "Öffne diesen Link, um deine Adresse für FlingSync zu bestätigen. Der Gratis-Platz deiner Einladung zählt nach der Bestätigung.\r\n\r\n%s\r\n\r\nWenn du kein Konto angelegt hast, ignoriere diese Mail."},
+}
+
+// Confirm mails an invited newcomer the link that confirms the address.
+func (m *Mailer) Confirm(to, link, lang string) error {
+	return m.linkMail(confirmTexts, to, link, lang)
+}
+
 // Reset mails the link that sets a new password. The address is one that
 // already has a user.
 func (m *Mailer) Reset(to, link, lang string) error {
+	return m.linkMail(resetTexts, to, link, lang)
+}
+
+func (m *Mailer) linkMail(texts map[string][2]string, to, link, lang string) error {
 	a, err := mail.ParseAddress(to)
 	if err != nil || a.Address != to {
 		return nil
 	}
-	text, ok := resetTexts[lang]
+	text, ok := texts[lang]
 	if !ok {
-		text = resetTexts["en"]
+		text = texts["en"]
 	}
 	msg := strings.Join([]string{
 		"From: FlingSync <" + m.from + ">",

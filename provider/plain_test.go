@@ -12,6 +12,8 @@ func TestPlain(t *testing.T) {
 		`fatal: dropbox 400 {"error_summary":"path/malformed_path/"}`:                                   "the cloud could not do this",
 		"a sync carries deletions from this folder to another, so nothing was removed":                  "a sync carries deletions from this folder to another, so nothing was removed",
 		"file not found": "file not found",
+		"2 objects failed (first: p/big1.bin: fatal: dropbox 409: path/insufficient_space/)": "2 objects failed (first: p/big1.bin: there is not enough space in this cloud",
+		`a.bin: fatal: box 403: storage_limit_exceeded: Account storage limit reached`:       "a.bin: there is not enough space in this cloud",
 	} {
 		if got := Plain(in); got != want {
 			t.Errorf("Plain(%q) = %q, want %q", in, got, want)

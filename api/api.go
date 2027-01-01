@@ -84,6 +84,8 @@ type Server struct {
 	// refused.
 	PublicURL string
 	SendReset func(to, link, lang string) error
+	// SendConfirm mails an invited newcomer the link that confirms the address.
+	SendConfirm func(to, link, lang string) error
 	// SendMoved tells the old address that the account has a new one.
 	SendMoved func(old, email string) error
 	hub       hub
@@ -275,6 +277,8 @@ func (s *Server) Handler() http.Handler {
 	// public
 	api.HandleFunc("POST /api/v1/auth/login", s.login)
 	api.HandleFunc("POST /api/v1/auth/signup", s.signup)
+	api.HandleFunc("POST /api/v1/auth/confirm-email", s.confirmEmail)
+	api.Handle("GET /api/v1/invite", s.need(auth.Manage, s.getInvite))
 	api.HandleFunc("POST /api/v1/auth/forgot", s.forgot)
 	api.HandleFunc("POST /api/v1/auth/reset", s.resetPassword)
 	api.HandleFunc("GET /api/v1/auth/providers", s.loginProviders)

@@ -34,6 +34,8 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		Password    string `json:"password"`
 		AccountType string `json:"account_type"`
 		Company     string `json:"company"`
+		Invite      string `json:"invite"`
+		Lang        string `json:"lang"`
 	}
 	if !decodeInto(w, r, &in) {
 		return
@@ -78,6 +80,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	s.invited(r, u, in.Invite, in.Lang)
 	s.startSession(w, r, u, "signup")
 }
 

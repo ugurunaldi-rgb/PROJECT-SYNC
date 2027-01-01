@@ -591,5 +591,10 @@ const es: Record<string, string> = {
   "Only when you tap": "Solo al tocar",
   "A folder on the phone reads as empty. Nothing was removed at the destination.": "Una carpeta del teléfono aparece vacía. No se ha quitado nada en el destino.",
   "Social media": "Redes sociales",
+  "Invitation code (optional)": "Código de invitación (opcional)",
+  "Invite a friend": "Invita a un amigo",
+  "You and your friend each get 5 GB more every month, up to {0}. It counts once they confirm their email and move 100 MB.": "Tú y tu amigo recibís 5 GB más cada mes, hasta {0}. Cuenta cuando confirme su correo y mueva 100 MB.",
+  "Share link": "Compartir enlace",
+  "{0} joined, {1} counted: +{2} a month": "{0} registrados, {1} contados: +{2} al mes",
 };
 export default es;

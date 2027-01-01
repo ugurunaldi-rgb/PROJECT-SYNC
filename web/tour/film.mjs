@@ -13,11 +13,14 @@ import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = fileURLToPath(new URL("..", import.meta.url));
-const out = join(web, "public/video");
+// TOPIC=copy films tour/topics/copy.json instead of the home page's story; OUT says where to.
+const topic = process.env.TOPIC;
+const name = topic ?? "tour";
+const out = resolve(process.env.OUT ?? join(web, "public/video"));
 const origin = "http://tour.test";
 const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json" };
 const voice = resolve(process.argv[2] ?? "");
-const lines = JSON.parse(readFileSync(join(web, "tour/script.json"), "utf8"));
+const lines = JSON.parse(readFileSync(join(web, topic ? `tour/topics/${topic}.json` : "tour/script.json"), "utf8"));
 const lengths = JSON.parse(readFileSync(join(voice, "lengths.json"), "utf8"));
 const tmp = mkdtempSync(join(tmpdir(), "tour-"));
 const w = { photos: "Photos", docs: "Documents", backup: "Backup" }; // made-up folders
@@ -43,6 +46,7 @@ function account(w) {
       return { path: "", entries: drive ? [dir(w.backup, 2.1 * GB), dir(w.docs, 0.4 * GB)] : [dir(w.photos, 4.8 * GB), dir(w.docs, 1.2 * GB), { name: "CV.pdf", path: "CV.pdf", dir: false, size: 240 * 1024 }] };
     }
     if (p.endsWith("/space")) return { known: true, used: (p.includes("Google") ? 3 : 7) * GB, total: (p.includes("Google") ? 15 : 100) * GB };
+    if (p.includes("clash")) return { names: [] }; // nothing of that name is at the destination
     if (p === "/transfers" && method === "POST") {
       const t = { id: "1", request: body, state: "copying", files: 320, files_done: 0, skipped: 0, bytes: 4.8 * GB, bytes_done: 0, started: new Date().toISOString() };
       s.transfers = [t];
@@ -131,6 +135,15 @@ async function clips(browser) {
   await page.evaluate(() => document.fonts.ready);
   await shot(1.8);
   await click(page.locator(".connect-btn", { hasText: "Google Drive" }), 2.2);
+  // The app asks for that cloud's terms first; accepted here for the made-up account, off camera.
+  const terms = page.locator("dialog[open]");
+  if (await terms.count()) {
+    for (const box of await terms.locator("input[type=checkbox]").all()) await box.check();
+    await terms.locator("button:not(.secondary)").last().click();
+    await terms.waitFor({ state: "detached" });
+    await page.waitForTimeout(600);
+    await shot(2.2);
+  }
 
   // Tick a folder on the left, choose one on the right.
   scenes.pick = frames = [];
@@ -141,8 +154,10 @@ async function clips(browser) {
   await click(page.locator(".side.src .pick", { hasText: w.photos }), 1);
   await click(page.locator(".side.dst .pick", { hasText: w.backup }), 1.6);
 
-  // Move, and watch it arrive.
-  scenes.move = frames = [];
+  // Move (or, for that topic, copy), and watch it arrive.
+  scenes[topic ?? "move"] = frames = [];
+  page.on("dialog", (d) => d.accept()); // "Move 1 item?", asked by the app
+  if (topic) await click(page.locator(".movebar [role=group] button", { hasText: topic === "copy" ? "Copy" : "Move" }), 0.9);
   await click(page.locator(".movebar .go"), 0.3);
   for (const part of [0.08, 0.27, 0.46, 0.68, 0.87, 1]) {
     acct.progress(part);
@@ -150,6 +165,9 @@ async function clips(browser) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(part < 1 ? 0.6 : 2.4);
   }
+
+  // A topic video shows what comes out before how it is done.
+  if (topic) { scenes.result = [[frames.at(-1)[0], 3]]; await context.close(); return scenes; }
 
   // A nightly sync.
   scenes.sync = frames = [];
@@ -226,12 +244,12 @@ const inputs = lines.flatMap((_, i) => ["-i", join(voice, `${i}.wav`)]);
 const chord = [130.81, 196, 261.63, 329.63].map((hz) => `sin(2*PI*${hz}*t)`).join("+");
 const delays = lines.map((_, i) => `[${i + 1}:a]adelay=${Math.round((starts[i] + LEAD) * 1000)}:all=1,aresample=48000[v${i}]`).join(";");
 const mix = `${delays};aevalsrc='0.006*(${chord})*(0.8+0.2*sin(2*PI*0.11*t))':s=48000:d=${total},afade=t=in:d=2,afade=t=out:st=${total - 2.5}:d=2.5[pad];[pad]${lines.map((_, i) => `[v${i}]`).join("")}amix=inputs=${lines.length + 1}:normalize=0,loudnorm=I=-16:TP=-1.5,aresample=48000[a]`;
-const video = join(out, "tour.mp4");
+const video = join(out, `${name}.mp4`);
 execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(tmp, "f%05d.jpg"), ...inputs, "-filter_complex", mix,
   "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-ac", "1", "-t", String(total), "-movflags", "+faststart", video]);
 // The still shown before the video is played.
-execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "2", "-i", video, "-frames:v", "1", "-q:v", "5", join(out, "tour.jpg")]);
-for (const lang of ["en", "tr", "es", "it", "de"]) writeFileSync(join(out, `tour.${lang}.vtt`), subtitles(lang));
+execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "2", "-i", video, "-frames:v", "1", "-q:v", "5", join(out, `${name}.jpg`)]);
+for (const lang of ["en", "tr", "es", "it", "de"]) writeFileSync(join(out, `${name}.${lang}.vtt`), subtitles(lang));
 console.log(total.toFixed(1) + " s", Math.round(statSync(video).size / 1024) + " KB");
 if (process.env.KEEP_FRAMES) console.log(tmp);
 else rmSync(tmp, { recursive: true });
