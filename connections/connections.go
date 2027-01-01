@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/ugurunaldi-rgb/project-sync/auth"
+	"github.com/ugurunaldi-rgb/project-sync/internal/throttle"
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/azblob"
 	"github.com/ugurunaldi-rgb/project-sync/provider/box"
@@ -34,6 +36,7 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider/gdrive"
 	"github.com/ugurunaldi-rgb/project-sync/provider/onedrive"
 	s3p "github.com/ugurunaldi-rgb/project-sync/provider/s3"
+	"github.com/ugurunaldi-rgb/project-sync/provider/yandex"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 )
 
@@ -195,6 +198,7 @@ type Manager struct {
 	AllowPrivateHosts bool
 	B2API             string // Backblaze's sign-in API ("" = Backblaze; tests use a fake)
 	logins            loginFlows
+	limits            throttle.Limits // one queue of requests per connection
 	PhotosAPI         string // replaces Google Photos' address (tests)
 }
 
@@ -440,6 +444,9 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 	if err != nil {
 		return nil, err
 	}
+	// The clouds of people's own accounts are sent their requests in turn.
+	hc := &http.Client{Transport: m.limits.Transport(c.ID, nil)}
+	paced := context.WithValue(ctx, oauth2.HTTPClient, hc)
 	switch c.Kind {
 	case S3Keys:
 		return m.openS3(ctx, c, sec, u, endpoint)
@@ -463,13 +470,13 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 			return nil, errors.New("Google Drive connections need CLOUDSYNC_GOOGLE_CLIENT_ID/SECRET on the worker")
 		}
 		ts := m.refreshing(ctx, c, sec, m.googleConfig())
-		opts := []option.ClientOption{option.WithTokenSource(ts)}
+		opts := []option.ClientOption{option.WithHTTPClient(oauth2.NewClient(paced, ts))}
 		if endpoint != "" {
 			opts = append(opts, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/"))
 		}
 		return gdrive.Open(ctx, u.Host, u.Path, opts...)
 	case GPhotosOAuth:
-		return m.photos(ctx, c, sec)
+		return m.photos(paced, c, sec)
 	case DropboxOAuth:
 		if m.Dropbox.ClientID == "" {
 			return nil, errors.New("Dropbox connections need CLOUDSYNC_DROPBOX_APP_KEY/SECRET on the worker")
@@ -478,14 +485,18 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 			return nil, errors.New("dropbox URIs start with dropbox://root/")
 		}
 		ts := m.refreshing(ctx, c, sec, m.dropboxConfig())
-		st := dropbox.New(oauth2.NewClient(ctx, ts), u.Path)
+		st := dropbox.New(oauth2.NewClient(paced, ts), u.Path)
 		st.SetEndpoint(cmp.Or(endpoint, m.DropboxAPI))
 		return st, nil
 	case FTPLogin, SFTPLogin:
 		return m.openRemote(c, sec, u)
 	case WebDAVLogin:
 		if signedInYandex(c) {
-			return m.openFolderCloud(ctx, c, sec, u.Path)
+			st, err := m.openFolderCloud(ctx, c, sec, u.Path)
+			if y, ok := st.(*yandex.Store); ok {
+				y.SetHTTPClient(hc)
+			}
+			return st, err
 		}
 		return m.openWebDAV(c, sec, u)
 	case BoxOAuth:
@@ -493,7 +504,7 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 			return nil, errors.New("Box connections need CLOUDSYNC_BOX_CLIENT_ID/SECRET on the worker")
 		}
 		ts := m.boxSource(ctx, c, false)
-		st := box.New(oauth2.NewClient(ctx, ts), box.RootID(u.Host), u.Path)
+		st := box.New(oauth2.NewClient(paced, ts), box.RootID(u.Host), u.Path)
 		st.SetEndpoint(cmp.Or(endpoint, m.BoxAPI))
 		return st, nil
 	}
@@ -519,7 +530,7 @@ func (m *Manager) open(ctx context.Context, c pgstate.Connection, uri, endpoint 
 	default:
 		return nil, fmt.Errorf("unknown connection kind %q", c.Kind)
 	}
-	return onedrive.New(nil, graph+drivePath, prefix, func(context.Context) (string, error) {
+	return onedrive.New(hc, graph+drivePath, prefix, func(context.Context) (string, error) {
 		t, err := ts.Token()
 		if err != nil {
 			return "", fmt.Errorf("connection %q: sign-in failed: %w", c.Name, err)
