@@ -473,6 +473,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         await api.deleteFiles(from.conn, part.filter((x) => !x.dir).map((x) => x.p), part.filter((x) => x.dir).map((x) => x.p), forever);
       }
       setSel({ conn: "", paths: new Set() });
+      if (into !== null && from.items.some((i) => into === i.path || into.startsWith(i.path + "/"))) setInto(null);
     } catch (e) { onError(new Error(tServer((e as Error).message))); }
     refresh(from.conn);
   };
@@ -661,6 +662,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
             <div className="side-head">
               <div><h2>{c.name}</h2><p>{[!connLabel(c).startsWith(c.name) && connLabel(c), c.access === "read" && t("view only"), root && baseName(root), totalText(c.name)].filter(Boolean).join(" · ") || "…"}</p></div>
               <span className="side-actions">
+                {operate && c.access !== "read" && c.kind !== "gphotos_oauth" && (at === "src" ? from && from.conn === c.name : into !== null) && <button type="button" className="secondary" onClick={() => erase(at === "src" ? from! : { conn: c.name, items: [{ path: into!, dir: true }] })}>{t("Delete")}</button>}
                 {at === "dst" && operate && canDrop(null, rootLoc) && <button type="button" className="secondary" onClick={() => pickUpload(into === null ? rootLoc : { conn: c.name, path: into })}>{t("Upload")}</button>}
                 {operate && c.access !== "read" && <NewFolder conn={c.name} folder={at === "dst" && into !== null ? into : root} onDone={() => refresh(c.name)} />}
                 {conns.length > 1 && <span className="order-move">{([-1, 1] as const).map((by) => <button key={by} type="button" className="secondary" aria-label={t(by < 0 ? "Move {name} left" : "Move {name} right", { name: c.name })} onClick={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), c.name, by)}>{by < 0 ? "←" : "→"}</button>)}</span>}
@@ -802,7 +804,6 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
                 {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
                 {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
                 {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"], ["week", "Every week"], ["month", "Every month"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
-                {from && connOf(from.conn)?.access !== "read" && connOf(from.conn)?.kind !== "gphotos_oauth" && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
                 <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : toPool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>

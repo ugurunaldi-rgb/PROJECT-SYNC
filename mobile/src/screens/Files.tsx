@@ -431,19 +431,21 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("Each file leaves {0} only after it has arrived. It goes to the recycle bin there.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
   ]);
-  const erase = () => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, from.conn]),
+  // Delete stands beside the side it deletes from: ticked items above, the chosen folder below.
+  const mayErase = (c?: Connection) => !!c && c.kind !== "gphotos_oauth" && c.access !== "read";
+  const erase = (conn: string, cur: Connection | undefined, picked: { path: string; name: string; dir: boolean }[], done: () => void) => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, conn]),
     picked.slice(0, 5).map((e) => e.name).join(", ") + (picked.length > 5 ? "…" : "") + "\n\n" + (!cur?.trash ? (picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They are deleted for good and cannot be undone.") : tx("They are deleted for good and cannot be undone.")) : picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They go to that cloud's recycle bin.") : tx("They go to that cloud's recycle bin.")), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: async () => {
       try {
         for (let i = 0; i < picked.length; i += 100) {
           const part = picked.slice(i, i + 100);
-          await api.deleteFiles(from.conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path), !cur?.trash);
+          await api.deleteFiles(conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path), !cur?.trash);
         }
-        setTicked(new Map());
+        done();
       }
       catch (e) { onError(e); }
       sizes.forget();
-      spaces.reload(from.conn);
+      spaces.reload(conn);
       f.load(true);
     } },
   ]);
@@ -661,7 +663,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           <>
             <Running list={running} conns={conns} operate={operate} onError={onError} />
             <View style={st.source}>
-              <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text>
+              <View style={st.sideRow}>
+                <Text style={st.sideLabel}>{tx("From here")}</Text>
+                {operate && count > 0 && mayErase(cur) && <Pressable accessibilityRole="button" hitSlop={12} onPress={() => erase(from.conn, cur, picked, () => setTicked(new Map()))}><Text style={st.link}>{tx("Delete")}</Text></Pressable>}
+              </View>
               <Tiles conns={conns} value={from.conn} onChange={show} onAdd={operate ? onConnect : undefined} phone={{ on: false, pick: () => setPhone(true) }} />
               <View>
                 <View style={[st.head, { flexWrap: "wrap" }]}><H1>{from.conn}</H1>{cur?.access === "read" && <View><Badge text={tx("view only")} /></View>}</View>
@@ -725,7 +730,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         // the files and the Copy button stay in view on a small phone or with large text.
         <View ref={drop} collapsable={false} style={[st.targetBox, { maxHeight: tall * 0.36 }, over && st.over]}>
         <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
-          <Text style={st.sideLabel}>{tx("To here")}</Text>
+          <View style={[st.sideRow, { paddingHorizontal: 0 }]}>
+            <Text style={st.sideLabel}>{tx("To here")}</Text>
+            {operate && !toPool && !!to && !!dst && to.path !== (dst.root ?? "") && mayErase(dst) && <Pressable accessibilityRole="button" hitSlop={12} onPress={() => erase(to.conn, dst, [{ path: to.path, name: to.path.split("/").pop()!, dir: true }], () => { setSide((s) => ({ ...s, to: topOf(dst!) })); f.load(true); })}><Text style={st.link}>{tx("Delete")}</Text></Pressable>}
+          </View>
           {pools.map((p, i) => p.length >= 2 && (
             <Pressable key={i} accessibilityRole="radio" accessibilityState={{ checked: i === poolAt }} hitSlop={6} onPress={() => setPoolAt(i === poolAt ? -1 : i)}><Text style={st.toName} numberOfLines={2}>{(i === poolAt ? "◉ " : "○ ") + p.join(" + ")}</Text></Pressable>
           ))}
@@ -754,7 +762,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>
-              {cur && cur.kind !== "gphotos_oauth" && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
           {also ? (
@@ -805,6 +812,7 @@ const st = StyleSheet.create({
   runTitle: { color: colors.ink, fontSize: 20, lineHeight: 25, fontWeight: "800", letterSpacing: -0.2 },
   pct: { color: colors.ink, fontSize: 18, fontWeight: "800" },
   finName: { flex: 1, color: colors.ink, fontSize: 15, fontWeight: "600" },
+  sideRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, paddingHorizontal: 16 },
   sideLabel: { color: colors.ink, fontSize: 15, fontWeight: "500" },
   source: { backgroundColor: colors.card, paddingTop: 14, paddingBottom: 8, gap: 8 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4 },
