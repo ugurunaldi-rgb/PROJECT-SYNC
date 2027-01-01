@@ -118,7 +118,6 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 // ---- The two sides ----
 
 type Side = "src" | "dst";
-const shareable = ["onedrive_oauth", "gdrive_oauth", "s3_keys"]; // connections.Shareable
 const trashes = ["gdrive_oauth", "onedrive_oauth", "onedrive_app", "dropbox_oauth", "box_oauth"]; // connections.Trashes
 // "new": nothing is said about the name, so a file of the same size counts as
 // already there and a different one is kept beside it.
@@ -563,7 +562,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
             {look === "detail" && !!en.modified && <span className="muted small modified">{new Date(en.modified).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</span>}
               <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
-            {at === "src" && chosen && sel.paths.size === 1 && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir })}>{t("Share")}</button>}
+            {chosen && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir, more: at === "src" ? from?.items.filter((i) => i.path !== en.path) : [] })}>{t("Share")}{at === "src" && sel.paths.size > 1 && ` (${sel.paths.size})`}</button>}
             {operate && chosen && c.access !== "read" && c.kind !== "gphotos_oauth" && <button type="button" className="row-share" onClick={() => { const d = at === "src" ? from : { conn: c.name, items: [{ path: en.path, dir: true }] }; if (d) erase(d); }}>{t("Delete")}{at === "src" && sel.paths.size > 1 && ` (${sel.paths.size})`}</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
@@ -778,7 +777,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); }
   };
   const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
-  const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read" && shareable.includes(c.kind); };
+  const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read"; };
   return (
     <>
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}

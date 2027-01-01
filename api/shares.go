@@ -210,6 +210,9 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	var rel string
 	if err == nil {
 		l, rel, err = s.Conns.Linker(ctx, in.Connection, in.Path)
+		if errors.Is(err, connections.ErrNotShareable) {
+			l, err = s.ownLink(r, in.Connection, in.Path, in.Dir)
+		}
 	}
 	if err != nil {
 		s.shareError(w, err)
@@ -222,7 +225,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if had {
-		if err := l.CloseLink(ctx, old.LinkID); err != nil && !errors.Is(err, provider.ErrNotFound) {
+		if err := s.closeLink(ctx, old); err != nil {
 			s.shareError(w, err)
 			return
 		}
@@ -233,6 +236,12 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	}
 	until := time.Now().Add(time.Duration(in.Days) * 24 * time.Hour).Truncate(time.Second)
 	link, err := l.CreateLink(ctx, rel, in.Dir, until)
+	// Files yes, folders no (S3): ours then.
+	if errors.Is(err, provider.ErrUnsupported) || errors.Is(err, connections.ErrNeedFolder) {
+		if l, err = s.ownLink(r, in.Connection, in.Path, in.Dir); err == nil {
+			link, err = l.CreateLink(ctx, rel, in.Dir, until)
+		}
+	}
 	if err != nil {
 		s.shareError(w, err)
 		return
@@ -290,11 +299,7 @@ func (s *Server) closeShare(w http.ResponseWriter, r *http.Request) {
 
 // endShare closes a link in its cloud, then forgets it.
 func (s *Server) endShare(ctx context.Context, x pgstate.Share) error {
-	l, _, err := s.Conns.Linker(ctx, x.ConnName, x.Path)
-	if err != nil {
-		return err
-	}
-	if err := l.CloseLink(ctx, x.LinkID); err != nil && !errors.Is(err, provider.ErrNotFound) {
+	if err := s.closeLink(ctx, x); err != nil {
 		return err
 	}
 	return s.DB.DeleteShare(ctx, x)

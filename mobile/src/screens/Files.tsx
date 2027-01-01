@@ -192,9 +192,9 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 // ---- one file or folder ----
 
-interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void; erase: () => void }
+interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void; erase: () => void; share: () => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share, deletes }: { deletes: number; share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, shares, deletes }: { deletes: number; shares: number; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
@@ -215,13 +215,13 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size,
           </View>
           {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
-        {share && <Pressable accessibilityRole="button" hitSlop={10} onPress={share} style={st.share}><Text style={st.shareText}>{tx("Share")}</Text></Pressable>}
+        {shares > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.share} style={st.share}><Text style={st.shareText}>{tx("Share") + (shares > 1 ? ` (${shares})` : "")}</Text></Pressable>}
         {on && deletes > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete") + (deletes > 1 ? ` (${deletes})` : "")}</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => !a.share === !b.share && a.deletes === b.deletes && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => a.shares === b.shares && a.deletes === b.deletes && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -261,7 +261,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const spaces = useSpaces((conns ?? []).map((c) => c.name), fmtBytes);
   const sizes = useSizes(from.conn, (f.entries ?? []).filter((e) => e.dir && e.size <= 0).map((e) => e.path));
   const sizeOf = (e: Entry) => (e.dir && e.size <= 0 ? sizes.text(e.path, fmtBytes) : e.size > 0 ? fmtBytes(e.size) : "");
-  const [sharing, setSharing] = useState<Entry | null>(null);
+  const [sharing, setSharing] = useState<{ conn: string; items: { path: string; dir: boolean }[] } | null>(null);
   const [pools, setPools] = useState<string[][]>([]); // the spaces joined from ticked clouds (none = off)
   const [poolAt, setPoolAt] = useState(0); // which joined space is the destination (-1 = a single cloud)
   const pool = pools[poolAt];
@@ -624,12 +624,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   // The rows are redrawn only when they change, so what they call is kept in
   // one place that stays the same between drawings.
   const eraseTicked = () => erase(from.conn, cur, picked, () => setTicked(new Map()));
-  const act = useRef({ open, toggle, startDrag, endDrag, download, erase: eraseTicked });
-  act.current = { open, toggle, startDrag, endDrag, download, erase: eraseTicked };
+  const shareTicked = () => setSharing({ conn: from.conn, items: picked });
+  const act = useRef({ open, toggle, startDrag, endDrag, download, erase: eraseTicked, share: shareTicked });
+  act.current = { open, toggle, startDrag, endDrag, download, erase: eraseTicked, share: shareTicked };
   const rows = useRef<RowActions>({
     press: (e) => (e.dir ? act.current.open(e.path) : operate ? act.current.toggle(e.path) : undefined),
     toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
-    erase: () => act.current.erase(),
+    erase: () => act.current.erase(), share: () => act.current.share(),
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
@@ -707,7 +708,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
         renderItem={({ item }) => <Row deletes={operate && mayErase(cur) && ticked.has(item.path) ? picked.length : 0} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
-          share={count === 1 && ticked.has(item.path) && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") ? () => setSharing(item) : undefined} />}
+          shares={operate && cur?.access !== "read" && ticked.has(item.path) ? picked.length : 0} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -732,7 +733,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
           <View style={[st.sideRow, { paddingHorizontal: 0 }]}>
             <Text style={st.sideLabel}>{tx("To here")}</Text>
+            <View style={{ flexDirection: "row", gap: 16, marginLeft: "auto" }}>
+            {operate && !toPool && !!to && !!dst && to.path !== (dst.root ?? "") && dst.access !== "read" && <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setSharing({ conn: to.conn, items: [{ path: to.path, dir: true }] })}><Text style={st.link}>{tx("Share")}</Text></Pressable>}
             {operate && !toPool && !!to && !!dst && to.path !== (dst.root ?? "") && mayErase(dst) && <Pressable accessibilityRole="button" hitSlop={12} onPress={() => erase(to.conn, dst, [{ path: to.path, name: to.path.split("/").pop()!, dir: true }], () => { setSide((s) => ({ ...s, to: topOf(dst!) })); f.load(true); })}><Text style={st.link}>{tx("Delete")}</Text></Pressable>}
+            </View>
           </View>
           {pools.map((p, i) => p.length >= 2 && (
             <Pressable key={i} accessibilityRole="radio" accessibilityState={{ checked: i === poolAt }} hitSlop={6} onPress={() => setPoolAt(i === poolAt ? -1 : i)}><Text style={st.toName} numberOfLines={2}>{(i === poolAt ? "◉ " : "○ ") + p.join(" + ")}</Text></Pressable>
@@ -790,7 +794,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       )}
       {choosing && to && <Target conns={conns.filter((c) => c.access !== "read" && (choosing === "to" || c.name !== from.conn))} at={choosing === "also" ? also ?? target(conns.filter((c) => c.name !== to.conn), from.conn) ?? to : to} onClose={() => setChoosing(false)}
         onPick={(l) => { if (choosing === "also") setAlso(l); else setSide((s) => ({ ...s, to: l })); setChoosing(false); }} onError={onError} />}
-      {sharing && <ShareSheet conn={from.conn} path={sharing.path} dir={sharing.dir} onClose={() => setSharing(null)} />}
+      {sharing && <ShareSheet conn={sharing.conn} items={sharing.items} onClose={() => setSharing(null)} />}
       {searching && <Search onClose={() => setSearching(false)} onOpen={(x) => {
         setSearching(false);
         setSide((s) => ({ ...s, from: { conn: x.connection, path: x.dir ? x.path : parent(x.path) } }));

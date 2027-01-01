@@ -365,6 +365,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/site/users/{id}/sign-ins", s.site(pgstate.StaffOperator, s.siteSignIns))
 	api.Handle("GET /api/v1/site/users/{id}", s.site(pgstate.StaffOperator, s.siteCard))
 	mux.Handle("/api/", limitBody(api))
+	mux.HandleFunc("GET /s/{token}", s.openLink)
 	if s.Panel != nil {
 		mux.Handle("/", spa(s.Panel))
 	}

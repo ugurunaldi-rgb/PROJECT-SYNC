@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -111,9 +112,44 @@ func TestSearchAndShare(t *testing.T) {
 	if code, _ := share(drive, "yok.pdf", false, 1); code != 404 {
 		t.Fatalf("missing file: %d", code)
 	}
-	if code, _ := share(bucket, "files/arsiv "+word, true, 1); code != 400 {
-		t.Fatalf("S3 folder: %d", code)
+	// What the cloud cannot link (here a folder) gets our own link: open to
+	// anyone, until it is closed or its time is over.
+	fetch := func(u any) (int, string) {
+		res, err := http.Get(u.(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
 	}
+	if code, _ := share(bucket, "files/yok", true, 1); code != 404 {
+		t.Fatalf("missing folder: %d", code)
+	}
+	code, own := share(bucket, "files/arsiv "+word, true, 1)
+	if code != 201 || own["closable"] != true {
+		t.Fatalf("S3 folder: %d %v", code, own)
+	}
+	if code, body := fetch(own["url"]); code != 200 || !strings.HasPrefix(body, "PK") || !strings.Contains(body, "a.txt") {
+		t.Fatalf("open the link: %d %q", code, body)
+	}
+	if code, _ := fetch(own["url"].(string) + "x"); code != 404 {
+		t.Fatalf("a guessed link: %d", code)
+	}
+	if code, _ := call(t, srv, "DELETE", fmt.Sprintf("/api/v1/shares/%v", int64(own["id"].(float64))), token, nil); code != 204 {
+		t.Fatalf("close our link: %d", code)
+	}
+	if code, _ := fetch(own["url"]); code != 404 {
+		t.Fatalf("closed link: %d", code)
+	}
+	_, own = share(bucket, "files/arsiv "+word, true, 1)
+	if _, err := testDB.Pool().Exec(ctx, "UPDATE share_links SET expires_at = now() - interval '1 second' WHERE id = $1", int64(own["id"].(float64))); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := fetch(own["url"]); code != 404 {
+		t.Fatalf("ended link: %d", code)
+	}
+	testAPI.CloseEnded(ctx)
 	if code, m := share(bucket, "files/arsiv "+word+"/a.txt", false, 30); code != 201 || m["closable"] != false || !strings.Contains(m["url"].(string), "X-Amz-Expires=6") {
 		t.Fatalf("S3 file (at most 7 days): %d %v", code, m)
 	}

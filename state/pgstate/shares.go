@@ -75,6 +75,21 @@ func (db *DB) ClaimEndedShares(ctx context.Context, retry time.Duration) ([]Shar
 // ErrShareNotFound: no such open link in this tenant.
 var ErrShareNotFound = errors.New("no such link")
 
+// LiveShare finds, in all tenants, the open link with this link_id: whoever
+// has a link of ours is not signed in. A blocked maker's links stay shut.
+func (db *DB) LiveShare(ctx context.Context, linkID string) (Share, error) {
+	list, err := collectShares(db.pool.Query(ctx, `SELECT `+shareCols+` FROM share_links s JOIN connections c ON c.id = s.conn_id
+		WHERE s.link_id = $1 AND s.expires_at > now()
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.org_id = s.org_id AND u.email = s.created_by AND (u.blocked OR u.disabled))`, linkID))
+	if err == nil && len(list) == 0 {
+		err = ErrShareNotFound
+	}
+	if err != nil {
+		return Share{}, err
+	}
+	return list[0], nil
+}
+
 // ShareByID finds one of the tenant's open links.
 func (db *DB) ShareByID(ctx context.Context, id int64) (Share, error) {
 	list, err := collectShares(db.pool.Query(ctx, `SELECT `+shareCols+` FROM share_links s JOIN connections c ON c.id = s.conn_id
