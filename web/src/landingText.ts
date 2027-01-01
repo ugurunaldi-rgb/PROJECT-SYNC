@@ -69,7 +69,7 @@ const en = {
       ["Do I need to keep my computer on?", "No. Transfers and scheduled syncs run on our side, so you can close the page."],
     ],
   },
-  invite: { title: "Invite a friend", strip: "You both get 5 GB more every month.", body: "You and your friend each get 5 GB more every month, up to 50 GB. It counts once your friend confirms their email and moves 100 MB.", cta: "Sign up and get your link", ctaIn: "Get your link", later: "Not now" },
+  invite: { title: "Invite a friend", strip: "You both get 5 GB more every month.", body: "You and your friend each get 5 GB more every month, up to 25 GB. It counts once your friend confirms their email and moves 100 MB.", cta: "Sign up and get your link", ctaIn: "Get your link", later: "Not now" },
   foot: { line: "Your files, cloud to cloud, with no copy left behind.", privacy: "Privacy policy" },
 };
 
@@ -135,7 +135,7 @@ const tr: LandingText = {
       ["Bilgisayarım açık kalmalı mı?", "Hayır. Aktarımlar ve zamanlanmış senkronlar bizim tarafımızda çalışır, sayfayı kapatabilirsiniz."],
     ],
   },
-  invite: { title: "Arkadaşını davet et", strip: "İkiniz de her ay 5 GB fazla alın.", body: "Siz ve arkadaşınız her ay 5 GB'ar fazla alırsınız, en çok 50 GB. Arkadaşınız e-postasını onaylayıp 100 MB aktarınca sayılır.", cta: "Üye olun, bağlantınızı alın", ctaIn: "Bağlantımı al", later: "Şimdi değil" },
+  invite: { title: "Arkadaşını davet et", strip: "İkiniz de her ay 5 GB fazla alın.", body: "Siz ve arkadaşınız her ay 5 GB'ar fazla alırsınız, en çok 25 GB. Arkadaşınız e-postasını onaylayıp 100 MB aktarınca sayılır.", cta: "Üye olun, bağlantınızı alın", ctaIn: "Bağlantımı al", later: "Şimdi değil" },
   foot: { line: "Dosyalarınız buluttan buluta, arkada kopya kalmadan.", privacy: "Gizlilik ve KVKK" },
 };
 
@@ -199,7 +199,7 @@ const es: LandingText = {
       ["¿Tengo que dejar el ordenador encendido?", "No. Las transferencias y sincronizaciones programadas corren en nuestro lado, así que puedes cerrar la página."],
     ],
   },
-  invite: { title: "Invita a un amigo", strip: "Los dos ganáis 5 GB más cada mes.", body: "Tú y tu amigo ganáis 5 GB más cada mes cada uno, hasta 50 GB. Cuenta cuando tu amigo confirma su correo y mueve 100 MB.", cta: "Regístrate y consigue tu enlace", ctaIn: "Ver mi enlace", later: "Ahora no" },
+  invite: { title: "Invita a un amigo", strip: "Los dos ganáis 5 GB más cada mes.", body: "Tú y tu amigo ganáis 5 GB más cada mes cada uno, hasta 25 GB. Cuenta cuando tu amigo confirma su correo y mueve 100 MB.", cta: "Regístrate y consigue tu enlace", ctaIn: "Ver mi enlace", later: "Ahora no" },
   foot: { line: "Tus archivos, de nube a nube, sin dejar copia atrás.", privacy: "Privacidad (en inglés)" },
 };
 
@@ -263,7 +263,7 @@ const it: LandingText = {
       ["Devo tenere acceso il computer?", "No. Trasferimenti e sincronizzazioni pianificate girano da noi, quindi puoi chiudere la pagina."],
     ],
   },
-  invite: { title: "Invita un amico", strip: "5 GB in più al mese per entrambi.", body: "Tu e il tuo amico ricevete 5 GB in più ogni mese a testa, fino a 50 GB. Vale quando il tuo amico conferma l'email e sposta 100 MB.", cta: "Registrati e ottieni il tuo link", ctaIn: "Il mio link", later: "Non ora" },
+  invite: { title: "Invita un amico", strip: "5 GB in più al mese per entrambi.", body: "Tu e il tuo amico ricevete 5 GB in più ogni mese a testa, fino a 25 GB. Vale quando il tuo amico conferma l'email e sposta 100 MB.", cta: "Registrati e ottieni il tuo link", ctaIn: "Il mio link", later: "Non ora" },
   foot: { line: "I tuoi file, da cloud a cloud, senza lasciare copie.", privacy: "Privacy (in inglese)" },
 };
 
@@ -327,7 +327,7 @@ const de: LandingText = {
       ["Muss mein Computer anbleiben?", "Nein. Übertragungen und geplante Synchronisierungen laufen bei uns, du kannst die Seite schließen."],
     ],
   },
-  invite: { title: "Lade Freunde ein", strip: "Ihr bekommt beide jeden Monat 5 GB mehr.", body: "Du und dein Freund bekommt jeweils 5 GB mehr pro Monat, bis zu 50 GB. Es zählt, sobald dein Freund die E-Mail bestätigt und 100 MB übertragen hat.", cta: "Registrieren und Link holen", ctaIn: "Meinen Link holen", later: "Nicht jetzt" },
+  invite: { title: "Lade Freunde ein", strip: "Ihr bekommt beide jeden Monat 5 GB mehr.", body: "Du und dein Freund bekommt jeweils 5 GB mehr pro Monat, bis zu 25 GB. Es zählt, sobald dein Freund die E-Mail bestätigt und 100 MB übertragen hat.", cta: "Registrieren und Link holen", ctaIn: "Meinen Link holen", later: "Nicht jetzt" },
   foot: { line: "Deine Dateien, von Cloud zu Cloud, ohne Kopie dazwischen.", privacy: "Datenschutz (auf Englisch)" },
 };
 
