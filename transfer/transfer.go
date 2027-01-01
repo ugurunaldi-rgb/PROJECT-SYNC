@@ -883,6 +883,7 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		} else {
 			rc, o, err = readahead.Open(ctx, f.src, f.srcKey)
 		}
+		fromSource := err != nil // the pause below is then not this cloud's
 		if err == nil {
 			size := f.size
 			if f.part == nil && o.Size >= 0 && o.Size != size {
@@ -935,7 +936,9 @@ func (m *Manager) copyFile(ctx context.Context, j *job, dst provider.Provider, f
 		wait := min(time.Duration(1<<min(a, 6))*time.Second, time.Minute)
 		if rl != nil {
 			wait = max(min(wait, time.Minute), rl.RetryAfter)
-			m.holdOff(cloud, m.every(wait)) // every transfer into this cloud
+			if !fromSource {
+				m.holdOff(cloud, m.every(wait)) // every transfer into this cloud
+			}
 		}
 		select {
 		case <-time.After(m.every(wait)):

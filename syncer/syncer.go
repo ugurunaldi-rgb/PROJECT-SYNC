@@ -427,10 +427,13 @@ var ErrDigestMismatch = fmt.Errorf("%w: content digest mismatch", provider.ErrRe
 // bigFiles is how many big files one run copies at one time.
 const bigFiles = 4
 
+// slowStep is how much longer each wait for a throttling cloud is.
+var slowStep = time.Second
+
 // transfer copies o like transferOnce. When a cloud asks to slow down it waits
 // (without a slot) and tries again.
 func transfer(ctx context.Context, s *slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, string, error) {
-	const attempts = 6
+	const attempts = 30 // waits grow by a second: about seven minutes in all
 	for a := 1; ; a++ {
 		out, sum, err := transferOnce(ctx, s, from, to, o, key)
 		var rl *provider.RateLimitedError
@@ -438,7 +441,7 @@ func transfer(ctx context.Context, s *slots.Slots, from, to provider.Provider, o
 			return out, sum, err
 		}
 		select {
-		case <-time.After(max(rl.RetryAfter, time.Duration(a)*time.Second)):
+		case <-time.After(max(rl.RetryAfter, time.Duration(min(a, 60))*slowStep)):
 		case <-ctx.Done():
 			return out, sum, ctx.Err()
 		}

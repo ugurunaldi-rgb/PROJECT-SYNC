@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/internal/readahead"
 	"github.com/ugurunaldi-rgb/project-sync/internal/slots"
@@ -60,6 +61,8 @@ func bufferBudget() (*readahead.Budget, error) {
 func tuneHTTP() {
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		t.MaxIdleConnsPerHost = 32
+		// as Google's library does: a connection gone dead is found, not waited on
+		t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 31 * time.Second}
 		t.WriteBufferSize, t.ReadBufferSize = 64<<10, 64<<10
 	}
 }

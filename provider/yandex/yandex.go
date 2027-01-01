@@ -45,6 +45,9 @@ func New(tokens oauth2.TokenSource, api, root string) *Store {
 	return &Store{Store: remotefs.New(f, root), fs: f}
 }
 
+// SetHTTPClient sends the requests through hc.
+func (s *Store) SetHTTPClient(hc *http.Client) { s.fs.hc = hc }
+
 // Space reports the account's quota; what lies in the bin counts as used.
 func (s *Store) Space(ctx context.Context) (provider.Space, error) {
 	var d struct {

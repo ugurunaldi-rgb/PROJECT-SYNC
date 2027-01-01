@@ -365,3 +365,36 @@ func TestKeepsTryingThroughDroppedConnections(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 }
+
+// limitedGet refuses the first read with a rate limit.
+type limitedGet struct {
+	provider.Provider
+	left atomic.Int64
+}
+
+func (l *limitedGet) Get(ctx context.Context, key string, r *provider.Range) (io.ReadCloser, provider.Object, error) {
+	if l.left.Add(-1) >= 0 {
+		return nil, provider.Object{}, &provider.RateLimitedError{RetryAfter: time.Millisecond}
+	}
+	return l.Provider.Get(ctx, key, r)
+}
+
+// The cloud read from asked for the pause, not the one written to.
+func TestASlowSourceDoesNotHoldTheDestination(t *testing.T) {
+	m, c, _ := setup()
+	m.speed = 1000
+	put(t, c["a"], "x.txt", "x")
+	l := &limitedGet{Provider: c["a"]}
+	l.left.Store(1)
+	c["a"] = l
+	st, err := m.Start(context.Background(), Request{SrcConn: "a", DstConn: "b", DstPath: "to", Items: []Item{{Path: "x.txt"}}}, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = wait(t, m, st.ID); st.State != Done {
+		t.Fatalf("status = %+v", st)
+	}
+	if _, held := m.cool.Load("b"); held {
+		t.Fatal("uploads into b were held back")
+	}
+}

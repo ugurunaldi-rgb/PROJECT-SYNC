@@ -34,3 +34,27 @@ func TestWaitsOutRateLimits(t *testing.T) {
 		t.Fatalf("res = %+v, err = %v", res, err)
 	}
 }
+
+// throttled refuses the first uploads, as a cloud under load does for a while.
+type throttled struct {
+	*memory.Store
+	left atomic.Int64
+}
+
+func (l *throttled) Put(ctx context.Context, key string, r io.Reader, meta provider.PutMeta) (provider.Object, error) {
+	if l.left.Add(-1) >= 0 {
+		return provider.Object{}, &provider.RateLimitedError{RetryAfter: time.Millisecond}
+	}
+	return l.Store.Put(ctx, key, r, meta)
+}
+
+func TestWaitsOutALongRateLimit(t *testing.T) {
+	defer syncer.SetSlowStep(time.Millisecond)()
+	src, dst := memory.New(), &throttled{Store: memory.New()}
+	dst.left.Store(20)
+	put(t, src, "a", "1")
+	res, err := syncer.Run(context.Background(), src, dst, syncer.Options{MaxDelete: -1})
+	if err != nil || len(res.Copied) != 1 || len(res.Errors) != 0 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+}

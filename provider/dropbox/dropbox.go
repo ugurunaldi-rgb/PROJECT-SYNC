@@ -5,6 +5,7 @@ package dropbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,9 +37,10 @@ const HashContent provider.HashType = "dropbox"
 type Store struct {
 	hc                *http.Client
 	API, Content      string
-	prefix            string // "" or "a/b"
-	ChunkSize         int64  // upload session chunk for large or unknown-size bodies
-	SimpleUploadLimit int64  // largest known-size body sent with one files/upload
+	prefix            string        // "" or "a/b"
+	ChunkSize         int64         // upload session chunk for large or unknown-size bodies
+	SimpleUploadLimit int64         // largest known-size body sent with one files/upload
+	RetryPause        time.Duration // before a piece of a large upload is sent again
 }
 
 func New(hc *http.Client, prefix string) *Store {
@@ -46,7 +48,7 @@ func New(hc *http.Client, prefix string) *Store {
 		hc = http.DefaultClient
 	}
 	return &Store{hc: hc, API: DefaultAPI, Content: DefaultContent, prefix: strings.Trim(prefix, "/"),
-		ChunkSize: 8 << 20, SimpleUploadLimit: singleLimit}
+		ChunkSize: 8 << 20, SimpleUploadLimit: singleLimit, RetryPause: 2 * time.Second}
 }
 
 // Open serves dropbox://root/folder with the static token in DROPBOX_TOKEN
@@ -415,7 +417,14 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 		n, err = io.ReadFull(r, buf)
 		if n > 0 && err == nil {
 			cur := map[string]any{"cursor": map[string]any{"session_id": start.SessionID, "offset": offset}, "close": false}
-			if err := s.contentJSON(ctx, "/files/upload_session/append_v2", cur, bytes.NewReader(buf[:n]), int64(n), nil); err != nil {
+			err := provider.SendPiece(ctx, s.RetryPause, func(try int) error {
+				err := s.contentJSON(ctx, "/files/upload_session/append_v2", cur, bytes.NewReader(buf[:n]), int64(n), nil)
+				if try > 1 && err != nil && strings.Contains(err.Error(), "incorrect_offset") {
+					return nil // it had arrived although the answer was lost
+				}
+				return err
+			})
+			if err != nil {
 				return provider.Object{}, err
 			}
 			offset += int64(n)
@@ -425,7 +434,18 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, pm provider.PutM
 			return provider.Object{}, err
 		}
 		fin := map[string]any{"cursor": map[string]any{"session_id": start.SessionID, "offset": offset}, "commit": s.commit(p, pm.IfMatch)}
-		err = s.contentJSON(ctx, "/files/upload_session/finish", fin, bytes.NewReader(buf[:n]), int64(n), &m)
+		// Only "slow down" leaves the session as it was: after another fault the
+		// file may be there already.
+		var done error
+		err = provider.SendPiece(ctx, s.RetryPause, func(int) error {
+			done = s.contentJSON(ctx, "/files/upload_session/finish", fin, bytes.NewReader(buf[:n]), int64(n), &m)
+			var rl *provider.RateLimitedError
+			if errors.As(done, &rl) {
+				return done
+			}
+			return nil
+		})
+		err = cmp.Or(err, done)
 		return s.object(m), err
 	}
 }
