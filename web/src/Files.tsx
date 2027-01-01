@@ -564,6 +564,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
               <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
             {at === "src" && chosen && sel.paths.size === 1 && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir })}>{t("Share")}</button>}
+            {operate && chosen && c.access !== "read" && c.kind !== "gphotos_oauth" && <button type="button" className="row-share" onClick={() => { const d = at === "src" ? from : { conn: c.name, items: [{ path: en.path, dir: true }] }; if (d) erase(d); }}>{t("Delete")}</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
           {exp && <ul className="tree">{tree(at, c, en.path, depth + 1)}</ul>}
@@ -662,7 +663,6 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
             <div className="side-head">
               <div><h2>{c.name}</h2><p>{[!connLabel(c).startsWith(c.name) && connLabel(c), c.access === "read" && t("view only"), root && baseName(root), totalText(c.name)].filter(Boolean).join(" · ") || "…"}</p></div>
               <span className="side-actions">
-                {operate && c.access !== "read" && c.kind !== "gphotos_oauth" && (at === "src" ? from && from.conn === c.name : into !== null) && <button type="button" className="secondary" onClick={() => erase(at === "src" ? from! : { conn: c.name, items: [{ path: into!, dir: true }] })}>{t("Delete")}</button>}
                 {at === "dst" && operate && canDrop(null, rootLoc) && <button type="button" className="secondary" onClick={() => pickUpload(into === null ? rootLoc : { conn: c.name, path: into })}>{t("Upload")}</button>}
                 {operate && c.access !== "read" && <NewFolder conn={c.name} folder={at === "dst" && into !== null ? into : root} onDone={() => refresh(c.name)} />}
                 {conns.length > 1 && <span className="order-move">{([-1, 1] as const).map((by) => <button key={by} type="button" className="secondary" aria-label={t(by < 0 ? "Move {name} left" : "Move {name} right", { name: c.name })} onClick={() => moveCloud(inOrder(conns, cloudOrder).map((x) => x.name), c.name, by)}>{by < 0 ? "←" : "→"}</button>)}</span>}
