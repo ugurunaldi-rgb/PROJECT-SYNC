@@ -192,9 +192,9 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 // ---- one file or folder ----
 
-interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void }
+interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void; erase: () => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share }: { share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share, deletes }: { deletes: number; share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
@@ -216,11 +216,12 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size,
           {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
         {share && <Pressable accessibilityRole="button" hitSlop={10} onPress={share} style={st.share}><Text style={st.shareText}>{tx("Share")}</Text></Pressable>}
+        {on && deletes > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete") + (deletes > 1 ? ` (${deletes})` : "")}</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => !a.share === !b.share && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => !a.share === !b.share && a.deletes === b.deletes && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -431,19 +432,21 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
   const moveAway = () => Alert.alert(tx("Move {0} item(s)?", [picked.length]), tx("Each file leaves {0} only after it has arrived. It goes to the recycle bin there.", [from.conn]), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Move"), style: "destructive", onPress: () => ask({ move: true }) },
   ]);
-  const erase = () => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, from.conn]),
+  // Delete stands beside the side it deletes from: ticked items above, the chosen folder below.
+  const mayErase = (c?: Connection) => !!c && c.kind !== "gphotos_oauth" && c.access !== "read";
+  const erase = (conn: string, cur: Connection | undefined, picked: { path: string; name: string; dir: boolean }[], done: () => void) => Alert.alert(tx("Delete {0} item(s) from {1}?", [picked.length, conn]),
     picked.slice(0, 5).map((e) => e.name).join(", ") + (picked.length > 5 ? "…" : "") + "\n\n" + (!cur?.trash ? (picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They are deleted for good and cannot be undone.") : tx("They are deleted for good and cannot be undone.")) : picked.some((e) => e.dir) ? tx("Folders are deleted with everything in them. They go to that cloud's recycle bin.") : tx("They go to that cloud's recycle bin.")), [
     { text: tx("Cancel"), style: "cancel" }, { text: tx("Delete"), style: "destructive", onPress: async () => {
       try {
         for (let i = 0; i < picked.length; i += 100) {
           const part = picked.slice(i, i + 100);
-          await api.deleteFiles(from.conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path), !cur?.trash);
+          await api.deleteFiles(conn, part.filter((e) => !e.dir).map((e) => e.path), part.filter((e) => e.dir).map((e) => e.path), !cur?.trash);
         }
-        setTicked(new Map());
+        done();
       }
       catch (e) { onError(e); }
       sizes.forget();
-      spaces.reload(from.conn);
+      spaces.reload(conn);
       f.load(true);
     } },
   ]);
@@ -620,11 +623,13 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
 
   // The rows are redrawn only when they change, so what they call is kept in
   // one place that stays the same between drawings.
-  const act = useRef({ open, toggle, startDrag, endDrag, download });
-  act.current = { open, toggle, startDrag, endDrag, download };
+  const eraseTicked = () => erase(from.conn, cur, picked, () => setTicked(new Map()));
+  const act = useRef({ open, toggle, startDrag, endDrag, download, erase: eraseTicked });
+  act.current = { open, toggle, startDrag, endDrag, download, erase: eraseTicked };
   const rows = useRef<RowActions>({
     press: (e) => (e.dir ? act.current.open(e.path) : operate ? act.current.toggle(e.path) : undefined),
     toggle: (p) => act.current.toggle(p), download: (e) => act.current.download(e),
+    erase: () => act.current.erase(),
     hold: (e, x, y) => act.current.startDrag(e, x, y), letGo: () => { if (held.current && !taken.current) act.current.endDrag(); },
   }).current;
 
@@ -701,7 +706,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
+        renderItem={({ item }) => <Row deletes={operate && mayErase(cur) && ticked.has(item.path) ? picked.length : 0} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
           share={count === 1 && ticked.has(item.path) && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") ? () => setSharing(item) : undefined} />}
         ListFooterComponent={
           <>
@@ -725,7 +730,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         // the files and the Copy button stay in view on a small phone or with large text.
         <View ref={drop} collapsable={false} style={[st.targetBox, { maxHeight: tall * 0.36 }, over && st.over]}>
         <ScrollView contentContainerStyle={[st.target, count > 0 && { paddingTop: 36 }]} persistentScrollbar>
-          <Text style={st.sideLabel}>{tx("To here")}</Text>
+          <View style={[st.sideRow, { paddingHorizontal: 0 }]}>
+            <Text style={st.sideLabel}>{tx("To here")}</Text>
+            {operate && !toPool && !!to && !!dst && to.path !== (dst.root ?? "") && mayErase(dst) && <Pressable accessibilityRole="button" hitSlop={12} onPress={() => erase(to.conn, dst, [{ path: to.path, name: to.path.split("/").pop()!, dir: true }], () => { setSide((s) => ({ ...s, to: topOf(dst!) })); f.load(true); })}><Text style={st.link}>{tx("Delete")}</Text></Pressable>}
+          </View>
           {pools.map((p, i) => p.length >= 2 && (
             <Pressable key={i} accessibilityRole="radio" accessibilityState={{ checked: i === poolAt }} hitSlop={6} onPress={() => setPoolAt(i === poolAt ? -1 : i)}><Text style={st.toName} numberOfLines={2}>{(i === poolAt ? "◉ " : "○ ") + p.join(" + ")}</Text></Pressable>
           ))}
@@ -754,7 +762,6 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           {count > 0 && (
             <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} hitSlop={8} onPress={() => setOptions(!options)}><Text style={[st.small, st.under]}>{tx("Options") + (options ? " ▴" : " ▾")}</Text></Pressable>
-              {cur && cur.kind !== "gphotos_oauth" && cur.access !== "read" && <Pressable accessibilityRole="button" hitSlop={8} onPress={erase}><Text style={[st.small, st.under]}>{tx("Delete")}</Text></Pressable>}
             </View>
           )}
           {also ? (
@@ -805,6 +812,7 @@ const st = StyleSheet.create({
   runTitle: { color: colors.ink, fontSize: 20, lineHeight: 25, fontWeight: "800", letterSpacing: -0.2 },
   pct: { color: colors.ink, fontSize: 18, fontWeight: "800" },
   finName: { flex: 1, color: colors.ink, fontSize: 15, fontWeight: "600" },
+  sideRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, paddingHorizontal: 16 },
   sideLabel: { color: colors.ink, fontSize: 15, fontWeight: "500" },
   source: { backgroundColor: colors.card, paddingTop: 14, paddingBottom: 8, gap: 8 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4 },

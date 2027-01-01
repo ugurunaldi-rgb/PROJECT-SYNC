@@ -473,6 +473,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         await api.deleteFiles(from.conn, part.filter((x) => !x.dir).map((x) => x.p), part.filter((x) => x.dir).map((x) => x.p), forever);
       }
       setSel({ conn: "", paths: new Set() });
+      if (into !== null && from.items.some((i) => into === i.path || into.startsWith(i.path + "/"))) setInto(null);
     } catch (e) { onError(new Error(tServer((e as Error).message))); }
     refresh(from.conn);
   };
@@ -563,6 +564,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
               <span className="size">{folderSize(c.name, en)}</span>
             {at === "dst" && operate && en.dir && c.access !== "read" && <button type="button" className="act" aria-label={t("Upload files from your computer into this folder")} title={t("Upload files from your computer into this folder")} onClick={() => pickUpload(loc)}>↑</button>}
             {at === "src" && chosen && sel.paths.size === 1 && canShare(c.name) && <button type="button" className="row-share" onClick={() => setSharing({ conn: c.name, path: en.path, dir: en.dir })}>{t("Share")}</button>}
+            {operate && chosen && c.access !== "read" && c.kind !== "gphotos_oauth" && <button type="button" className="row-share" onClick={() => { const d = at === "src" ? from : { conn: c.name, items: [{ path: en.path, dir: true }] }; if (d) erase(d); }}>{t("Delete")}{at === "src" && sel.paths.size > 1 && ` (${sel.paths.size})`}</button>}
             <a className="act" href={api.downloadURL(c.name, en.path)} download aria-label={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")} title={en.dir ? t("Download to your computer (.zip)") : t("Download to your computer")}>↓</a>
           </div>
           {exp && <ul className="tree">{tree(at, c, en.path, depth + 1)}</ul>}
@@ -802,7 +804,6 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
                 {count > 0 && from && !syncing && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />{t("Email me when it is done")}</label>}
                 {count > 0 && (canMove || canSync) && <span role="group">{([["copy", "Copy", true], ["move", "Move", canMove], ["sync", "Synchronize", canSync]] as const).filter(([, , can]) => can).map(([v, label]) => { const on = (moving ? "move" : syncing ? "sync" : "copy") === v; return <button key={v} type="button" className={on ? "" : "secondary"} aria-pressed={on} onClick={() => setMode(v)}>{t(label)}</button>; })}</span>}
                 {syncing && <span role="group">{([["hour", "Every hour"], ["night", "Every day at 00:00"], ["week", "Every week"], ["month", "Every month"]] as const).map(([v, label]) => <button key={v} type="button" className={every === v ? "" : "secondary"} aria-pressed={every === v} onClick={() => setEvery(v)}>{t(label)}</button>)}</span>}
-                {from && connOf(from.conn)?.access !== "read" && connOf(from.conn)?.kind !== "gphotos_oauth" && <button type="button" className="secondary" onClick={() => erase(from)}>{t("Delete")}</button>}
                 {count > 0 && <button type="button" className="secondary" onClick={() => picked.forEach((p, i) => setTimeout(() => download(side.src, p), i * 400))}>{t("Download")}</button>}
                 <button type="button" className="go" disabled={!ready} onClick={() => from && ready && (syncing ? syncNow() : moving ? moveAway(from, targets) : toPool ? sendPooled(from, members) : send(from, targets))}>{syncing ? (count === 1 ? t("Sync {name}", { name: baseName(picked[0]) }) : t("Sync {n} items", { n: count })) : moving ? (count === 1 ? t("Move {name}", { name: baseName(picked[0]) }) : t("Move {n} items", { n: count })) : count === 1 ? t("Copy {name}", { name: baseName(picked[0]) }) : count > 1 ? t("Copy {n} items", { n: count }) : t("Copy")}</button>
               </span>

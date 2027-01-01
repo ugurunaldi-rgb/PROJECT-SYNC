@@ -311,3 +311,13 @@ ALTER TABLE orgs ADD COLUMN IF NOT EXISTS invite_code text UNIQUE;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS invited_by bigint REFERENCES orgs(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_ok_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS confirm_hash text;
+
+-- The free volume a month became 10 GB for newcomers: accounts made before
+-- keep their 50. Runs once, when the column is added.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'orgs' AND column_name = 'first_free_bytes') THEN
+        ALTER TABLE orgs ADD COLUMN first_free_bytes bigint;
+        UPDATE orgs SET first_free_bytes = 50000000000;
+    END IF;
+END $$;

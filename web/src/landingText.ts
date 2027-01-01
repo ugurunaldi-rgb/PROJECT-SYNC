@@ -18,7 +18,7 @@ const en = {
     h1: "Phone full? Files and photos all over the place?", sub: "Manage them all from one place.",
     from: "From here", to: "To here", move: "Move",
     more: (n: number) => `${n} more`, less: "Show fewer",
-    fine: "50 GB a month, free. We never see the contents of your files; we only keep a record of details such as their names, paths and sizes.", privacy: "See how it works",
+    fine: "10 GB a month, free. We never see the contents of your files; we only keep a record of details such as their names, paths and sizes.", privacy: "See how it works",
   },
   how: {
     h2: "Your files pass through. They never stay.",
@@ -37,7 +37,7 @@ const en = {
   },
   promise: {
     h2: "Our promise to early members",
-    p: "It is free today, up to 50 GB a month, with every feature open. If paid plans come later, we tell you beforehand, nothing is charged by itself, and the first members keep a discount for life.",
+    p: "It is free today, up to 10 GB a month, with every feature open. If paid plans come later, we tell you beforehand, nothing is charged by itself, and the first members keep a discount for life.",
   },
   demo: {
     label: "Try it: send a file from one cloud to another", file: "Contract.pdf",
@@ -64,7 +64,7 @@ const en = {
       ["What happens if the file already exists at the destination?", "If it is the same file, it is skipped. If a different file has the same name, it is not overwritten; the new one is saved as \"name (2)\"."],
       ["Does it work on my phone?", "Yes. The site works in your phone's browser and can be added to the home screen. Pick a file, pick the folder it goes to and tap Move."],
       ["What can employees at my company see?", "Only the clouds and folders an admin has shared with them. Permissions are set per person, as view only or send."],
-      ["Is there a limit?", "Each account can move 50 GB a month and run two transfers at once, so the service stays fast for everyone. If you reach the limit, your syncs pause and continue on the first of the month."],
+      ["Is there a limit?", "Each account can move 10 GB a month and run two transfers at once, so the service stays fast for everyone. If you reach the limit, your syncs pause and continue on the first of the month."],
       ["Can I send a very large file?", "Each cloud has its own limit for a single file; a free Yandex Disk account, for example, takes up to 1 GB. FlingSync tells you before copying, and you can choose Split and send: the file arrives in pieces ending in .001, .002… To use it, you join the pieces, for example by opening the .001 file with 7-Zip."],
       ["Do I need to keep my computer on?", "No. Transfers and scheduled syncs run on our side, so you can close the page."],
     ],
@@ -84,7 +84,7 @@ const tr: LandingText = {
     h1: "Telefonun doldu mu? Dosyaların, fotoğrafların her yere dağıldı mı?", sub: "Hepsini tek yerden yönet.",
     from: "Buradan", to: "Buraya", move: "Taşı",
     more: (n) => `${n} bulut daha`, less: "Daha az göster",
-    fine: "Ayda 50 GB ücretsiz. Dosyalarınızın içeriğini görmeyiz; yalnızca adı, yolu ve boyutu gibi bilgilerin kaydını tutarız.", privacy: "Nasıl çalıştığını görün",
+    fine: "Ayda 10 GB ücretsiz. Dosyalarınızın içeriğini görmeyiz; yalnızca adı, yolu ve boyutu gibi bilgilerin kaydını tutarız.", privacy: "Nasıl çalıştığını görün",
   },
   how: {
     h2: "Dosyalarınız buradan geçer, burada kalmaz.",
@@ -103,7 +103,7 @@ const tr: LandingText = {
   },
   promise: {
     h2: "İlk üyelere sözümüz",
-    p: "Bugün ücretsiz: ayda 50 GB'a kadar, bütün özellikler açık. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz ve ilk üyeler ömür boyu indirimli kalır.",
+    p: "Bugün ücretsiz: ayda 10 GB'a kadar, bütün özellikler açık. İleride ücretli planlar gelirse önceden haber veririz, kendiliğinden hiçbir ücret alınmaz ve ilk üyeler ömür boyu indirimli kalır.",
   },
   demo: {
     label: "Deneyin: bir dosyayı başka bir buluta gönderin", file: "Sözleşme.pdf",
@@ -130,7 +130,7 @@ const tr: LandingText = {
       ["Aynı dosya hedefte varsa ne olur?", "Aynı dosyaysa atlanır. Aynı adda farklı bir dosya varsa üzerine yazılmaz; yenisi \"ad (2)\" olarak kaydedilir."],
       ["Telefonumda çalışır mı?", "Evet. Site telefon tarayıcısında çalışır ve ana ekrana eklenebilir. Dosyayı seçin, gideceği klasörü seçin ve Taşı'ya dokunun."],
       ["Şirketimdeki çalışanlar ne görebilir?", "Yalnızca yöneticinin onlarla paylaştığı bulut ve klasörleri. Yetki kişi bazında, görme ya da gönderme olarak verilir."],
-      ["Bir sınır var mı?", "Her hesap ayda 50 GB aktarabilir ve aynı anda iki aktarım çalıştırabilir; böylece hizmet herkes için hızlı kalır. Sınıra gelirseniz senkronlar durur ve ayın birinde kaldığı yerden sürer."],
+      ["Bir sınır var mı?", "Her hesap ayda 10 GB aktarabilir ve aynı anda iki aktarım çalıştırabilir; böylece hizmet herkes için hızlı kalır. Sınıra gelirseniz senkronlar durur ve ayın birinde kaldığı yerden sürer."],
       ["Çok büyük bir dosya gönderebilir miyim?", "Her bulutun tek dosya için kendi sınırı vardır; örneğin ücretsiz Yandex Disk hesabı en çok 1 GB alır. FlingSync bunu kopyalamadan önce söyler ve “Bölüp gönder”i seçebilirsiniz: dosya .001, .002… diye biten parçalar halinde gider. Kullanmak için parçaları birleştirirsiniz; örneğin .001 dosyasını 7-Zip ile açarsınız."],
       ["Bilgisayarım açık kalmalı mı?", "Hayır. Aktarımlar ve zamanlanmış senkronlar bizim tarafımızda çalışır, sayfayı kapatabilirsiniz."],
     ],
@@ -148,7 +148,7 @@ const es: LandingText = {
     h1: "¿Teléfono lleno? ¿Tus archivos y fotos están por todas partes?", sub: "Gestiónalo todo desde un solo lugar.",
     from: "Desde aquí", to: "Hasta aquí", move: "Mover",
     more: (n) => `${n} más`, less: "Mostrar menos",
-    fine: "50 GB al mes, gratis. Nunca vemos el contenido de tus archivos; solo guardamos datos como nombres, rutas y tamaños.", privacy: "Mira cómo funciona",
+    fine: "10 GB al mes, gratis. Nunca vemos el contenido de tus archivos; solo guardamos datos como nombres, rutas y tamaños.", privacy: "Mira cómo funciona",
   },
   how: {
     h2: "Tus archivos pasan. Nunca se quedan.",
@@ -167,7 +167,7 @@ const es: LandingText = {
   },
   promise: {
     h2: "Nuestra promesa a los primeros usuarios",
-    p: "Hoy es gratis, hasta 50 GB al mes, con todas las funciones. Si más adelante hay planes de pago, te avisamos antes, no se cobra nada automáticamente y los primeros usuarios conservan un descuento de por vida.",
+    p: "Hoy es gratis, hasta 10 GB al mes, con todas las funciones. Si más adelante hay planes de pago, te avisamos antes, no se cobra nada automáticamente y los primeros usuarios conservan un descuento de por vida.",
   },
   demo: {
     label: "Pruébalo: envía un archivo de una nube a otra", file: "Contrato.pdf",
@@ -194,7 +194,7 @@ const es: LandingText = {
       ["¿Qué pasa si el archivo ya existe en el destino?", "Si es el mismo, se omite. Si es otro archivo con el mismo nombre, no se sobrescribe; el nuevo se guarda como \"nombre (2)\"."],
       ["¿Funciona en el teléfono?", "Sí. La web funciona en el navegador del teléfono y se puede añadir a la pantalla de inicio. Elige un archivo, la carpeta de destino y toca Mover."],
       ["¿Qué pueden ver los empleados de mi empresa?", "Solo las nubes y carpetas que un administrador haya compartido con ellos. Los permisos son por persona: solo ver o enviar."],
-      ["¿Hay un límite?", "Cada cuenta puede mover 50 GB al mes y ejecutar dos transferencias a la vez, para que el servicio sea rápido para todos. Si llegas al límite, las sincronizaciones se pausan y siguen el día 1."],
+      ["¿Hay un límite?", "Cada cuenta puede mover 10 GB al mes y ejecutar dos transferencias a la vez, para que el servicio sea rápido para todos. Si llegas al límite, las sincronizaciones se pausan y siguen el día 1."],
       ["¿Puedo enviar un archivo muy grande?", "Cada nube tiene su propio límite por archivo; por ejemplo, una cuenta gratuita de Yandex Disk admite hasta 1 GB. FlingSync te avisa antes de copiar y puedes dividirlo al enviar: el archivo llega en partes terminadas en .001, .002… Para usarlo hay que unirlas, por ejemplo abriendo el archivo .001 con 7-Zip."],
       ["¿Tengo que dejar el ordenador encendido?", "No. Las transferencias y sincronizaciones programadas corren en nuestro lado, así que puedes cerrar la página."],
     ],
@@ -212,7 +212,7 @@ const it: LandingText = {
     h1: "Telefono pieno? File e foto sparsi ovunque?", sub: "Gestisci tutto da un unico posto.",
     from: "Da qui", to: "A qui", move: "Sposta",
     more: (n) => `altri ${n}`, less: "Mostra meno",
-    fine: "50 GB al mese, gratis. Non vediamo mai il contenuto dei tuoi file; teniamo solo traccia di dati come nomi, percorsi e dimensioni.", privacy: "Guarda come funziona",
+    fine: "10 GB al mese, gratis. Non vediamo mai il contenuto dei tuoi file; teniamo solo traccia di dati come nomi, percorsi e dimensioni.", privacy: "Guarda come funziona",
   },
   how: {
     h2: "I tuoi file passano. Non restano mai.",
@@ -231,7 +231,7 @@ const it: LandingText = {
   },
   promise: {
     h2: "La nostra promessa ai primi iscritti",
-    p: "Oggi è gratis, fino a 50 GB al mese, con tutte le funzioni. Se in futuro arriveranno piani a pagamento, te lo diciamo prima, nulla viene addebitato da solo e i primi iscritti mantengono uno sconto a vita.",
+    p: "Oggi è gratis, fino a 10 GB al mese, con tutte le funzioni. Se in futuro arriveranno piani a pagamento, te lo diciamo prima, nulla viene addebitato da solo e i primi iscritti mantengono uno sconto a vita.",
   },
   demo: {
     label: "Prova: invia un file da un cloud a un altro", file: "Contratto.pdf",
@@ -258,7 +258,7 @@ const it: LandingText = {
       ["Cosa succede se il file esiste già nella destinazione?", "Se è lo stesso file, viene saltato. Se è un file diverso con lo stesso nome, non viene sovrascritto: il nuovo è salvato come \"nome (2)\"."],
       ["Funziona sul telefono?", "Sì. Il sito funziona nel browser del telefono e si può aggiungere alla schermata Home. Scegli un file, la cartella di arrivo e tocca Sposta."],
       ["Cosa vedono i dipendenti della mia azienda?", "Solo i cloud e le cartelle che un amministratore ha condiviso con loro. I permessi sono per persona: sola visione o invio."],
-      ["C'è un limite?", "Ogni account può spostare 50 GB al mese ed eseguire due trasferimenti alla volta, così il servizio resta veloce per tutti. Raggiunto il limite, le sincronizzazioni si fermano e riprendono il primo del mese."],
+      ["C'è un limite?", "Ogni account può spostare 10 GB al mese ed eseguire due trasferimenti alla volta, così il servizio resta veloce per tutti. Raggiunto il limite, le sincronizzazioni si fermano e riprendono il primo del mese."],
       ["Posso inviare un file molto grande?", "Ogni cloud ha un proprio limite per singolo file; per esempio, un account Yandex Disk gratuito accetta fino a 1 GB. FlingSync ti avvisa prima di copiare e puoi dividerlo e inviarlo: il file arriva in parti che finiscono in .001, .002… Per usarlo devi riunirle, per esempio aprendo il file .001 con 7-Zip."],
       ["Devo tenere acceso il computer?", "No. Trasferimenti e sincronizzazioni pianificate girano da noi, quindi puoi chiudere la pagina."],
     ],
@@ -276,7 +276,7 @@ const de: LandingText = {
     h1: "Handy voll? Dateien und Fotos überall verstreut?", sub: "Verwalte alles an einem Ort.",
     from: "Von hier", to: "Nach hier", move: "Verschieben",
     more: (n) => `${n} weitere`, less: "Weniger anzeigen",
-    fine: "50 GB im Monat, gratis. Den Inhalt deiner Dateien sehen wir nie; wir merken uns nur Angaben wie Namen, Pfade und Größen.", privacy: "So funktioniert es",
+    fine: "10 GB im Monat, gratis. Den Inhalt deiner Dateien sehen wir nie; wir merken uns nur Angaben wie Namen, Pfade und Größen.", privacy: "So funktioniert es",
   },
   how: {
     h2: "Deine Dateien fließen durch. Sie bleiben nie.",
@@ -295,7 +295,7 @@ const de: LandingText = {
   },
   promise: {
     h2: "Unser Versprechen an die ersten Mitglieder",
-    p: "Heute kostenlos, bis 50 GB im Monat, mit allen Funktionen. Falls später Bezahltarife kommen, sagen wir es vorher, nichts wird automatisch berechnet und die ersten Mitglieder behalten lebenslang einen Rabatt.",
+    p: "Heute kostenlos, bis 10 GB im Monat, mit allen Funktionen. Falls später Bezahltarife kommen, sagen wir es vorher, nichts wird automatisch berechnet und die ersten Mitglieder behalten lebenslang einen Rabatt.",
   },
   demo: {
     label: "Ausprobieren: eine Datei von einer Cloud in eine andere senden", file: "Vertrag.pdf",
@@ -322,7 +322,7 @@ const de: LandingText = {
       ["Was, wenn die Datei am Ziel schon existiert?", "Ist es dieselbe Datei, wird sie übersprungen. Eine andere Datei mit gleichem Namen wird nicht überschrieben; die neue wird als \"Name (2)\" gespeichert."],
       ["Geht das auch am Handy?", "Ja. Die Website läuft im Handy-Browser und lässt sich zum Startbildschirm hinzufügen. Datei wählen, Zielordner wählen, auf Verschieben tippen."],
       ["Was sehen die Mitarbeitenden in meiner Firma?", "Nur die Clouds und Ordner, die ein Admin für sie freigegeben hat. Rechte gelten je Person: nur ansehen oder senden."],
-      ["Gibt es ein Limit?", "Jedes Konto kann 50 GB im Monat bewegen und zwei Übertragungen gleichzeitig ausführen, damit der Dienst für alle schnell bleibt. Am Limit pausieren die Synchronisierungen und laufen am Monatsersten weiter."],
+      ["Gibt es ein Limit?", "Jedes Konto kann 10 GB im Monat bewegen und zwei Übertragungen gleichzeitig ausführen, damit der Dienst für alle schnell bleibt. Am Limit pausieren die Synchronisierungen und laufen am Monatsersten weiter."],
       ["Kann ich eine sehr große Datei senden?", "Jede Cloud hat eine eigene Grenze pro Datei; ein kostenloses Yandex-Disk-Konto nimmt zum Beispiel bis zu 1 GB. FlingSync sagt es vor dem Kopieren, und du kannst die Datei geteilt senden: Sie kommt in Teilen an, die auf .001, .002… enden. Zum Verwenden fügst du die Teile zusammen, etwa indem du die .001-Datei mit 7-Zip öffnest."],
       ["Muss mein Computer anbleiben?", "Nein. Übertragungen und geplante Synchronisierungen laufen bei uns, du kannst die Seite schließen."],
     ],
