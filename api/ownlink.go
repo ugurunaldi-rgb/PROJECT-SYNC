@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -88,8 +91,30 @@ func (s *Server) closeLink(ctx context.Context, x pgstate.Share) error {
 	return nil
 }
 
+// quiet keeps what went wrong from a stranger: a cloud's error text names
+// paths and addresses, the allowance error the owner's usage. It is logged.
+type quiet struct {
+	http.ResponseWriter
+	failed bool
+}
+
+func (q *quiet) WriteHeader(code int) {
+	q.failed = code >= 400 && code != http.StatusNotFound
+	q.ResponseWriter.WriteHeader(code)
+}
+
+func (q *quiet) Write(b []byte) (int, error) {
+	if !q.failed {
+		return q.ResponseWriter.Write(b)
+	}
+	log.Printf("open link: %s", bytes.TrimSpace(b))
+	_, err := io.WriteString(q.ResponseWriter, `{"error":"this link can't be opened right now"}`+"\n")
+	return len(b), err
+}
+
 // openLink serves one of our links to whoever has it.
 func (s *Server) openLink(w http.ResponseWriter, r *http.Request) {
+	w = &quiet{ResponseWriter: w}
 	if !s.conns(w) {
 		return
 	}

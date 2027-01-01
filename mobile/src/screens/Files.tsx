@@ -198,7 +198,7 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size,
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
-      <View style={[bs.item, on && bs.itemOn]}>
+      <View style={[bs.item, on && bs.itemOn, on && { flexWrap: "wrap" }]}>
         {operate && (
           <View style={{ padding: 10, margin: -10 }} {...swipe.from(item.path, () => on_.toggle(item.path))}><Pressable accessibilityRole="checkbox" accessibilityLabel={tx("Tick {0}", [item.name])} accessibilityState={{ checked: on }} hitSlop={14} onPress={() => on_.toggle(item.path)} style={[st.check, on && st.checkOn]}>
             {on && <Text style={st.checkMark}>✓</Text>}
@@ -215,9 +215,12 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size,
           </View>
           {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
-        {shares > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.share} style={st.share}><Text style={st.shareText}>{tx("Share") + (shares > 1 ? ` (${shares})` : "")}</Text></Pressable>}
-        {on && deletes > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete") + (deletes > 1 ? ` (${deletes})` : "")}</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
+        {/* a line of their own: beside the name they would squeeze it away */}
+        {(shares > 0 || deletes > 0) && <View style={{ width: "100%", flexDirection: "row", justifyContent: "flex-end", gap: 10, paddingBottom: 6 }}>
+          {shares > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.share} style={st.share}><Text style={st.shareText}>{tx("Share") + (shares > 1 ? ` (${shares})` : "")}</Text></Pressable>}
+          {on && deletes > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete") + (deletes > 1 ? ` (${deletes})` : "")}</Text></Pressable>}
+        </View>}
       </View>
     </View>
   );
