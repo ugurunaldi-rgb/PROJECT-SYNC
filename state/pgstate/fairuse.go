@@ -14,7 +14,7 @@ var ErrOverLimit = errors.New("monthly limit reached")
 
 // DefaultFreeGB is the free volume per tenant and month when
 // CLOUDSYNC_FREE_GB_PER_MONTH is not set.
-const DefaultFreeGB = 50
+const DefaultFreeGB = 10
 
 // FreeBytesFromEnv reads CLOUDSYNC_FREE_GB_PER_MONTH (GB = 10^9 bytes; 0 = no limit).
 func FreeBytesFromEnv() (int64, error) {
@@ -57,6 +57,11 @@ func (db *DB) Allowance(ctx context.Context) (*Allowance, error) {
 	if err != nil {
 		return nil, err
 	}
+	var first int64 // what an early member was promised
+	if err := db.pool.QueryRow(ctx, `SELECT coalesce(max(first_free_bytes), 0) FROM orgs WHERE id = $1`, OrgOf(ctx)).Scan(&first); err != nil {
+		return nil, err
+	}
+	a.Limit = max(a.Limit, first)
 	v, err := db.invites(ctx, OrgOf(ctx))
 	if err != nil {
 		return nil, err
