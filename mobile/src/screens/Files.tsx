@@ -194,7 +194,7 @@ function sorted(list: Entry[], by: Order, sent: (e: Entry) => string) {
 
 interface RowActions { press: (e: Entry) => void; toggle: (p: string) => void; hold: (e: Entry, x: number, y: number) => void; letGo: () => void; download: (e: Entry) => void; erase: () => void }
 
-const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share, deletable }: { deletable: boolean; share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
+const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size, share, deletes }: { deletes: number; share?: () => void; size: string; item: Entry; on: boolean; operate: boolean; on_: RowActions; look: Look; conn: string; swipe: Pick<Swipe, "row" | "from"> }) {
   const [broken, setBroken] = useState(false);
   return (
     <View ref={swipe.row(item.path)} collapsable={false} style={st.fill}>
@@ -216,12 +216,12 @@ const Row = memo(function Row({ item, on, operate, on_, look, conn, swipe, size,
           {size !== "" && <Text style={st.size}>{size}</Text>}
         </Pressable>
         {share && <Pressable accessibilityRole="button" hitSlop={10} onPress={share} style={st.share}><Text style={st.shareText}>{tx("Share")}</Text></Pressable>}
-        {on && deletable && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete")}</Text></Pressable>}
+        {on && deletes > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={on_.erase} style={st.share}><Text style={st.shareText}>{tx("Delete") + (deletes > 1 ? ` (${deletes})` : "")}</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={tx("Download {0}", [item.name])} hitSlop={10} onPress={() => on_.download(item)}><Text style={st.down}>↓</Text></Pressable>
       </View>
     </View>
   );
-}, (a, b) => !a.share === !b.share && a.deletable === b.deletable && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
+}, (a, b) => !a.share === !b.share && a.deletes === b.deletes && a.size === b.size && a.look === b.look && a.conn === b.conn && a.on === b.on && a.operate === b.operate && a.item.path === b.item.path && a.item.size === b.item.size && a.item.dir === b.item.dir);
 
 // ---- the screen ----
 
@@ -706,7 +706,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
           </>
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
-        renderItem={({ item }) => <Row deletable={operate && mayErase(cur)} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
+        renderItem={({ item }) => <Row deletes={operate && mayErase(cur) && ticked.has(item.path) ? picked.length : 0} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
           share={count === 1 && ticked.has(item.path) && cur?.access !== "read" && ["onedrive_oauth", "gdrive_oauth", "s3_keys"].includes(cur?.kind ?? "") ? () => setSharing(item) : undefined} />}
         ListFooterComponent={
           <>
