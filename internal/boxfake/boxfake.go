@@ -330,6 +330,16 @@ func (s *Server) sessionCall(w http.ResponseWriter, r *http.Request, seg []strin
 		return r.Header.Get("Digest") == "sha="+base64.StdEncoding.EncodeToString(sum[:])
 	}
 	switch {
+	case r.Method == http.MethodGet && len(seg) == 4 && seg[3] == "parts":
+		n, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		entries := []map[string]any{}
+		if a := int64(n) * ss.partSize; a < int64(len(ss.data)) {
+			b := ss.data[a:min(a+ss.partSize, int64(len(ss.data)))]
+			sum := sha1.Sum(b)
+			entries = append(entries, map[string]any{"part_id": strconv.FormatInt(a, 16), "offset": a, "size": len(b),
+				"sha1": hex.EncodeToString(sum[:])})
+		}
+		reply(w, 200, map[string]any{"entries": entries})
 	case r.Method == http.MethodPut && len(seg) == 3:
 		b, _ := io.ReadAll(r.Body)
 		var a, z, total int64

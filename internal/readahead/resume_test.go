@@ -45,3 +45,22 @@ func TestResume(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+// A very long download may break many times: what counts is that it advances.
+func TestResumeAsOftenAsItAdvances(t *testing.T) {
+	resumeWait = 0
+	m := memory.New()
+	text := strings.Repeat("0123456789", 20) // 200 bytes, 4 at a time
+	if _, err := m.Put(t.Context(), "f", strings.NewReader(text), provider.PutMeta{Size: int64(len(text))}); err != nil {
+		t.Fatal(err)
+	}
+	rc, _, err := Open(t.Context(), cut{m}, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil || string(got) != text {
+		t.Fatalf("got %d bytes, %v", len(got), err)
+	}
+}

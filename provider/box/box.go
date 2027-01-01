@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,7 @@ type Store struct {
 	// SimpleUploadLimit is the largest known-size body sent in one request;
 	// larger ones use a chunked upload session (Box: from 20 MB).
 	SimpleUploadLimit int64
+	RetryPause        time.Duration // before a piece of a large upload is sent again
 
 	mu   sync.Mutex
 	dirs map[string]string // full path -> folder id
@@ -54,7 +56,7 @@ func New(hc *http.Client, rootID, prefix string) *Store {
 		hc = http.DefaultClient
 	}
 	return &Store{hc: hc, API: DefaultAPI, Upload: DefaultUpload, rootID: cmp.Or(rootID, "0"),
-		prefix: strings.Trim(prefix, "/"), SimpleUploadLimit: 50 << 20, dirs: map[string]string{}}
+		prefix: strings.Trim(prefix, "/"), SimpleUploadLimit: 50 << 20, RetryPause: 2 * time.Second, dirs: map[string]string{}}
 }
 
 // Open serves box://root/folder (or box://FOLDER_ID/folder) with the token in
@@ -529,7 +531,22 @@ func (s *Store) chunked(ctx context.Context, pid, name, fileID string, r io.Read
 		}
 		hdr := map[string]string{"Content-Type": "application/octet-stream", "Digest": "sha=" + base64.StdEncoding.EncodeToString(sum[:]),
 			"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(n)-1, pm.Size)}
-		if err := s.call(ctx, http.MethodPut, base, bytes.NewReader(buf[:n]), hdr, &res); err != nil {
+		err = provider.SendPiece(ctx, s.RetryPause, func(try int) error {
+			err := s.call(ctx, http.MethodPut, base, bytes.NewReader(buf[:n]), hdr, &res)
+			if try > 1 && err != nil { // it may have arrived although the answer was lost
+				var have struct {
+					Entries []part `json:"entries"`
+				}
+				q := fmt.Sprintf("%s/parts?offset=%d&limit=1", base, len(parts))
+				if s.call(ctx, http.MethodGet, q, nil, nil, &have) == nil && len(have.Entries) == 1 &&
+					have.Entries[0].SHA1 == hex.EncodeToString(sum[:]) {
+					res.Part = have.Entries[0]
+					return nil
+				}
+			}
+			return err
+		})
+		if err != nil {
 			return item{}, err
 		}
 		parts = append(parts, res.Part)
@@ -537,7 +554,17 @@ func (s *Store) chunked(ctx context.Context, pid, name, fileID string, r io.Read
 	}
 	hdr := map[string]string{"Digest": "sha=" + base64.StdEncoding.EncodeToString(whole.Sum(nil)), "If-Match": pm.IfMatch}
 	for try := 0; ; try++ {
-		resp, err := s.send(ctx, http.MethodPost, base+"/commit?fields="+fields, map[string]any{"parts": parts}, hdr)
+		var resp *http.Response
+		var done error // after anything but "slow down" the file may be there
+		err := provider.SendPiece(ctx, s.RetryPause, func(int) error {
+			resp, done = s.send(ctx, http.MethodPost, base+"/commit?fields="+fields, map[string]any{"parts": parts}, hdr)
+			var rl *provider.RateLimitedError
+			if errors.As(done, &rl) {
+				return done
+			}
+			return nil
+		})
+		err = cmp.Or(err, done)
 		if err != nil {
 			return item{}, err
 		}

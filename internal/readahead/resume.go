@@ -8,7 +8,8 @@ import (
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
-// resumes is how many times one download is taken up again where it broke off.
+// resumes is how many times in a row a download that gets no further is taken
+// up again where it broke off.
 const resumes = 8
 
 var resumeWait = time.Second
@@ -23,6 +24,7 @@ type resume struct {
 	from, size int64 // the bytes wanted: size of them, starting at from
 	done       int64
 	tries      int
+	at         int64 // done when it last broke off
 }
 
 // Resume wraps rc, the size bytes of key starting at from.
@@ -50,6 +52,9 @@ func (r *resume) Read(b []byte) (int, error) {
 
 // again opens the rest of the file, if it is still the same file.
 func (r *resume) again() bool {
+	if r.done > r.at {
+		r.tries, r.at = 0, r.done
+	}
 	for r.tries < resumes {
 		r.tries++
 		select {

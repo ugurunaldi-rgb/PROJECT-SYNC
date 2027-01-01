@@ -403,7 +403,9 @@ func (s *Store) Put(ctx context.Context, p string, r io.Reader, meta provider.Pu
 	if meta.Size >= 0 { // the client takes a whole chunk of memory even for a tiny file
 		chunk = min(chunk, meta.Size+1)
 	}
-	mopts := []googleapi.MediaOption{googleapi.ChunkSize(int(chunk))}
+	// A piece is tried for ten minutes, not 32 seconds: a large file is not
+	// started again for a short outage.
+	mopts := []googleapi.MediaOption{googleapi.ChunkSize(int(chunk)), googleapi.ChunkRetryDeadline(10 * time.Minute)}
 	if meta.ContentType != "" {
 		mopts = append(mopts, googleapi.ContentType(meta.ContentType))
 	}

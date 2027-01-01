@@ -446,6 +446,9 @@ func (s *Store) uploadSession(ctx context.Context, p string, r io.Reader, size i
 // is given up: the pieces already there are kept.
 const chunkTries = 5
 
+// slowPieces is how often a piece is tried while OneDrive asks to slow down.
+const slowPieces = 30
+
 // putChunk sends one piece, again if the connection drops.
 func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int64) (resp *http.Response, err error) {
 	var first error // the dropped connection: what follows from it is not final
@@ -453,9 +456,22 @@ func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int6
 		// The upload URL is pre-authenticated: Graph rejects an Authorization header here.
 		resp, err = s.do(ctx, http.MethodPut, u, bytes.NewReader(b), int64(len(b)),
 			map[string]string{"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(len(b))-1, size)}, false)
-		var rl *provider.RateLimitedError // waited for by the caller, for every file
-		if err == nil || errors.As(err, &rl) {
-			return resp, err
+		var rl *provider.RateLimitedError
+		if errors.As(err, &rl) {
+			// Before the first piece nothing is lost: the caller waits, for every
+			// file. Later the piece waits here, or the file would start again.
+			if off == 0 || a >= slowPieces {
+				return nil, err
+			}
+			select {
+			case <-time.After(max(time.Duration(min(a, 30))*s.RetryPause, min(rl.RetryAfter, 5*time.Minute))):
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if err == nil {
+			return resp, nil
 		}
 		if !errors.Is(err, provider.ErrRetryable) {
 			if first != nil && ctx.Err() == nil {
