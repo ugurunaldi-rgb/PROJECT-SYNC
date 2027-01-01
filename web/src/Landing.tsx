@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import Brand from "./Brand";
 import Picker from "./Picker";
 import Social from "./Social";
+import InviteBanner from "./InviteBanner";
 import LangSelect from "./LangSelect";
 import { baseOf, homeOf, inLang, langOf, langs, privacyOf, saveLang, texts, type Lang } from "./landingText";
 import { go, link } from "./nav";
@@ -93,6 +94,7 @@ export default function Landing({ path, signedIn }: { path: string; signedIn: bo
   return (
     <div className="landing home">
       <Header lang={lang} path={path} signedIn={signedIn} />
+      <InviteBanner lang={lang} signedIn={signedIn} />
       <main>
         <Picker t={t.pick} signedIn={signedIn} how={base + "/how-it-works"} />
         <Tour lang={lang} small />

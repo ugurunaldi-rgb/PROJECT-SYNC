@@ -231,3 +231,14 @@ html:has(.home) { scroll-padding-top: 76px; }
 .hd-folder span.new { background: var(--sun); color: var(--night); font-weight: 700; }
 .hd-folder span.gone { text-decoration: line-through; opacity: .6; }
 .hd-arrow { font-size: 22px; color: var(--sun); }
+
+/* Invite a friend: the strip under the header and the window on entry */
+.landing a.invite-strip { display: block; padding: 11px var(--gutter); background: var(--sun); color: var(--night); text-align: center; font-size: 16px; }
+.invite-strip span { text-decoration: underline; text-underline-offset: 4px; }
+.invite-pop { width: min(440px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 20px; background: var(--brand); color: #fff; text-align: center; }
+.invite-pop::backdrop { background: rgba(5, 10, 35, .72); }
+.invite-pop > div { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 32px 24px 20px; }
+.invite-pop h2 { font-size: clamp(27px, 6vw, 34px); max-width: none; }
+.invite-gift { display: flex; gap: 8px; font-weight: 800; font-size: 28px; line-height: 1; color: var(--night); }
+.invite-gift b { padding: 10px 14px; border-radius: 12px; background: var(--sun); }
+.invite-later { min-height: 44px; border: 0; background: none; color: #fff; font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
