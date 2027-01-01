@@ -82,7 +82,7 @@ func TestInvite(t *testing.T) {
 		}
 		moved(m, true)
 	}
-	if v := get(host); v["bonus_bytes"] != 50e9 || limit(host) != 100e9 {
+	if v := get(host); v["bonus_bytes"] != 25e9 || limit(host) != 75e9 {
 		t.Fatalf("cap: %v", v)
 	}
 	join("no-such-code") // an unknown code never stops a sign-up

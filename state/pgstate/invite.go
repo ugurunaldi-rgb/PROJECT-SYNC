@@ -10,7 +10,7 @@ import (
 // both sides InviteBonus more per month, up to InviteMost in one account.
 const (
 	InviteBonus = 5e9
-	InviteMost  = 50e9
+	InviteMost  = 25e9 // five friends
 	InviteNeeds = 1e8
 )
 
