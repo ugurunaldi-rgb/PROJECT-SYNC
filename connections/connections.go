@@ -199,7 +199,7 @@ type Manager struct {
 	B2API             string // Backblaze's sign-in API ("" = Backblaze; tests use a fake)
 	logins            loginFlows
 	limits            throttle.Limits // one queue of requests per connection
-	PhotosAPI         string // replaces Google Photos' address (tests)
+	PhotosAPI         string          // replaces Google Photos' address (tests)
 }
 
 // DelegatedScopes are requested for a user's sign-in.

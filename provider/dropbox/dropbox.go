@@ -37,9 +37,9 @@ const HashContent provider.HashType = "dropbox"
 type Store struct {
 	hc                *http.Client
 	API, Content      string
-	prefix            string // "" or "a/b"
-	ChunkSize         int64  // upload session chunk for large or unknown-size bodies
-	SimpleUploadLimit int64  // largest known-size body sent with one files/upload
+	prefix            string        // "" or "a/b"
+	ChunkSize         int64         // upload session chunk for large or unknown-size bodies
+	SimpleUploadLimit int64         // largest known-size body sent with one files/upload
 	RetryPause        time.Duration // before a piece of a large upload is sent again
 }
 
