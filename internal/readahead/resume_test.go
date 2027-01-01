@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/provider"
 	"github.com/ugurunaldi-rgb/project-sync/provider/memory"
@@ -55,6 +56,39 @@ func TestResumeAsOftenAsItAdvances(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc, _, err := Open(t.Context(), cut{m}, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	got, err := io.ReadAll(rc)
+	if err != nil || string(got) != text {
+		t.Fatalf("got %d bytes, %v", len(got), err)
+	}
+}
+
+// held refuses to reopen a download for a while, then lets it.
+type held struct {
+	cut
+	opened, refuse int
+}
+
+func (h *held) Get(ctx context.Context, key string, r *provider.Range) (io.ReadCloser, provider.Object, error) {
+	if h.opened++; h.opened > 1 && h.refuse > 0 {
+		h.refuse--
+		return nil, provider.Object{}, &provider.RateLimitedError{RetryAfter: time.Millisecond}
+	}
+	return h.cut.Get(ctx, key, r)
+}
+
+// A cloud asking to slow down is not a failed attempt: the download waits.
+func TestResumeWaitsWhileToldToSlowDown(t *testing.T) {
+	resumeWait = 0
+	m := memory.New()
+	text := "0123456789abcdefghij"
+	if _, err := m.Put(t.Context(), "f", strings.NewReader(text), provider.PutMeta{Size: int64(len(text))}); err != nil {
+		t.Fatal(err)
+	}
+	rc, _, err := Open(t.Context(), &held{cut: cut{m}, refuse: 20}, "f")
 	if err != nil {
 		t.Fatal(err)
 	}

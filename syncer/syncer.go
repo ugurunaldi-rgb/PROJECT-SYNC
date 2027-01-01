@@ -433,7 +433,7 @@ var slowStep = time.Second
 // transfer copies o like transferOnce. When a cloud asks to slow down it waits
 // (without a slot) and tries again.
 func transfer(ctx context.Context, s *slots.Slots, from, to provider.Provider, o provider.Object, key string) (provider.Object, string, error) {
-	const attempts = 30 // with waits of up to a minute, about twenty minutes
+	const attempts = 30 // waits grow by a second: about seven minutes in all
 	for a := 1; ; a++ {
 		out, sum, err := transferOnce(ctx, s, from, to, o, key)
 		var rl *provider.RateLimitedError

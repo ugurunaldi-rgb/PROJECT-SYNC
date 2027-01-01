@@ -2,6 +2,7 @@ package readahead
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -11,6 +12,9 @@ import (
 // resumes is how many times in a row a download that gets no further is taken
 // up again where it broke off.
 const resumes = 8
+
+// slowResumes is how often reopening is tried while the cloud asks to slow down.
+const slowResumes = 60
 
 var resumeWait = time.Second
 
@@ -55,14 +59,22 @@ func (r *resume) again() bool {
 	if r.done > r.at {
 		r.tries, r.at = 0, r.done
 	}
-	for r.tries < resumes {
+	var asked time.Duration // what the cloud asked to be left alone for
+	for slowed := 0; r.tries < resumes; {
 		r.tries++
 		select {
 		case <-r.ctx.Done():
 			return false
-		case <-time.After(time.Duration(r.tries) * resumeWait):
+		case <-time.After(max(time.Duration(r.tries)*resumeWait, asked)):
 		}
 		rc, o, err := r.p.Get(r.ctx, r.key, &provider.Range{Offset: r.from + r.done, Length: r.size - r.done})
+		var rl *provider.RateLimitedError
+		if errors.As(err, &rl) && slowed < slowResumes { // not a failed attempt
+			slowed++
+			r.tries--
+			asked = min(rl.RetryAfter, 5*time.Minute)
+			continue
+		}
 		if err != nil {
 			continue
 		}

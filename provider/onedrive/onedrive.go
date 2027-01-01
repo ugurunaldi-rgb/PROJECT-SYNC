@@ -451,8 +451,8 @@ const slowPieces = 30
 
 // putChunk sends one piece, again if the connection drops.
 func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int64) (resp *http.Response, err error) {
-	var first error // the dropped connection: what follows from it is not final
-	for a := 1; ; a++ {
+	var first error                // the dropped connection: what follows from it is not final
+	for a, slowed := 1, 0; ; a++ { // a-slowed is the number of real faults
 		// The upload URL is pre-authenticated: Graph rejects an Authorization header here.
 		resp, err = s.do(ctx, http.MethodPut, u, bytes.NewReader(b), int64(len(b)),
 			map[string]string{"Content-Range": fmt.Sprintf("bytes %d-%d/%d", off, off+int64(len(b))-1, size)}, false)
@@ -460,11 +460,11 @@ func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int6
 		if errors.As(err, &rl) {
 			// Before the first piece nothing is lost: the caller waits, for every
 			// file. Later the piece waits here, or the file would start again.
-			if off == 0 || a >= slowPieces {
+			if slowed++; off == 0 || slowed >= slowPieces {
 				return nil, err
 			}
 			select {
-			case <-time.After(max(time.Duration(min(a, 30))*s.RetryPause, min(rl.RetryAfter, 5*time.Minute))):
+			case <-time.After(max(time.Duration(slowed)*s.RetryPause, min(rl.RetryAfter, 5*time.Minute))):
 				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -479,12 +479,12 @@ func (s *Store) putChunk(ctx context.Context, u string, b []byte, off, size int6
 			}
 			return nil, err
 		}
-		if a >= chunkTries {
+		if a-slowed >= chunkTries {
 			return nil, err
 		}
 		first = cmp.Or(first, err)
 		select {
-		case <-time.After(time.Duration(a) * s.RetryPause):
+		case <-time.After(time.Duration(a-slowed) * s.RetryPause):
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
