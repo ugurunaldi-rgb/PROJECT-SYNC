@@ -218,7 +218,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, src provider.Provi
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if len(first.Objects) == 0 {
+	if len(first.Objects) == 0 && !s.isFolder(ctx, conn, p) {
 		fail(w, http.StatusNotFound, "no such file or folder")
 		return
 	}
@@ -246,6 +246,25 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, src provider.Provi
 		log.Printf("download %s:%s: %v", conn, p, err)
 		panic(http.ErrAbortHandler) // the browser shows a failed download, not a broken zip
 	}
+}
+
+// isFolder reports whether p is there as a folder: an empty one lists no
+// files, and downloads as an empty zip.
+func (s *Server) isFolder(ctx context.Context, conn, p string) bool {
+	if p == "" {
+		return true
+	}
+	dir, name := path.Split(p)
+	entries, err := s.Conns.Browse(ctx, conn, strings.TrimSuffix(dir, "/"))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.Dir && e.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // zipTree writes the files under prefix to w as a zip, beginning with the page
