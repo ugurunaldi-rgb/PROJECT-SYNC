@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Connection, type Entry } from "./api";
 import { formatBytes } from "./Usage";
 import { ShareDialog, type ToShare } from "./Share";
+import { trashes } from "./Files";
 import { t } from "./i18n";
 import { readPools } from "./pool";
 
@@ -30,6 +31,8 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
   const [path, setPath] = useState("");
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);
+  const [again, setAgain] = useState(0); // asks the clouds again
+  useEffect(() => { const id = setInterval(() => { if (document.visibilityState === "visible") setAgain((n) => n + 1); }, 15000); return () => clearInterval(id); }, []);
   const members = conns.filter((c) => pool.includes(c.name));
   // A folder of the joined space may sit on several clouds: each part gets a link.
   const [parts, setParts] = useState<Record<string, (Entry & { conn: string })[]>>({});
@@ -47,7 +50,6 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
   useEffect(() => {
     if (!key) return;
     let gone = false;
-    setRows(null);
     // A folder that one cloud does not have is simply empty there.
     Promise.all(members.map((c) => api.browse(c.name, [c.root, path].filter(Boolean).join("/")).then(
       (r) => r.entries.map((e) => ({ ...e, conn: c.name })), (e) => { if (!path) onError(e); return []; },
@@ -61,7 +63,18 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
       setRows([...folders.values(), ...flat.filter((e) => !e.dir)].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
     });
     return () => { gone = true; };
-  }, [key, path]);
+  }, [key, path, again]);
+  useEffect(() => setRows(null), [key, path]);
+
+  const erase = async (e: Entry & { conn: string }) => {
+    const parts = partsOf(e), names = e.name, name = parts.map((p) => p.conn).join(" + ");
+    const forever = parts.some((p) => !trashes.includes(members.find((c) => c.name === p.conn)?.kind ?? ""));
+    if (!window.confirm(forever ? (e.dir ? t("Delete {names} from {name}? Folders are deleted with everything in them. They are deleted for good and cannot be undone.", { names, name }) : t("Delete {names} from {name}? They are deleted for good and cannot be undone.", { names, name })) : (e.dir ? t("Delete {names} from {name}? Folders are deleted with everything in them. They go to that cloud's recycle bin.", { names, name }) : t("Delete {names} from {name}? They go to that cloud's recycle bin.", { names, name })))) return;
+    try {
+      for (const p of parts) await api.deleteFiles(p.conn, p.dir ? [] : [p.path], p.dir ? [p.path] : [], !trashes.includes(members.find((c) => c.name === p.conn)?.kind ?? ""));
+    } catch (x) { onError(x); }
+    setAgain((n) => n + 1);
+  };
 
   if (!key) return null;
   return (
@@ -81,6 +94,7 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
               {!e.dir && <span className="muted small">{e.conn} · {formatBytes(e.size)}</span>}
               {!e.dir && <a className="act" href={api.downloadURL(e.conn, e.path)} download aria-label={t("Download to your computer")}>↓</a>}
               {partsOf(e).length > 0 && <button type="button" className="row-share" onClick={() => { const [first, ...more] = partsOf(e); setSharing({ conn: first!.conn, path: first!.path, dir: first!.dir, more: more.map((m) => ({ path: m.path, dir: m.dir, conn: m.conn })) }); }}>{t("Share")}</button>}
+              {partsOf(e).length > 0 && <button type="button" className="row-share" onClick={() => erase(e)}>{t("Delete")}</button>}
             </li>
           ))}
         </ul>

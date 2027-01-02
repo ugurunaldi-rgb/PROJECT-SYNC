@@ -949,4 +949,7 @@ export default {
   "{joined} joined, {counted} counted: +{bonus} a month": "{joined} katıldı, {counted} sayıldı: ayda +{bonus}",
   "Your email address is confirmed.": "E-posta adresiniz onaylandı.",
   "This link is no longer valid.": "Bu bağlantı artık geçerli değil.",
+  "Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.": "Yandex Disk'in aylık yükleme sınırı doldu. Oradan görüntüleyip indirebilirsin. Yükleme, dönemin ilk yüklemesinden 30 gün sonra açılır.",
+  "Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.": "Yandex Disk her ay yüklenebilecek miktarı sınırlar (ücretsiz 5 GB hesapta yaklaşık 10 GB). Dolunca görüntüleme ve indirme yine çalışır.",
+  "Google Photos does not let other apps delete. Delete it in Google Photos.": "Google Photos başka uygulamaların silmesine izin vermiyor. Google Photos içinden silebilirsin.",
 } as const;

@@ -40,6 +40,8 @@ const cloudSays: Record<string, Key> = {
   "the cloud could not do this": "The cloud could not do this. Try again.",
 };
 export const tServer = (s: string) => {
+  const month = /^(?:(.*): )?.*Yandex monthly upload limit is used up/.exec(s);
+  if (month) return (month[1] ? month[1] + ": " : "") + t("Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.");
   const big = /^(?:(.*): )?larger than this cloud accepts for one file \((.+)\)/.exec(s);
   if (big) return (big[1] ? big[1] + ": " : "") + t("Larger than this cloud accepts for one file ({limit}).", { limit: big[2] });
   const limit = /^(?:(.*): )?monthly limit reached: .*free ([\d.]+) GB per month \(([\d.]+) GB used\)/.exec(s);

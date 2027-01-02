@@ -899,6 +899,9 @@ const de: Record<keyof typeof tr, string> = {
   "{joined} joined, {counted} counted: +{bonus} a month": "{joined} angemeldet, {counted} gezählt: +{bonus} pro Monat",
   "Your email address is confirmed.": "Deine E-Mail-Adresse ist bestätigt.",
   "This link is no longer valid.": "Dieser Link ist nicht mehr gültig.",
+  "Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.": "Das monatliche Upload-Limit von Yandex Disk ist erreicht. Ansehen und Herunterladen gehen weiterhin. Hochladen ist 30 Tage nach dem ersten Upload des Zeitraums wieder möglich.",
+  "Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.": "Yandex Disk begrenzt, wie viel du pro Monat hochladen kannst (bei einem kostenlosen 5-GB-Konto etwa 10 GB). Ist das Limit erreicht, gehen Ansehen und Herunterladen weiterhin.",
+  "Google Photos does not let other apps delete. Delete it in Google Photos.": "Google Photos lässt andere Apps nichts löschen. Lösche es in Google Photos.",
 };
 
 export default de;

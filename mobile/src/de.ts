@@ -597,5 +597,8 @@ const de: Record<string, string> = {
   "You and your friend each get 5 GB more every month, up to {0}. It counts once they confirm their email and move 100 MB.": "Du und dein Freund bekommt jeden Monat 5 GB mehr, bis zu {0}. Es zählt, sobald er seine E-Mail bestätigt und 100 MB überträgt.",
   "Share link": "Link teilen",
   "{0} joined, {1} counted: +{2} a month": "{0} angemeldet, {1} gezählt: +{2} pro Monat",
+  "Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.": "Das monatliche Upload-Limit von Yandex Disk ist erreicht. Ansehen und Herunterladen gehen weiterhin. Hochladen ist 30 Tage nach dem ersten Upload des Zeitraums wieder möglich.",
+  "Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.": "Yandex Disk begrenzt, wie viel du pro Monat hochladen kannst (bei einem kostenlosen 5-GB-Konto etwa 10 GB). Ist das Limit erreicht, gehen Ansehen und Herunterladen weiterhin.",
+  "Google Photos does not let other apps delete. Delete it in Google Photos.": "Google Photos lässt andere Apps nichts löschen. Lösche es in Google Photos.",
 };
 export default de;

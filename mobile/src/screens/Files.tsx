@@ -24,6 +24,7 @@ import Phone from "./Phone";
 import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool, toggleIn } from "../pool";
 import { loadPools, OneSpace, savePools } from "../OneSpace";
+import { serviceOf } from "../services";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -615,7 +616,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       if (!dir.exists) dir.create();
       const out = new File(dir, e.dir ? `${e.name}.zip` : e.name);
       if (out.exists) out.delete();
-      const file = await File.downloadFileAsync(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() });
+      // Not downloadFileAsync: that one gives up after 10 quiet seconds, and a
+      // cloud can take longer to hand over a folder's first file.
+      const file = await File.createDownloadTask(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() }).downloadAsync();
+      if (!file) return;
       Alert.alert(e.name, tx("Downloaded."), [
         { text: tx("Save to phone"), onPress: () => save(file) },
         { text: tx("Share"), onPress: () => Sharing.shareAsync(file.uri, { dialogTitle: e.name }).catch(onError) },
@@ -668,6 +672,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         refreshControl={<RefreshControl enabled={!drag} refreshing={f.refreshing} onRefresh={f.refresh} {...refreshColors} />}
         ListHeaderComponent={
           <>
+            {cur?.kind === "gphotos_oauth" && operate ? <Muted style={{ paddingHorizontal: 16, fontSize: 12 }}>{tx("Google Photos does not let other apps delete. Delete it in Google Photos.")}</Muted> : null}
             <Running list={running} conns={conns} operate={operate} onError={onError} />
             <View style={st.source}>
               <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text>
@@ -711,7 +716,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
         renderItem={({ item }) => <Row deletes={operate && mayErase(cur) && ticked.has(item.path) ? picked.length : 0} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
-          shares={operate && cur?.access !== "read" && ticked.has(item.path) ? picked.length : 0} />}
+          shares={operate && (cur?.access !== "read" || cur?.kind === "gphotos_oauth") && ticked.has(item.path) ? picked.length : 0} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>
@@ -754,6 +759,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <Text style={st.link}>{tx("Change")}</Text>
             </Pressable>
           ) : <Button kind="secondary" title={tx("Choose a cloud")} onPress={onConnect} />}
+          {!toPool && serviceOf(dst)?.id === "yandex" && <Muted style={{ fontSize: 12 }}>{tx("Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.")}</Muted>}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>{tx("Connect a second cloud to copy files there.")}</Text></Pressable>
             : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : syncing ? (dst?.trash ? tx("Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.") : tx("Sync: copies now, then only what changes. Nothing is deleted.")) : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
           {count > 0 && (canMove || canSync) && (

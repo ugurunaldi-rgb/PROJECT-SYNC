@@ -1,6 +1,7 @@
 import { tx } from "./i18n";
 // The person never sees the machine's own words.
 export function plain(m: string) {
+  if (/Yandex monthly upload limit is used up/.test(m)) return tx("Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.");
   const big = /^(?:(.*): )?larger than this cloud accepts for one file \((.+)\)/.exec(m);
   if (big) return (big[1] ? big[1] + ": " : "") + tx("Larger than this cloud accepts for one file ({0}).", [big[2]]);
   if (/not enough space in this cloud/i.test(m)) return tx("There is not enough space in this cloud.");
