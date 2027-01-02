@@ -44,9 +44,10 @@ var serviceLimits = map[string]transfer.Limits{
 	"oracle": {MaxFile: 10 << 40},
 	// docs.hetzner.com/storage/object-storage/faq/buckets-objects
 	"hetzner": {MaxPath: 1024, InBytes: true},
-	// yandex.com/support/yandex-360/customers/disk/web/en/uploading: 1 GB
-	// without a paid plan, 50 GB with one.
-	"yandex": {MaxFile: 50_000_000_000, MayMaxFile: 1_000_000_000},
+	// yandex.com/support/yandex-360/customers/disk/web/en/uploading: 50 GB.
+	// The 1 GB it names for unpaid accounts is the web page's: a free account
+	// took a 5 GB file through the API (2027-01-02).
+	"yandex": {MaxFile: 50_000_000_000},
 }
 
 // planMax keeps what each Box connection's plan takes, for a while: an upload
