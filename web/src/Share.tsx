@@ -3,7 +3,8 @@ import { api, type Share, type ShareLink } from "./api";
 import { BrandLogo } from "./brands";
 import { locale, t, tServer } from "./i18n";
 
-export interface ToShare { conn: string; path: string; dir: boolean }
+// more: further ticked items, each gets its own link.
+export interface ToShare { conn: string; path: string; dir: boolean; more?: { path: string; dir: boolean; conn?: string }[] }
 
 const nameOf = (p: string) => p.split("/").pop() || p;
 const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long" });
@@ -13,7 +14,7 @@ export function ShareDialog({ item, onClose, onMade }: { item: ToShare; onClose:
   const ref = useRef<HTMLDialogElement>(null);
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
-  const [link, setLink] = useState<ShareLink | null>(null);
+  const [links, setLinks] = useState<(ShareLink & { name: string })[]>([]);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
@@ -22,13 +23,17 @@ export function ShareDialog({ item, onClose, onMade }: { item: ToShare; onClose:
     setBusy(true);
     setError("");
     try {
-      setLink(await api.share(item.conn, item.path, item.dir, days));
-      onMade();
+      const made = [];
+      for (const i of [{ ...item, conn: item.more?.some((m) => m.conn) ? item.conn : undefined }, ...(item.more ?? [])]) made.push({ ...await api.share(i.conn ?? item.conn, i.path, i.dir, days), name: nameOf(i.path) + (i.conn ? ` (${i.conn})` : "") });
+      setLinks(made);
     } catch (e) { setError(tServer((e as Error).message)); }
+    onMade();
     setBusy(false);
   };
-  const copy = () => navigator.clipboard?.writeText(link!.url).then(() => setCopied(true), () => undefined);
-  const name = nameOf(item.path);
+  const link = links[0];
+  const text = links.length > 1 ? links.map((l) => `${l.name}: ${l.url}`).join("\n") : link?.url ?? "";
+  const copy = () => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
+  const name = nameOf(item.path) + (item.more?.length ? ` +${item.more.length}` : "");
   return (
     <dialog ref={ref} className="share" aria-labelledby="share-title" onClose={onClose}>
       <h2 id="share-title">{t("Share {name}", { name })}</h2>
@@ -48,10 +53,10 @@ export function ShareDialog({ item, onClose, onMade }: { item: ToShare; onClose:
       ) : (
         <>
           <p role="status">{link.expires_at ? t("The link works until {date}.", { date: day(link.expires_at) }) : t("This was already open to everyone in your cloud, so the link has no end date. You can close it in your cloud.")}</p>
-          <input readOnly value={link.url} aria-label={t("Link")} onFocus={(e) => e.target.select()} />
+          <textarea readOnly rows={Math.min(links.length, 6)} value={text} aria-label={t("Link")} onFocus={(e) => e.target.select()} />
           <div className="share-go">
             <button type="button" className="secondary" onClick={copy}>{copied ? t("Link copied") : t("Copy the link")}</button>
-            <a className="wa" href={`https://wa.me/?text=${encodeURIComponent(`${name}: ${link.url}`)}`} target="_blank" rel="noreferrer">{t("Send with WhatsApp")}</a>
+            <a className="wa" href={`https://wa.me/?text=${encodeURIComponent(links.length > 1 ? text : `${name}: ${text}`)}`} target="_blank" rel="noreferrer">{t("Send with WhatsApp")}</a>
           </div>
           <button type="button" className="link" onClick={() => ref.current?.close()}>{t("Close")}</button>
         </>

@@ -840,6 +840,7 @@ const it: Record<keyof typeof tr, string> = {
   "Operation {ref}": "Operazione {ref}",
   "shared with support until {date}": "condivisa con l'assistenza fino al {date}",
   "Stop sharing": "Interrompi condivisione",
+  "Download report (PDF)": "Scarica il rapporto (PDF)",
   "Share with support": "Condividi con l'assistenza",
   "Clouds of the company": "Cloud dell'azienda",
   "Connected clouds": "Cloud collegati",

@@ -478,6 +478,7 @@ export const api = {
   pickStart: (name: string) => call<{ url: string }>("POST", `/connections/${encodeURIComponent(name)}/picker`),
   picked: (name: string) => call<{ picked: boolean }>("GET", `/connections/${encodeURIComponent(name)}/picker`),
   siteCard: (id: number) => call<SiteCard>("GET", `/site/users/${id}`),
+  reportURL: (id: string) => `/api/v1/transfers/${id}/report` + query({ lang: appLang(), offset: String(-new Date().getTimezoneOffset()) }),
   shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
   siteSignIns: (id: number) => call<{ entries: AuditEntry[] }>("GET", `/site/users/${id}/sign-ins`),
   siteLog: () => call<{ entries: AuditEntry[] }>("GET", "/site/log"),

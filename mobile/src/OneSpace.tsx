@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import { api, fmtBytes, type Connection, type Entry } from "./api";
 import { tx } from "./i18n";
 import { readPools } from "./pool";
+import { ShareSheet } from "./Tools";
 import { Button, Card, colors, H2, Muted } from "./ui";
 
 // The spaces joined on the Files screen: each shown as one cloud until split
@@ -31,6 +32,10 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);
   const members = conns.filter((c) => pool.includes(c.name));
+  // A folder of the joined space may sit on several clouds: each part gets a link.
+  const [parts, setParts] = useState<Record<string, (Entry & { conn: string })[]>>({});
+  const partsOf = (e: Entry & { conn: string }) => ((e.dir && parts[e.name]) || [e]).filter((p) => members.find((c) => c.name === p.conn)?.access !== "read");
+  const [sharing, setSharing] = useState<(Entry & { conn: string })[] | null>(null);
   const key = members.length >= 2 ? members.map((c) => c.name).join("\n") : "";
 
   useEffect(() => {
@@ -51,6 +56,9 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
       if (gone) return;
       const flat = all.flat();
       const folders = new Map(flat.filter((e) => e.dir).map((e) => [e.name, e]));
+      const where: Record<string, (Entry & { conn: string })[]> = {};
+      for (const e of flat) if (e.dir) (where[e.name] ??= []).push(e);
+      setParts(where);
       setRows([...folders.values(), ...flat.filter((e) => !e.dir)].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
     });
     return () => { gone = true; };
@@ -66,8 +74,10 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
         <Pressable key={e.conn + e.path} disabled={!e.dir} accessibilityRole={e.dir ? "button" : "text"} onPress={() => setPath(path ? path + "/" + e.name : e.name)} style={{ flexDirection: "row", gap: 8, paddingVertical: 6 }}>
           <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontWeight: e.dir ? "700" : "400" }}>{(e.dir ? "📁 " : "") + e.name}</Text>
           {!e.dir && <Muted style={{ fontSize: 12 }}>{e.conn} · {fmtBytes(e.size)}</Muted>}
+          {partsOf(e).length > 0 && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setSharing(partsOf(e))}><Text style={{ color: colors.link }}>{tx("Share")}</Text></Pressable>}
         </Pressable>
       ))}
+      {sharing && <ShareSheet conn={sharing[0].conn} items={sharing.map((p) => ({ path: p.path, dir: p.dir, conn: sharing.length > 1 ? p.conn : undefined }))} onClose={() => setSharing(null)} />}
       <Button kind="secondary" title={tx("Split apart")} onPress={onSplit} />
     </Card>
   );

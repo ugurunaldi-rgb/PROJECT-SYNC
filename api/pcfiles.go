@@ -169,6 +169,12 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	if !s.openOK(w, err) {
 		return
 	}
+	s.send(w, r, src, key, conn, p)
+}
+
+// send streams the file at key, or the folder there as a zip; p is its path in
+// connection conn.
+func (s *Server) send(w http.ResponseWriter, r *http.Request, src provider.Provider, key, conn, p string) {
 	ctx, started := r.Context(), time.Now()
 	name := path.Base("/" + p)
 	if p == "" {

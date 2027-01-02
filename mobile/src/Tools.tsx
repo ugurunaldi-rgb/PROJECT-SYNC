@@ -12,16 +12,21 @@ import { Button, colors, ErrorText, Field, Muted } from "./ui";
 const place = (conn: string, path: string) => [conn, ...path.split("/").slice(0, -1)].join(" › ");
 
 // A link anyone can open without an account.
-export function ShareSheet({ conn, path, dir, onClose }: { conn: string; path: string; dir: boolean; onClose: () => void }) {
+export function ShareSheet({ conn, items, onClose }: { conn: string; items: { path: string; dir: boolean; conn?: string }[]; onClose: () => void }) {
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
-  const name = path.split("/").pop() || path;
+  const nameOf = (p: string) => p.split("/").pop() || p;
+  const name = nameOf(items[0].path) + (items.length > 1 ? ` +${items.length - 1}` : "");
   const make = async () => {
     setBusy(true);
     setError("");
-    try { setLink((await api.share(conn, path, dir, days)).url); } catch (e) { setError((e as Error).message); }
+    const made: string[] = [];
+    try {
+      for (const i of items) made.push((items.length > 1 ? `${nameOf(i.path)}${i.conn ? ` (${i.conn})` : ""}: ` : "") + (await api.share(i.conn ?? conn, i.path, i.dir, days)).url);
+    } catch (e) { setError((e as Error).message); }
+    setLink(made.join("\n"));
     setBusy(false);
   };
   return (
@@ -36,7 +41,8 @@ export function ShareSheet({ conn, path, dir, onClose }: { conn: string; path: s
       ) : (
         <>
           <Text selectable style={st.text}>{link}</Text>
-          <Button title={tx("Share")} onPress={() => ShareOS.share({ message: `${name}: ${link}` })} />
+          <ErrorText text={error} />
+          <Button title={tx("Share")} onPress={() => ShareOS.share({ message: items.length > 1 ? link : `${name}: ${link}` })} />
         </>
       )}
     </Sheet>

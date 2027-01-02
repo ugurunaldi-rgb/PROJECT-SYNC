@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text,
 import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, fmtBytes, type LogEntry, type LogPage } from "../api";
+import { api, authHeaders, fmtBytes, type LogEntry, type LogPage } from "../api";
 import { Badge, Button, colors, H1, Muted, s as ui } from "../ui";
 import { bounds, Calendar, type Days } from "../Calendar";
 
@@ -50,6 +50,16 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
       (r) => setPage((p) => p && { ...p, transfers: p.transfers.map((y) => (y.id === x.id ? { ...y, shared_until: r.shared_until ?? undefined } : y)) }), failed);
     if (x.shared_until) return go();
     Alert.alert(tx("Share with support"), tx("Share operation {0} with support? For 3 days our team can see the file and folder names in it. It never sees what is in the files.", [x.id.slice(0, 8)]), [{ text: tx("Cancel"), style: "cancel" }, { text: tx("Share with support"), onPress: go }]);
+  };
+
+  // The PDF about one transfer, to save or send on.
+  const report = async (x: LogEntry) => {
+    try {
+      const out = new File(Paths.cache, `flingsync-${x.id.slice(0, 8)}.pdf`);
+      if (out.exists) out.delete();
+      const file = await File.downloadFileAsync(api.reportURL(x.id, locale().slice(0, 2)), out, { headers: authHeaders() });
+      await Sharing.shareAsync(file.uri, { mimeType: "application/pdf", dialogTitle: tx("Download report (PDF)") });
+    } catch (e) { failed(e); }
   };
 
   // 14: the listed records as a table (CSV) that can be saved or sent.
@@ -106,6 +116,7 @@ export default function History({ onClose, onError }: { onClose: () => void; onE
                   <Badge text={tx(state[x.state][0])} tone={state[x.state][1]} />
                 </View>
                 <Muted style={st.small}>{tx("Operation {0}", [x.id.slice(0, 8)])}{x.shared_until ? " · " + tx("shared with support until {0}", [new Date(x.shared_until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })]) : ""}</Muted>
+                {open && !!x.finished && <Button small kind="secondary" title={tx("Download report (PDF)")} onPress={() => report(x)} />}
                 {open && <Button small kind="secondary" title={tx(x.shared_until ? "Stop sharing" : "Share with support")} onPress={() => share(x)} />}
                 {open && x.request.items.map((i) => <Muted key={i.path} style={st.small}>{i.dir ? tx("Folder: ") : ""}{i.path}</Muted>)}
                 {open && x.files_done > x.request.items.length && <Muted style={st.small}>{tx("{0} files were copied.", [x.files_done])}</Muted>}

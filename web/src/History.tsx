@@ -100,6 +100,7 @@ export default function History({ site, onError }: { site?: { user: string; onUs
                   <Names x={x} />
                   <span className="muted">{t(kindLabel[x.kind])}: {fromOf(x)} → {toOf(x)}</span>
                   <span className="muted small">{t("Operation {ref}", { ref: ref(x) })}{x.shared_until && " · " + t("shared with support until {date}", { date: new Date(x.shared_until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) })}</span>
+                  {!site && x.finished && <a className="link" href={api.reportURL(x.id)} download>{t("Download report (PDF)")}</a>}
                   {!site && <button type="button" className="link" onClick={() => share(x)}>{x.shared_until ? t("Stop sharing") : t("Share with support")}</button>}
                   {site && (user ? null : x.by ? <button type="button" className="link" onClick={() => site.onUser(x.by!)}>{x.by}</button> : <span className="muted">{t("server")}</span>)}
                   {x.errors?.length ? <details className="error small"><summary>{x.errors.length} {x.errors.length === 1 ? t("error") : t("errors")}</summary><ul>{x.errors.map((e) => <li key={e}>{tServer(e)}</li>)}</ul></details> : null}

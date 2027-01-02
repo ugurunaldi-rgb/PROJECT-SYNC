@@ -258,6 +258,7 @@ CREATE TABLE IF NOT EXISTS share_links (
 );
 CREATE INDEX IF NOT EXISTS share_links_expires ON share_links(expires_at);
 CREATE INDEX IF NOT EXISTS share_links_org ON share_links(org_id);
+CREATE INDEX IF NOT EXISTS share_links_link ON share_links(link_id);
 
 -- v18: transfers is the record of who moved what. Uploads, downloads and the
 -- runs of syncs get a row too (kind); names is what the search looks through.

@@ -340,6 +340,7 @@ input::placeholder { color: var(--mut); opacity: .85; }
 .found-go { display: flex; gap: 8px; }
 .found-go button { min-height: 40px; padding: 0 16px; }
 dialog.share { width: min(460px, calc(100vw - 32px)); padding: 26px; border: 0; border-radius: 14px; background: var(--card); color: var(--fg); }
+dialog.share textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 dialog.share::backdrop { background: rgba(3, 8, 40, .7); }
 .share h2 { margin: 0 0 10px; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
 .share fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
