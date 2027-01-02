@@ -1,6 +1,7 @@
 package yandex
 
 import (
+	"errors"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/ugurunaldi-rgb/project-sync/provider"
 )
 
 // A folder is listed and a file read, and only the API is told the sign-in.
@@ -70,6 +73,22 @@ func TestAsksAgainWhenToldToWait(t *testing.T) {
 	sp, err := New(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "tok"}), srv.URL, "").Space(t.Context())
 	if err != nil || sp.Used != 4 || n != 3 {
 		t.Fatalf("space = %+v after %d asks, %v", sp, n, err)
+	}
+}
+
+// The month's upload allowance used up: waiting does not help, so it is not
+// tried again, and the words say what happened.
+func TestMonthlyUploadLimit(t *testing.T) {
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.WriteHeader(http.StatusLocked)
+		io.WriteString(w, `{"error":"DiskUploadTrafficLimitExceeded","reason":"MonthlyUploadTrafficLimitExceeded"}`)
+	}))
+	defer srv.Close()
+	_, err := New(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "tok"}), srv.URL, "").Space(t.Context())
+	if err == nil || errors.Is(err, provider.ErrRetryable) || !errors.Is(err, provider.ErrFatal) || err.Error() != "the Yandex monthly upload limit is used up" || n != 1 {
+		t.Fatalf("after %d asks: %v", n, err)
 	}
 }
 

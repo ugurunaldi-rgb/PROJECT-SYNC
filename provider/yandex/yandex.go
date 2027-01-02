@@ -3,6 +3,7 @@
 package yandex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,6 +102,9 @@ func (f *fsys) once(req *http.Request) (*http.Response, error) {
 	switch {
 	case res.StatusCode == http.StatusNotFound:
 		kind = provider.ErrNotFound
+	case bytes.Contains(b, []byte("DiskUploadTrafficLimitExceeded")):
+		// also a 423, but it lasts until the month ends: waiting is no use
+		return nil, &apiError{res.StatusCode, errMonthFull{}}
 	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusLocked:
 		// too many requests, or the disk busy with another one: both ask to wait
 		secs, _ := strconv.Atoi(res.Header.Get("Retry-After"))
@@ -110,6 +114,12 @@ func (f *fsys) once(req *http.Request) (*http.Response, error) {
 	}
 	return nil, &apiError{res.StatusCode, fmt.Errorf("%w: yandex %d %s", kind, res.StatusCode, b)}
 }
+
+// errMonthFull: the account may upload no more until its month is over.
+type errMonthFull struct{}
+
+func (errMonthFull) Error() string   { return "the Yandex monthly upload limit is used up" }
+func (errMonthFull) Is(t error) bool { return t == provider.ErrFatal }
 
 type apiError struct {
 	code int
