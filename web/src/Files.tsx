@@ -652,7 +652,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
         </div>
         {at === "dst" && c && combine}
         {at === "dst" && c && secondTarget}
-        {at === "dst" && !toPool && c?.kind === "yandex" && <p className="small">{t("Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.")}</p>}
+        {at === "dst" && !toPool && !!c && brandIdOf(c) === "yandex" && <p className="small">{t("Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.")}</p>}
         {at === "dst" && toPool ? (
           <>
           {operate && <button type="button" className="secondary" onClick={() => { const to = roomiest(pool!); if (to) pickUpload(to); }}>{t("Upload")}</button>}

@@ -24,6 +24,7 @@ import Phone from "./Phone";
 import { inOrder, PickPhotos, SiteLink, useCloudOrder, useSizes, useSpaces } from "../extras";
 import { planPool, toggleIn } from "../pool";
 import { loadPools, OneSpace, savePools } from "../OneSpace";
+import { serviceOf } from "../services";
 import { give, take, useStarting, watch } from "../starting";
 import { fitting, showHeld } from "../limits";
 import { Badge, Button, colors, H1, H2, Muted, PrivacyNote, Progress, refreshColors, s as ui } from "../ui";
@@ -754,7 +755,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
               <Text style={st.link}>{tx("Change")}</Text>
             </Pressable>
           ) : <Button kind="secondary" title={tx("Choose a cloud")} onPress={onConnect} />}
-          {!toPool && dst?.kind === "yandex" && <Muted style={{ fontSize: 12 }}>{tx("Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.")}</Muted>}
+          {!toPool && serviceOf(dst)?.id === "yandex" && <Muted style={{ fontSize: 12 }}>{tx("Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.")}</Muted>}
           {conns.length === 1 ? <Pressable accessibilityRole="button" onPress={onConnect}><Text style={[st.small, st.under]}>{tx("Connect a second cloud to copy files there.")}</Text></Pressable>
             : <Text style={st.small}>{twins ? tx("Two of the ticked items have the same name. Copy them one at a time.") : drag ? tx("Drop them here.") : !count ? tx("Tick a folder or file above.") : ready ? (moving ? tx("Move: cut from here, put there.") : syncing ? (dst?.trash ? tx("Sync: copies now, then only what changes. What you delete at the source goes to the destination's recycle bin.") : tx("Sync: copies now, then only what changes. Nothing is deleted.")) : tx("Copy: stays here, also goes there.")) : tx("Choose another folder to put them in.")}</Text>}
           {count > 0 && (canMove || canSync) && (
