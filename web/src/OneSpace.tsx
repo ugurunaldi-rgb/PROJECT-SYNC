@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Connection, type Entry } from "./api";
 import { formatBytes } from "./Usage";
+import { ShareDialog, type ToShare } from "./Share";
 import { t } from "./i18n";
 import { readPools } from "./pool";
 
@@ -30,6 +31,10 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
   const [rows, setRows] = useState<(Entry & { conn: string })[] | null>(null);
   const [room, setRoom] = useState<{ free: number; total: number } | null>(null);
   const members = conns.filter((c) => pool.includes(c.name));
+  // A folder of the joined space may sit on several clouds: each part gets a link.
+  const [parts, setParts] = useState<Record<string, (Entry & { conn: string })[]>>({});
+  const partsOf = (e: Entry & { conn: string }) => ((e.dir && parts[e.name]) || [e]).filter((p) => members.find((c) => c.name === p.conn)?.access !== "read");
+  const [sharing, setSharing] = useState<ToShare | null>(null);
   const key = members.length >= 2 ? members.map((c) => c.name).join("\n") : "";
 
   useEffect(() => {
@@ -50,6 +55,9 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
       if (gone) return;
       const flat = all.flat();
       const folders = new Map(flat.filter((e) => e.dir).map((e) => [e.name, e]));
+      const where: Record<string, (Entry & { conn: string })[]> = {};
+      for (const e of flat) if (e.dir) (where[e.name] ??= []).push(e);
+      setParts(where);
       setRows([...folders.values(), ...flat.filter((e) => !e.dir)].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
     });
     return () => { gone = true; };
@@ -72,10 +80,12 @@ export function OneSpace({ pool, conns, onError, onSplit }: { pool: string[]; co
               {e.dir ? <button type="button" className="pick" onClick={() => setPath(path ? path + "/" + e.name : e.name)}><span className="name">{e.name}</span></button> : <span className="pick"><span className="name">{e.name}</span></span>}
               {!e.dir && <span className="muted small">{e.conn} · {formatBytes(e.size)}</span>}
               {!e.dir && <a className="act" href={api.downloadURL(e.conn, e.path)} download aria-label={t("Download to your computer")}>↓</a>}
+              {partsOf(e).length > 0 && <button type="button" className="row-share" onClick={() => { const [first, ...more] = partsOf(e); setSharing({ conn: first!.conn, path: first!.path, dir: first!.dir, more: more.map((m) => ({ path: m.path, dir: m.dir, conn: m.conn })) }); }}>{t("Share")}</button>}
             </li>
           ))}
         </ul>
       )}
+      {sharing && <ShareDialog item={sharing} onClose={() => setSharing(null)} onMade={() => undefined} />}
     </section>
   );
 }

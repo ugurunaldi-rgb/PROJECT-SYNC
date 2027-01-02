@@ -12,7 +12,7 @@ import { Button, colors, ErrorText, Field, Muted } from "./ui";
 const place = (conn: string, path: string) => [conn, ...path.split("/").slice(0, -1)].join(" › ");
 
 // A link anyone can open without an account.
-export function ShareSheet({ conn, items, onClose }: { conn: string; items: { path: string; dir: boolean }[]; onClose: () => void }) {
+export function ShareSheet({ conn, items, onClose }: { conn: string; items: { path: string; dir: boolean; conn?: string }[]; onClose: () => void }) {
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
@@ -24,7 +24,7 @@ export function ShareSheet({ conn, items, onClose }: { conn: string; items: { pa
     setError("");
     const made: string[] = [];
     try {
-      for (const i of items) made.push((items.length > 1 ? `${nameOf(i.path)}: ` : "") + (await api.share(conn, i.path, i.dir, days)).url);
+      for (const i of items) made.push((items.length > 1 ? `${nameOf(i.path)}${i.conn ? ` (${i.conn})` : ""}: ` : "") + (await api.share(i.conn ?? conn, i.path, i.dir, days)).url);
     } catch (e) { setError((e as Error).message); }
     setLink(made.join("\n"));
     setBusy(false);

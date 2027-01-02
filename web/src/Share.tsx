@@ -4,7 +4,7 @@ import { BrandLogo } from "./brands";
 import { locale, t, tServer } from "./i18n";
 
 // more: further ticked items, each gets its own link.
-export interface ToShare { conn: string; path: string; dir: boolean; more?: { path: string; dir: boolean }[] }
+export interface ToShare { conn: string; path: string; dir: boolean; more?: { path: string; dir: boolean; conn?: string }[] }
 
 const nameOf = (p: string) => p.split("/").pop() || p;
 const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long" });
@@ -24,7 +24,7 @@ export function ShareDialog({ item, onClose, onMade }: { item: ToShare; onClose:
     setError("");
     try {
       const made = [];
-      for (const i of [item, ...(item.more ?? [])]) made.push({ ...await api.share(item.conn, i.path, i.dir, days), name: nameOf(i.path) });
+      for (const i of [{ ...item, conn: item.more?.some((m) => m.conn) ? item.conn : undefined }, ...(item.more ?? [])]) made.push({ ...await api.share(i.conn ?? item.conn, i.path, i.dir, days), name: nameOf(i.path) + (i.conn ? ` (${i.conn})` : "") });
       setLinks(made);
     } catch (e) { setError(tServer((e as Error).message)); }
     onMade();
