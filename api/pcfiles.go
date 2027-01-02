@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"path"
@@ -207,54 +208,88 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, src provider.Provi
 	if key != "" {
 		prefix = key + "/"
 	}
-	objs, err := provider.ListAll(ctx, src, prefix)
-	switch {
-	case err != nil:
+	// The folder is listed a page at a time and its files are sent as they are
+	// found: a phone gives up on a download that sends nothing for long.
+	first, err := src.List(ctx, prefix, "")
+	for err == nil && len(first.Objects) == 0 && first.NextCursor != "" {
+		first, err = src.List(ctx, prefix, first.NextCursor)
+	}
+	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
-	case len(objs) == 0:
+	}
+	if len(first.Objects) == 0 {
 		fail(w, http.StatusNotFound, "no such file or folder")
 		return
-	case len(objs) > maxZipFiles:
-		fail(w, http.StatusBadRequest, "folder has more than "+strconv.Itoa(maxZipFiles)+" files; download a sub-folder or sync it to another cloud")
+	}
+	left := int64(math.MaxInt64)
+	a, err := s.DB.Allowance(ctx)
+	if err != nil {
+		s.internal(w, err)
 		return
 	}
+	if a != nil {
+		left = a.Left()
+	}
 	var size int64
-	for _, o := range objs {
+	for _, o := range first.Objects {
 		size += max(o.Size, 0)
 	}
-	if !s.fits(w, r, size) {
+	if !s.fits(w, r, size) { // said in words while nothing is sent yet
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", attachment(name+".zip"))
-	zw := zip.NewWriter(w)
-	var total int64
-	var files int64
-	for _, o := range objs {
-		if o.IsDir {
-			continue
-		}
-		rc, _, err := src.Get(ctx, o.Path, nil)
-		if err != nil {
-			log.Printf("download %s:%s: %v", conn, o.Path, err)
-			panic(http.ErrAbortHandler) // the browser shows a failed download, not a broken zip
-		}
-		fw, err := zw.CreateHeader(&zip.FileHeader{Name: strings.TrimPrefix(o.Path, prefix), Method: zip.Store, Modified: o.ModTime})
-		if err == nil {
-			var n int64
-			n, err = io.Copy(fw, rc)
-			total += n
-		}
-		rc.Close()
-		if err != nil {
-			s.meterDownload(r, total, files, conn, transfer.Item{Path: p, Dir: true}, started, false)
-			panic(http.ErrAbortHandler)
-		}
-		files++
+	total, files, err := zipTree(ctx, w, src, prefix, first, left)
+	s.meterDownload(r, total, files, conn, transfer.Item{Path: p, Dir: true}, started, err == nil)
+	if err != nil {
+		log.Printf("download %s:%s: %v", conn, p, err)
+		panic(http.ErrAbortHandler) // the browser shows a failed download, not a broken zip
 	}
-	zw.Close()
-	s.meterDownload(r, total, files, conn, transfer.Item{Path: p, Dir: true}, started, true)
+}
+
+// zipTree writes the files under prefix to w as a zip, beginning with the page
+// first; at most left bytes and maxZipFiles files.
+func zipTree(ctx context.Context, w http.ResponseWriter, src provider.Provider, prefix string, first provider.Page, left int64) (total, files int64, err error) {
+	zw := zip.NewWriter(w)
+	for page := first; ; {
+		for _, o := range page.Objects {
+			if o.IsDir {
+				continue
+			}
+			if files >= maxZipFiles {
+				return total, files, errors.New("the folder has more than " + strconv.Itoa(maxZipFiles) + " files")
+			}
+			if max(o.Size, 0) > left-total {
+				return total, files, errors.New("the folder is larger than what is left this month")
+			}
+			rc, _, err := src.Get(ctx, o.Path, nil)
+			if err != nil {
+				return total, files, err
+			}
+			fw, err := zw.CreateHeader(&zip.FileHeader{Name: strings.TrimPrefix(o.Path, prefix), Method: zip.Store, Modified: o.ModTime})
+			if err == nil {
+				var n int64
+				n, err = io.Copy(fw, rc)
+				total += n
+			}
+			rc.Close()
+			if err == nil {
+				err = zw.Flush()
+			}
+			if err != nil {
+				return total, files, err
+			}
+			_ = http.NewResponseController(w).Flush()
+			files++
+		}
+		if page.NextCursor == "" {
+			return total, files, zw.Close()
+		}
+		if page, err = src.List(ctx, prefix, page.NextCursor); err != nil {
+			return total, files, err
+		}
+	}
 }
 
 func (s *Server) meterDownload(r *http.Request, bytes, files int64, conn string, it transfer.Item, started time.Time, whole bool) {

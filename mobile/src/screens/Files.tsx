@@ -616,7 +616,10 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
       if (!dir.exists) dir.create();
       const out = new File(dir, e.dir ? `${e.name}.zip` : e.name);
       if (out.exists) out.delete();
-      const file = await File.downloadFileAsync(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() });
+      // Not downloadFileAsync: that one gives up after 10 quiet seconds, and a
+      // cloud can take longer to hand over a folder's first file.
+      const file = await File.createDownloadTask(api.downloadURL(cur.name, e.path), out, { headers: authHeaders() }).downloadAsync();
+      if (!file) return;
       Alert.alert(e.name, tx("Downloaded."), [
         { text: tx("Save to phone"), onPress: () => save(file) },
         { text: tx("Share"), onPress: () => Sharing.shareAsync(file.uri, { dialogTitle: e.name }).catch(onError) },
