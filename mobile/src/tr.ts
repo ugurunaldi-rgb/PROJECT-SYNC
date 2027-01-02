@@ -196,6 +196,7 @@ const tr: Record<string, string> = {
   "Operation {0}": "İşlem {0}",
   "shared with support until {0}": "destek ile paylaşıldı, {0} tarihine kadar",
   "Stop sharing": "Paylaşımı durdur",
+  "Download report (PDF)": "Raporu indir (PDF)",
   "Share with support": "Destek ile paylaş",
   "Pick photos": "Fotoğraf seç",
   "Waiting for your choice in Google Photos…": "Google Fotoğraflar'da seçiminiz bekleniyor…",

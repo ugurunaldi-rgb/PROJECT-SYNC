@@ -840,6 +840,7 @@ const de: Record<keyof typeof tr, string> = {
   "Operation {ref}": "Vorgang {ref}",
   "shared with support until {date}": "mit dem Support geteilt bis {date}",
   "Stop sharing": "Teilen beenden",
+  "Download report (PDF)": "Bericht herunterladen (PDF)",
   "Share with support": "Mit Support teilen",
   "Clouds of the company": "Clouds der Firma",
   "Connected clouds": "Verbundene Clouds",

@@ -535,6 +535,7 @@ const de: Record<string, string> = {
   "Operation {0}": "Vorgang {0}",
   "shared with support until {0}": "mit dem Support geteilt bis {0}",
   "Stop sharing": "Teilen beenden",
+  "Download report (PDF)": "Bericht herunterladen (PDF)",
   "Share with support": "Mit Support teilen",
   "Pick photos": "Fotos auswählen",
   "Waiting for your choice in Google Photos…": "Warte auf deine Auswahl in Google Fotos…",

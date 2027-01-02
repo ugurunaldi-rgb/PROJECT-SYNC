@@ -335,6 +335,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/shares/{id}", s.need(auth.Operate, s.closeShare))
 	api.Handle("GET /api/v1/transfers", s.need(auth.Read, s.listTransfers))
 	api.Handle("GET /api/v1/transfers/history", s.need(auth.Read, s.transferHistory))
+	api.Handle("GET /api/v1/transfers/{id}/report", s.need(auth.Read, s.transferReport))
 	api.Handle("PUT /api/v1/transfers/{id}/support", s.need(auth.Read, s.transferSupport))
 	api.Handle("POST /api/v1/transfers", s.need(auth.Operate, s.startTransfer))
 	api.Handle("POST /api/v1/transfers/clashes", s.need(auth.Operate, s.transferClashes))

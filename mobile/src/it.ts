@@ -535,6 +535,7 @@ const it: Record<string, string> = {
   "Operation {0}": "Operazione {0}",
   "shared with support until {0}": "condivisa con l'assistenza fino al {0}",
   "Stop sharing": "Interrompi condivisione",
+  "Download report (PDF)": "Scarica il rapporto (PDF)",
   "Share with support": "Condividi con l'assistenza",
   "Pick photos": "Scegli foto",
   "Waiting for your choice in Google Photos…": "In attesa della tua scelta in Google Foto…",

@@ -1,12 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"net/http"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ugurunaldi-rgb/project-sync/record"
+	"github.com/ugurunaldi-rgb/project-sync/report"
 	"github.com/ugurunaldi-rgb/project-sync/state/pgstate"
 	"github.com/ugurunaldi-rgb/project-sync/transfer"
 )
@@ -23,6 +27,36 @@ const historyPage = 50
 
 func (s *Server) transferHistory(w http.ResponseWriter, r *http.Request) {
 	s.writeRecord(w, r, pgstate.LogQuery{Org: pgstate.OrgOf(r.Context()), By: actorOf(r), Q: r.URL.Query().Get("q")}, nil)
+}
+
+// GET /api/v1/transfers/{id}/report?lang=&offset= is the PDF about one of the
+// caller's own finished transfers; offset is their time zone in minutes from UTC.
+func (s *Server) transferReport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	list, err := record.List(r.Context(), s.DB, pgstate.LogQuery{Org: pgstate.OrgOf(r.Context()), By: actorOf(r), Ref: id})
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	// Ref also matches the start of a number and the names of clouds
+	i := slices.IndexFunc(list, func(e record.Entry) bool { return e.ID == id })
+	if i < 0 {
+		fail(w, http.StatusNotFound, "no such transfer")
+		return
+	}
+	if list[i].Finished == nil {
+		fail(w, http.StatusConflict, "the transfer is still running")
+		return
+	}
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	var b bytes.Buffer
+	if err := report.PDF(&b, list[i], r.URL.Query().Get("lang"), max(-14*60, min(offset, 14*60))); err != nil {
+		s.internal(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", attachment("flingsync-"+id[:min(8, len(id))]+".pdf"))
+	w.Write(b.Bytes())
 }
 
 // supportFor is how long "share with support" lasts.

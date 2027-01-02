@@ -223,6 +223,7 @@ export const api = {
   reconnect: (name: string) => call<{ url: string }>("POST", "/connections/oauth/start", { name, reconnect: true }),
   browse: (conn: string, path: string) => call<{ path: string; entries: Entry[] }>("GET", `${c(conn)}/browse?path=${encodeURIComponent(path)}`, undefined, 120),
   transfers: () => call<{ transfers: Transfer[] }>("GET", "/transfers"),
+  reportURL: (id: string, lang: string) => url(`/transfers/${id}/report?lang=${lang}&offset=${-new Date().getTimezoneOffset()}`),
   shareSupport: (id: string, share: boolean) => call<{ shared_until: string | null }>("PUT", `/transfers/${id}/support`, { share }),
   pickStart: (name: string) => call<{ url: string }>("POST", `/connections/${encodeURIComponent(name)}/picker`),
   picked: (name: string) => call<{ picked: boolean }>("GET", `/connections/${encodeURIComponent(name)}/picker`),
