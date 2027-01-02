@@ -890,6 +890,7 @@ export default {
   "Operation {ref}": "İşlem {ref}",
   "shared with support until {date}": "destek ile paylaşıldı, {date} tarihine kadar",
   "Stop sharing": "Paylaşımı durdur",
+  "Download report (PDF)": "Raporu indir (PDF)",
   "Share with support": "Destek ile paylaş",
   "Clouds of the company": "Şirketin bulutları",
   "Connected clouds": "Bağlı bulutlar",
