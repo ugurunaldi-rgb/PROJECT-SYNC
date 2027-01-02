@@ -672,6 +672,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         refreshControl={<RefreshControl enabled={!drag} refreshing={f.refreshing} onRefresh={f.refresh} {...refreshColors} />}
         ListHeaderComponent={
           <>
+            {cur?.kind === "gphotos_oauth" && operate ? <Muted style={{ paddingHorizontal: 16, fontSize: 12 }}>{tx("Google Photos does not let other apps delete. Delete it in Google Photos.")}</Muted> : null}
             <Running list={running} conns={conns} operate={operate} onError={onError} />
             <View style={st.source}>
               <Text style={[st.sideLabel, { paddingHorizontal: 16 }]}>{tx("From here")}</Text>
@@ -715,7 +716,7 @@ export default function Files({ role, onConnect, onError }: { role: Role; onConn
         }
         ListEmptyComponent={<View style={st.fill}>{f.entries === null ? <ActivityIndicator color={colors.sun} style={{ margin: 24 }} /> : <Muted style={[{ paddingHorizontal: 16, paddingVertical: 20 }, !!f.error && { color: colors.err }]}>{f.error || tx("Empty folder")}</Muted>}</View>}
         renderItem={({ item }) => <Row deletes={operate && mayErase(cur) && ticked.has(item.path) ? picked.length : 0} swipe={swipe} look={look} conn={from.conn} item={item} on={ticked.has(item.path)} operate={operate} on_={rows} size={sizeOf(item)}
-          shares={operate && cur?.access !== "read" && ticked.has(item.path) ? picked.length : 0} />}
+          shares={operate && (cur?.access !== "read" || cur?.kind === "gphotos_oauth") && ticked.has(item.path) ? picked.length : 0} />}
         ListFooterComponent={
           <>
             <View style={[st.fill, st.sourceEnd]}>

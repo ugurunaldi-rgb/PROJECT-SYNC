@@ -1,7 +1,7 @@
 import { tx } from "./i18n";
 import { plain } from "./plain";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType, AppState } from "react-native";
 import { api, fmtBytes, services, type Connection, type Entry } from "./api";
 import { colors } from "./ui";
 import { inOrder, useCloudOrder, useSpaces } from "./extras";
@@ -36,6 +36,8 @@ export function useFolder({ conn, path }: Loc, onError: (e: unknown) => void) {
     }
   }, [conn, path, onError]);
   useEffect(() => { load(); }, [load]);
+  // A cloud does not say when something changes in it: ask again while the app is in front.
+  useEffect(() => { const id = setInterval(() => { if (AppState.currentState === "active") load(true); }, 15000); return () => clearInterval(id); }, [load]);
   const refresh = async () => { setRefreshing(true); await load(true); setRefreshing(false); };
   return { entries, error, load, refresh, refreshing };
 }

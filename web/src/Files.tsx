@@ -118,7 +118,7 @@ function Uploads({ list, onCancel, onClear }: { list: Upload[]; onCancel: () => 
 // ---- The two sides ----
 
 type Side = "src" | "dst";
-const trashes = ["gdrive_oauth", "onedrive_oauth", "onedrive_app", "dropbox_oauth", "box_oauth"]; // connections.Trashes
+export const trashes = ["gdrive_oauth", "onedrive_oauth", "onedrive_app", "dropbox_oauth", "box_oauth"]; // connections.Trashes
 // "new": nothing is said about the name, so a file of the same size counts as
 // already there and a different one is kept beside it.
 type Choice = Answer | "new";
@@ -272,9 +272,22 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     const other: Side = at === "src" ? "dst" : "src";
     // Ticks stay while only the right side changes: a second target is picked there.
     if (at === "src" ? side.src !== name : side.src === name) setSel({ conn: "", paths: new Set() });
+    load(name, connOf(name)?.root ?? ""); // what is there now, not what was there before
     setSide((s) => (s[other] === name ? { src: s.dst, dst: s.src } : { ...s, [at]: name }));
     setInto(null);
   };
+
+  // A cloud does not say when something changes in it, so what is on screen is
+  // asked for again while the page is being looked at.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const shown = new Set([...expanded].map((k) => k.slice(3)));
+      for (const n of [side.src, side.dst]) if (n) shown.add(keyOf(n, connOf(n)?.root ?? ""));
+      for (const k of shown) { const [c, p] = k.split("\u0000"); load(c!, p!); }
+    }, 15000);
+    return () => clearInterval(id);
+  }, [side.src, side.dst, expanded, load, conns]);
 
   const toggleFolder = (at: Side, conn: string, path: string) => {
     const k = keyOf(conn, path);
@@ -670,6 +683,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
               </span>
             </div>
             <SiteLink conn={c} />
+            {c.kind === "gphotos_oauth" && operate && <p className="muted small">{t("Google Photos does not let other apps delete. Delete it in Google Photos.")}</p>}
             {c.kind === "gphotos_oauth" && operate && <PickPhotos name={c.name} onPicked={() => refresh(c.name)} onError={onError} />}
             <ViewMenu order={sort.by} back={sort.back} onOrder={(by, back) => setSort({ by, back })} looks={looks} look={look} onLook={(v) => { setLook(v as Look); localStorage.setItem("ps-look", v); }} />
             {at === "src" && operate && Array.isArray(lists[keyOf(c.name, root)]) && (lists[keyOf(c.name, root)] as Entry[]).length > 0 && (() => {
@@ -778,7 +792,7 @@ export default function Files({ role, onError, onConnect, found, onShown }: { ro
     } catch (e) { onError(e); }
   };
   const brandOf = (n: string) => { const c = connOf(n); return c ? brandIdOf(c) : ""; };
-  const canShare = (n: string) => { const c = connOf(n); return operate && !!c && c.access !== "read"; };
+  const canShare = (n: string) => { const c = connOf(n); return operate && !!c && (c.access !== "read" || c.kind === "gphotos_oauth"); }; // Google Photos is only read: our own link needs no more
   return (
     <>
       {news && <p className="toast" role="status"><span aria-hidden>✓</span>{news}<button type="button" className="link" onClick={() => setNews("")}>{t("Close")}</button></p>}

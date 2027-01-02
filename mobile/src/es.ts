@@ -599,5 +599,6 @@ const es: Record<string, string> = {
   "{0} joined, {1} counted: +{2} a month": "{0} registrados, {1} contados: +{2} al mes",
   "Yandex Disk's monthly upload limit is used up. You can still view and download there. Uploading opens again 30 days after the first upload of the period.": "Se ha agotado el límite mensual de subida de Yandex Disk. Puedes seguir viendo y descargando. La subida se reabre 30 días después de la primera subida del periodo.",
   "Yandex Disk limits how much you can upload each month (about 10 GB on a free 5 GB account). When it is used up, you can still view and download.": "Yandex Disk limita cuánto puedes subir cada mes (unos 10 GB en una cuenta gratuita de 5 GB). Cuando se agota, puedes seguir viendo y descargando.",
+  "Google Photos does not let other apps delete. Delete it in Google Photos.": "Google Photos no permite que otras aplicaciones borren. Bórralo en Google Photos.",
 };
 export default es;
